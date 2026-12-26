@@ -96,7 +96,8 @@ class TestCalendarRoutes:
         assert r.status_code == 302 and "gcal_readonly=1" in r.headers["Location"]
         assert row["can_write"] is False and "calendar.events" not in row["granted_scope"]
         assert ACCESS not in str(row) and row["access_token_enc"].startswith("v1:")
-        assert w.c.get("/api/calendar/google/callback?code=abc&state=WRONG").status_code == 400
+        assert w.c.get("/api/calendar/google/callback?code=abc&state=WRONG").headers["Location"] == "/calendar?gcal_error=expired"
+        assert conn_row(sql, w.uid) == row                                                 # and nothing was connected or changed by it
         r = w.c.get("/api/calendar/google/connect")
         state = parse_qs(urlparse(r.headers["Location"]).query)["state"][0]
         w.remote.token_scope = gp.SCOPES

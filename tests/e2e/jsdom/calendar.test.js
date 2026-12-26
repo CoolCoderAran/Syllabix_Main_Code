@@ -297,6 +297,13 @@ const titleOf = (el) => (el.querySelector(".ev-title, .ag-title") || el).textCon
   /* ===== OAuth return banners ===== */
   { const w2 = load({ search: "?calendars=1" }); await settle(w2);
     ok("“Open my calendars” in the settings leads to where they are added and removed", w2.document.getElementById("workspace").getAttribute("data-inspector") === "open" && w2.__scrolledTo === "inspConnect" && w2.location.search === "", [w2.__scrolledTo, w2.location.search]); }
+  for (const [search, says] of [["?outlook_error=expired", "The login to Outlook has expired. Please connect it again."], ["?gcal_error=expired", "The login to Google Calendar has expired. Please connect it again."],
+    ["?gcal_error=access_denied", "Google Calendar couldn’t be connected. Please try again."], ["?outlook_error=token_exchange_failed", "Outlook couldn’t be connected. Please try again."],
+    ["?calendar_error=1", "Calendars can’t be connected here at the moment. Please try again later."]]) {
+    const w3 = load({ search }); await settle(w3);
+    const alerts = $$(w3, "#calAlerts .is-error .grow").map(e => e.textContent);
+    ok("back from a login that failed, in words: " + search, alerts.includes(says) && !w3.location.search, alerts);
+  }
   { const w2 = load({ search: "?gcal_readonly=1&gcal_connected=1" }); await settle(w2);
     ok("?gcal_readonly=1 shows the read-only warning with a Reconnect action", /read-only/.test($(w2, "#calAlerts").textContent) && /Reconnect/.test($(w2, "#calAlerts").textContent));
     ok("...and the query string is removed from the address bar", w2.location.search === ""); }
