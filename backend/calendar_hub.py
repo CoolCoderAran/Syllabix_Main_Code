@@ -26,7 +26,7 @@ import secret_box
 import task_export
 import throttle
 from api import api_error, json_body, sent_fields, site_url, truthy
-from auth import pkce_pair, require_auth, same_secret
+from auth import pkce_pair, require_auth, require_auth_page, same_secret
 from calendar_providers import apple, google, microsoft
 from calendar_providers import ics as ics_module
 from calendar_providers.base import ProviderError, sanitize_error
@@ -132,7 +132,8 @@ def sync_one(user_id, connection_id):
 
 
 # ===========================================================================
-# Google (same paths as before)
+# Google (same paths as before). A browser opens /connect and /callback itself, here and for Microsoft: whatever goes wrong
+# there leads to a page that says it (calendar.js), never to JSON.
 # ===========================================================================
 
 def _google_redirect_uri():
@@ -140,10 +141,10 @@ def _google_redirect_uri():
 
 
 @calendar_hub_bp.route("/google/connect", methods=["GET"])
-@require_auth
+@require_auth_page
 def google_connect(user_id):
     if not config.google_client().configured:
-        return api_error("Google Calendar can’t be connected here yet.", "GOOGLE_NOT_CONFIGURED", 503)
+        return redirect(url_for("calendar_page", calendar_error="1"))
     secret_box.check()
     state = secrets.token_urlsafe(24)
     session["google_oauth_state"] = state
@@ -152,20 +153,18 @@ def google_connect(user_id):
 
 
 @calendar_hub_bp.route("/google/callback", methods=["GET"])
-@require_auth
+@require_auth_page
 def google_callback(user_id):
     if not config.google_client().configured:
-        return api_error("Google Calendar can’t be connected here yet.", "GOOGLE_NOT_CONFIGURED", 503)
+        return redirect(url_for("calendar_page", calendar_error="1"))
     if request.args.get("error"):
         return redirect(url_for("calendar_page", gcal_error=request.args["error"][:40]))
     expected = session.pop("google_oauth_state", None)
     started = session.pop("google_oauth_ts", 0)
     state = request.args.get("state", "")
-    if not expected or not same_secret(state, expected) or time.time() - started > OAUTH_MAX_AGE:
-        return api_error("That took too long. Please connect Google again.", "OAUTH_STATE_MISMATCH", 400)
     code = request.args.get("code")
-    if not code:
-        return api_error("Missing authorization code.", "OAUTH_CODE_MISSING", 400)
+    if not expected or not same_secret(state, expected) or time.time() - started > OAUTH_MAX_AGE or not code:
+        return redirect(url_for("calendar_page", gcal_error="expired"))
     conn = db.get_db()
     try:
         tokens = google.exchange_code(code, _google_redirect_uri())
@@ -226,10 +225,10 @@ def _ms_redirect_uri():
 
 
 @calendar_hub_bp.route("/microsoft/connect", methods=["GET"])
-@require_auth
+@require_auth_page
 def microsoft_connect(user_id):
     if not config.microsoft_client().configured:
-        return api_error("Outlook can’t be connected here yet.", "MS_NOT_CONFIGURED", 503)
+        return redirect(url_for("calendar_page", calendar_error="1"))
     secret_box.check()
     verifier, challenge = pkce_pair()
     state = secrets.token_urlsafe(24)
@@ -238,16 +237,16 @@ def microsoft_connect(user_id):
 
 
 @calendar_hub_bp.route("/microsoft/callback", methods=["GET"])
-@require_auth
+@require_auth_page
 def microsoft_callback(user_id):
     if not config.microsoft_client().configured:
-        return api_error("Outlook can’t be connected here yet.", "MS_NOT_CONFIGURED", 503)
+        return redirect(url_for("calendar_page", calendar_error="1"))
     pending = session.pop("ms_oauth", None)
     if request.args.get("error"):
         return redirect(url_for("calendar_page", outlook_error=request.args["error"][:40]))
     if (not pending or not same_secret(request.args.get("state"), pending["state"])
             or time.time() - pending["ts"] > OAUTH_MAX_AGE or not request.args.get("code")):
-        return api_error("That took too long. Please connect Outlook again.", "OAUTH_STATE_MISMATCH", 400)
+        return redirect(url_for("calendar_page", outlook_error="expired"))
     conn = db.get_db()
     try:
         tokens = microsoft.exchange_code(request.args["code"], _ms_redirect_uri(), pending["verifier"])

@@ -29,6 +29,7 @@ PUBLIC = {"home", "about", "login", "signup", "forgot_password", "reset_password
           "contact", "favicon", "static", "google_signin", "google_signin_callback", "subscribe", "unsubscribe",
           "api_newsletter", "calendar_feed.private_feed", "logout", "health.healthz", "start_demo", "exit_demo"}
 CSRF_EXEMPT = {"unsubscribe"}                    # RFC 8058 one-click: the signed token in the URL is the credential
+OPENED_BY_A_BROWSER = {f"calendar_hub.{service}_{step}" for service in ("google", "microsoft") for step in ("connect", "callback")}     # not by a script
 SAMPLE_ARGS = {"int": "999999", "default": "x", "path": "x"}
 
 
@@ -58,12 +59,13 @@ def route_params(methods, include_public=False, exclude=()):
 # --------------------------------------------------------------------------- authentication
 @pytest.mark.parametrize("method, url, endpoint", route_params({"GET"}))
 def test_every_protected_page_and_api_rejects_anonymous_readers(anon, method, url, endpoint):
-    """Anonymous callers only ever get a 401 (JSON) or a redirect to /login; APIs never redirect.
+    """Anonymous callers only ever get a 401 (JSON) or a redirect to /login; APIs never redirect, except on the way to Google or
+    Microsoft and back, where somebody would be left with the JSON on an empty page.
     (Page navigations redirect even for XHR by design: see auth.require_auth_page.)"""
     for r in (anon.get(url, headers={"X-Requested-With": "XMLHttpRequest"}), anon.get(url)):
         assert r.status_code in (302, 401), r.status_code
         if r.status_code == 302:
-            assert not url.startswith("/api/") and r.headers["Location"].endswith("/login")
+            assert (not url.startswith("/api/") or endpoint in OPENED_BY_A_BROWSER) and r.headers["Location"].endswith("/login")
         else:
             assert r.get_json()["code"] in ("AUTH_REQUIRED", "UNAUTHENTICATED")
             assert r.headers.get("X-Page-Outdated") == "1" or r.get_json()["code"] == "UNAUTHENTICATED"        # toast.js offers to reload
@@ -293,8 +295,9 @@ def test_an_odd_csrf_token_is_simply_wrong(client, token):
     assert client.raw.post("/planner/add", data={"csrf_token": token}, headers={"X-Requested-With": "XMLHttpRequest"}).status_code == 403
 
 
-@pytest.mark.parametrize("url", ["/api/calendar/google/callback", "/api/calendar/microsoft/callback", "/auth/google/callback"])
-def test_an_odd_oauth_state_is_simply_wrong(client, app, monkeypatch, url):
+@pytest.mark.parametrize("url, leads_to", [("/api/calendar/google/callback", "/calendar?gcal_error=expired"),
+                                           ("/api/calendar/microsoft/callback", "/calendar?outlook_error=expired"), ("/auth/google/callback", "/login")])
+def test_an_odd_oauth_state_is_simply_wrong(client, app, monkeypatch, url, leads_to):
     for name in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "MS_CLIENT_ID", "MS_CLIENT_SECRET"):
         monkeypatch.setenv(name, "configured")
     c = app.test_client() if url.startswith("/auth") else client.raw
@@ -302,7 +305,7 @@ def test_an_odd_oauth_state_is_simply_wrong(client, app, monkeypatch, url):
         s["google_oauth_state"], s["google_oauth_ts"] = "abc", time.time()
         s["ms_oauth"] = s["google_signin"] = {"state": "abc", "verifier": "v", "nonce": "n", "tz": "UTC", "ts": time.time()}
     r = c.get(url + "?code=x&state=%C3%A9")
-    assert r.status_code == 400 or r.headers["Location"].endswith("/login")
+    assert (r.status_code, r.headers["Location"]) == (302, leads_to)
 
 
 # --------------------------------------------------------------------------- isolation

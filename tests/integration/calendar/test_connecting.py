@@ -75,23 +75,35 @@ def test_a_sign_in_that_was_cancelled(sign_in):
     assert sign_in.connections() == [] and sign_in.asked == []
 
 
+def expired(sign_in):
+    """A browser is on this address, so it goes on to a page that says it in words."""
+    return f"/calendar?{ERROR[sign_in.name]}=expired"
+
+
 @pytest.mark.parametrize("query, state", [("code=abc", "somebody-elses"), ("scope=x", None)])
 def test_an_answer_that_does_not_belong_to_our_question(sign_in, query, state):
     r = sign_in.returns(query, state)
-    assert r.status_code == 400 and r.get_json()["code"].startswith("OAUTH_") and sign_in.asked == []
+    assert (r.status_code, r.headers["Location"]) == (302, expired(sign_in)) and sign_in.asked == [] and sign_in.connections() == []
 
 
 def test_a_sign_in_that_took_too_long_or_is_used_twice(sign_in, monkeypatch):
     now = time.time()
     assert sign_in.returns("code=abc").status_code == 302
     again = f"/api/calendar/{sign_in.name}/callback?state={sign_in.request['state'][0]}&code=abc"
-    assert sign_in.client.raw.get(again).status_code == 400
+    assert sign_in.client.raw.get(again).headers["Location"] == expired(sign_in) and len(sign_in.connections()) == 1
     sign_in.client.raw.get(f"/api/calendar/{sign_in.name}/connect")
     with sign_in.client.raw.session_transaction() as s:
         state = s["ms_oauth"]["state"] if sign_in.name == "microsoft" else s["google_oauth_state"]
     monkeypatch.setattr(time, "time", lambda: now + 3600)
     r = sign_in.client.raw.get(f"/api/calendar/{sign_in.name}/callback?state={state}&code=abc")
-    assert r.status_code == 400 and r.get_json()["code"] == "OAUTH_STATE_MISMATCH"
+    assert (r.status_code, r.headers["Location"]) == (302, expired(sign_in))
+
+
+@pytest.mark.parametrize("service", ["google", "microsoft"])
+@pytest.mark.parametrize("step", ["connect", "callback?code=abc&state=x"])
+def test_whoever_is_logged_out_by_then_can_log_in_again(anon, service, step):
+    r = anon.get(f"/api/calendar/{service}/{step}")
+    assert (r.status_code, r.headers["Location"]) == (302, "/login")
 
 
 @pytest.mark.parametrize("answer, reason", [
@@ -122,10 +134,10 @@ def test_the_name_of_the_account_is_a_nicety(sign_in, monkeypatch, answer):
 def test_a_service_that_is_not_set_up_on_this_server(client, monkeypatch):
     for name in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "MS_CLIENT_ID", "MS_CLIENT_SECRET"):
         monkeypatch.delenv(name, raising=False)
-    for service, code in (("google", "GOOGLE_NOT_CONFIGURED"), ("microsoft", "MS_NOT_CONFIGURED")):
+    for service in ("google", "microsoft"):
         for step in ("connect", "callback?code=abc&state=x"):
-            r = client.get(f"/api/calendar/{service}/{step}")
-            assert (r.status_code, r.get_json()["code"]) == (503, code)
+            r = client.raw.get(f"/api/calendar/{service}/{step}")
+            assert (r.status_code, r.headers["Location"]) == (302, "/calendar?calendar_error=1")
     listed = client.get("/api/calendar/connections").get_json()
     assert {p["id"]: p["configured"] for p in listed["providers"]} == {"google": False, "microsoft": False, "apple": True, "ics": True} and listed["connections"] == []
 
