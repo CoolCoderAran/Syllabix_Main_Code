@@ -747,7 +747,16 @@
     // ------------------------------------------------------------------
     // Data: usage, clearing, deleting
     // ------------------------------------------------------------------
+    function fillMeter(meter, used, limit) {
+        const percent = Math.min(100, Math.round((used / limit) * 100));
+        $("span", meter).style.width = percent + "%";
+        meter.setAttribute("aria-valuenow", String(percent));
+        meter.classList.toggle("is-high", percent >= 80 && percent < 100);
+        meter.classList.toggle("is-full", percent >= 100);
+    }
+
     async function loadUsage() {
+        const spoken = $("#voiceUsageText");                    // (only where the chat has a microphone)
         try {
             const usage = await api("/api/settings/usage");
             $$("[data-usage]").forEach(el => {
@@ -755,16 +764,14 @@
                 el.textContent = Number.isFinite(value) ? TEXT.number(value) : "—";
             });
 
-            const meter = $("#aiMeter");
             const used = usage.ai_requests_today, limit = usage.ai_daily_limit;
-            const percent = Math.min(100, Math.round((used / limit) * 100));
-            $("#aiMeterFill").style.width = percent + "%";
-            meter.setAttribute("aria-valuenow", String(percent));
-            meter.classList.toggle("is-high", percent >= 80 && percent < 100);
-            meter.classList.toggle("is-full", percent >= 100);
+            fillMeter($("#aiMeter"), used, limit);
             $("#aiUsageText").textContent = `${used} of ${limit} requests used today. You get new ones at midnight.`;
+            if (!spoken) return;
+            fillMeter($("#voiceMeter"), usage.voice_seconds_used, usage.voice_seconds_limit);
+            spoken.textContent = `${Math.ceil(usage.voice_seconds_used / 60)} of ${usage.voice_seconds_limit / 60} min used. You get a new hour on ${usage.voice_renews}.`;
         } catch (error) {
-            $("#aiUsageText").textContent = "That can’t be shown right now.";
+            [$("#aiUsageText"), spoken].filter(Boolean).forEach(text => { text.textContent = "That can’t be shown right now."; });
         }
     }
 

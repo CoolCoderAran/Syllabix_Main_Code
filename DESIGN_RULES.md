@@ -97,7 +97,8 @@ was taken back. So the first rule is about looking.
     AssemblyAI does, which also tidies the text up. Without a key for it, the chat simply has no microphone.
 22. **An honest microphone.** It listens only while its button is lit, and says where the recording goes. What was understood can be
     read before anything is saved or sent. Nothing is read aloud while it listens, or it would hear that.
-23. **Nobody says it twice.** If something goes wrong, the recording is still there for “Try again”. Cancel throws it away.
+23. **Nobody says it twice.** If something goes wrong, the recording is still there for “Try again”. Cancel throws it away. Whoever has
+    little left of their hour a month sees that while they speak, not afterwards.
 
 ## Settings
 

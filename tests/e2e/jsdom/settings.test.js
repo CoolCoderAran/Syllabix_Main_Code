@@ -133,6 +133,15 @@ const answer = (w, changes) => ({ success: true, settings: { ...API.settings, ..
     ok("Google Calendar says when it was synced", $(w, "#gcalPill").textContent === "Connected" && /^Synced [A-Z][a-z]{2} \d+, \d+:\d\d (AM|PM)$/.test($(w, "#gcalDetail").textContent) && !$(w, "#gcalSync").hidden, $(w, "#gcalDetail").textContent);
     ok("the other calendars are listed, with what is wrong with them", $$(w, "#otherCalendars li").map(li => li.textContent).join() === "Canvas" + API.feed_error && $(w, "#otherCalendars li").classList.contains("is-off"), $(w, "#otherCalendars").textContent);
     ok("the use of the day", $(w, "#aiUsageText").textContent === "0 of 50 requests used today. You get new ones at midnight.");
+    const meter = async (seconds) => { Object.assign(API.usage, { voice_seconds_used: seconds, voice_renews: "February 1" }); const w = load(); await settle(w); const m = $(w, "#voiceMeter"); return [$(w, "#voiceUsageText").textContent, m.getAttribute("aria-valuenow"), $(w, "#voiceMeter span").style.width, m.className].join(" | "); };
+    ok("what was spoken this month, at the very bottom of Syllabix AI", (await meter(725)) === "13 of 60 min used. You get a new hour on February 1. | 20 | 20% | meter" && $$(w, '[data-section="ai"] .s-row').pop().dataset.row === "voice_usage", await meter(725));
+    ok("...nothing yet", (await meter(0)).startsWith("0 of 60 min used."));
+    ok("...nearly all, and all of it", / 90 .*is-high$/.test(await meter(3240)) && /^60 of 60 .* 100 .*is-full$/.test(await meter(3600)), [await meter(3240), await meter(3600)]);
+    const google = load("google"); await settle(google);
+    ok("...only where there is a microphone", !$(google, "#voiceMeter") && /^0 of 50/.test($(google, "#aiUsageText").textContent) && !google.__errors.length, google.__errors);
+    const { usage } = API; delete API.usage;
+    const down = load(); await settle(down); API.usage = usage;
+    ok("...if it can't be shown, it says so", $(down, "#voiceUsageText").textContent === "That can’t be shown right now." && $(down, "#aiUsageText").textContent === "That can’t be shown right now.", $(down, "#voiceUsageText").textContent);
     for (const [what, removed, says] of [["completed-tasks", 3, "3 tasks deleted."], ["achievements", 1, "1 badge deleted."], ["chat-history", 0, "There was nothing to delete."]]) {
       $(w, `[data-clear="${what}"]`).click(); $(w, "#confirmDialog").close("ok");
       const sent = await post(w); sent.answer({ success: true, removed }); await until(() => toasts(w).includes(says));

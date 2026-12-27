@@ -1,7 +1,8 @@
 /* The microphone of Syllabix AI (backend/voice.py). Press it, speak, press it again: what you meant stands in the message field.
  * Nothing goes to the chat before you press Send.
  *
- * The browser records while the button is lit, for two minutes at most. Only a finished recording leaves it; one that is cancelled
+ * The browser records while the button is lit, for two minutes at most, and no longer than what is left of the hour that every student has
+ * in a month. Only a finished recording leaves it; one that is cancelled
  * before that is thrown away here. If it can't be written down, it stays for another try, so that nobody has to say it twice.
  * (The bars on the dashboard and in the Planner work differently: there the browser itself recognises speech, see quick_add.js.)
  */
@@ -18,6 +19,8 @@
                   NotReadableError: "The microphone is busy in another app." };
 
     let state = "off", now = null;                      // now: the recording this is about, {stream, recorder, pieces, sound, sending}
+    let left = Number(mic.dataset.left);                // seconds of this month's hour
+    const most = () => Math.min(MOST, left), clock = seconds => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
     /** state: "off", "asking", "listening", "writing", "done" or "failed". `aloud` is for screen readers. Nothing is said aloud
      *  while the microphone listens: it would hear that. */
@@ -58,6 +61,7 @@
     }
 
     async function start() {
+        if (left < 1) { fail(mic.dataset.usedUp); return; }
         const take = now = { pieces: [] };
         show("asking");
         try {
@@ -75,8 +79,8 @@
         }
         const since = Date.now(), tick = () => {
             const seconds = Math.floor((Date.now() - since) / 1000);
-            if (seconds >= MOST) stop(take);
-            else show("listening", `Listening… ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} of 2:00`, "");
+            if (seconds >= most()) stop(take);
+            else show("listening", `Listening… ${clock(seconds)} of ${clock(most())}`, "");
         };
         tick();
         take.clock = setInterval(tick, 250);
@@ -96,7 +100,7 @@
     async function samples(recording) {
         const sound = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(await recording.arrayBuffer());        // (brings it to this rate, too)
         const channels = Array.from({ length: sound.numberOfChannels }, (_, i) => sound.getChannelData(i));
-        const out = new Int16Array(Math.min(sound.length, MOST * RATE));
+        const out = new Int16Array(Math.min(sound.length, most() * RATE));
         for (let i = 0; i < out.length; i++) {
             const level = channels.reduce((sum, channel) => sum + channel[i], 0) / channels.length;
             out[i] = Math.max(-1, Math.min(1, level)) * 32767;
@@ -117,6 +121,7 @@
         } catch (err) {
             answer = { error: "Syllabix can’t be reached. Check your connection.", retryable: true };
         }
+        if ("left" in answer) left = answer.left;
         if (take !== now) return;                                       // cancelled meanwhile
         if (answer.error) { fail(answer.error, answer.retryable); return; }
         if (!answer.text) { fail("Didn’t catch anything. Is your microphone on?"); return; }

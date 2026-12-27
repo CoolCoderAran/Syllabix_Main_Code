@@ -187,7 +187,7 @@ def ai_page(user_id):
     if forget_old_chats(conn, user_id):
         conn.commit()
     conversations = conn.execute("SELECT EXISTS (SELECT 1 FROM chat_threads WHERE user_id = %s AND NOT is_archived) AS any", (user_id,)).fetchone()["any"]
-    return render_template("ai.html", ai_configured=configured, voice=configured and voice.is_configured() and not is_guest(),
+    return render_template("ai.html", ai_configured=configured, voice=voice.allowance(conn, user_id) if voice.is_offered() else None,
                            conversations=conversations, user_timezone=str(user_zone(conn, user_id)))
 
 

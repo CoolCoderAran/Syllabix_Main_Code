@@ -28,19 +28,23 @@ def test_a_message_is_spoken(node, playwright_node, live_server, assemblyai, sql
     email, too_late = f"voice-{uuid.uuid4().hex[:8]}@e2e.test", threading.Event()
     sql.insert("users", username=email.split("@")[0], email=email, password_hash=generate_password_hash(PASSWORD), email_verified=True,
                onboarding_completed=True)
+    nearly = f"nearly-{uuid.uuid4().hex[:8]}@e2e.test"
+    talker = sql.insert("users", username=nearly.split("@")[0], email=nearly, password_hash=generate_password_hash(PASSWORD), email_verified=True, onboarding_completed=True)
+    sql("INSERT INTO voice_usage (user_id, month, seconds) VALUES (%s, '2999-01-01', %s)", talker, voice.PER_MONTH - 2)       # (whatever month it is)
     assemblyai.answers = [
         "Plan my week around the biology exam.", "And there is soccer on Tuesday.",
         lambda request: too_late.wait(4) and "Never seen.",                                 # Esc comes first
         assemblyai.problem(503, "Capacity Exceeded", "try later"), "Second try.",
         {"text": "", "llm_response": None}, "That was long.", LONG]
-    code, stdout, stderr = run_node(node, os.path.join(E2E, "voice.e2e.js"), [live_server, email, PASSWORD], env=playwright_node, timeout=130)
+    code, stdout, stderr = run_node(node, os.path.join(E2E, "voice.e2e.js"), [live_server, email, PASSWORD, nearly], env=playwright_node, timeout=130)
     too_late.set()
     passed, failed = checks_from(stdout)
     assert code == 0 and not failed, "\n".join(failed) + "\n" + stderr[-1500:]
-    assert len(passed) >= 33, f"only {len(passed)} checks ran:\n{stdout[-1500:]}"
+    assert len(passed) >= 38, f"only {len(passed)} checks ran:\n{stdout[-1500:]}"
 
     heard = assemblyai.heard
-    assert len(heard) == 9                                          # cancelled and accidental ones never got here
+    assert len(heard) == 10                                         # cancelled and accidental ones never got here
+    assert heard[-1].seconds <= 2 and sql.scalar("SELECT seconds FROM voice_usage WHERE user_id = %s", talker) == voice.PER_MONTH
     found = [beeps(array.array("h", recording.audio)) for recording in heard]
     gaps = [later - earlier for starts in found for earlier, later in zip(starts, starts[1:])]
     assert all(found) and len(found[0]) >= 3 and all(abs(gap - voice.RATE / 2) < voice.RATE / 20 for gap in gaps), gaps     # sound, at the right speed

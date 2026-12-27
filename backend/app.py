@@ -1190,6 +1190,7 @@ def settings(user_id):
         spec=settings_store.SETTINGS,
         courses=notifications.names(db.get_db(), user_id, current),
         mail_ready=email_service.is_configured(),
+        has_microphone=voice.is_offered(),
         defaults=settings_store.RESTORABLE,
         has_password=settings_store.has_password(db.get_db(), user_id),
     )
