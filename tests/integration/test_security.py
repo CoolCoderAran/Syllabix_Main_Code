@@ -9,6 +9,7 @@ covered the day it is added:
 * User B can never read or modify any of User A's tasks, rules, sessions, memory units, chat
   threads, revisions, calendar events or proposals (checked against a database snapshot), can't
   tell whether an id of A's exists, and never has A's data in their own schedule; neither can a guest of the demo;
+* asking only for the headers of a page (HEAD) presses none of its buttons;
 * security headers on every response.
 """
 import json
@@ -22,6 +23,7 @@ from pathlib import Path
 
 import pytest
 
+import email_service
 import safe_json
 from support.fakes import completion
 
@@ -111,6 +113,24 @@ def test_the_only_csrf_exempt_writes_have_a_credential_of_their_own(app, sql, ma
             assert c.post(f"/{path}/{forged}").status_code == 400
         assert c.post(f"/{path}/{token}").status_code == 200
     assert sql.one("SELECT newsletter_subscribed AS news, preferences->>'notify_mail' AS mail FROM users WHERE id = %s", uid) == {"news": False, "mail": "never"}
+
+
+@pytest.mark.parametrize("what", ["undo a new address", "end the newsletter", "end the reminders", "start a demo"])
+def test_asking_only_for_the_headers_of_a_page_presses_none_of_its_buttons(app, sql, make_user, what):
+    """Some mail scanners do that with every link in a mail. Flask gives it to the same view as GET, which took it for a POST."""
+    uid = make_user(email_verified=True, newsletter_subscribed=True)
+    address = sql.scalar("SELECT email FROM users WHERE id = %s", uid)
+    sql("INSERT INTO newsletter_subscribers (email) VALUES (%s)", address)
+    with app.app_context():
+        link = {"undo a new address": f"/restore-address/{email_service.make_restore_token(uid, f'old-{address}', ask=False)}",
+                "end the newsletter": f"/unsubscribe/{email_service.make_unsubscribe_token(address)}",
+                "end the reminders": f"/reminders/stop/{email_service.make_stop_token(uid)}", "start a demo": "/demo"}[what]
+
+    def everything():
+        return sql("SELECT * FROM users WHERE id = %s OR is_demo ORDER BY id", uid), sql("SELECT email FROM newsletter_subscribers WHERE email = %s", address)
+    before = everything()
+    headers, page = app.test_client().head(link), app.test_client().get(link)
+    assert (headers.status_code, headers.data) == (page.status_code, b"") and page.data and everything() == before
 
 
 def test_a_deleted_account_session_is_cleared(client, sql):

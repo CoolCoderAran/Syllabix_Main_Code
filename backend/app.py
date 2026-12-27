@@ -301,6 +301,15 @@ def csrf_token():
 
 
 @app.before_request
+def head_is_a_get():
+    """Flask gives HEAD to the same view as GET, and one that asks for "GET" to show a page took it for the press of its button. Some mail
+    scanners and link checkers send it: they undid new addresses, ended newsletters and started demos. (The answer has no body all the
+    same: that goes by what was really sent.)"""
+    if request.method == "HEAD":
+        request.method = "GET"
+
+
+@app.before_request
 def bring_schema_up_to_date():
     """Lazy migrations, once per process, BEFORE this request opens its own DB connection
     (see db._bring_up for why the order matters)."""
