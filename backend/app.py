@@ -19,6 +19,7 @@ from flask import (
     abort,
     copy_current_request_context,
     flash,
+    g,
     jsonify,
     make_response,
     redirect,
@@ -30,6 +31,7 @@ from flask import (
 from psycopg import errors as pg_errors
 from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
+from werkzeug.serving import is_running_from_reloader
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -56,12 +58,14 @@ import intelligence
 import rules_api
 import onboarding
 import newsletter_list
+import notifications
 import openai_client
 import password_reset
 import planner
 import planner_view
 import cognitive_api
 import energy_api
+import reminder_clock
 import safe_json
 import sample_seeder
 import secret_box
@@ -150,6 +154,14 @@ def cleanup_demo_command(max_age_hours):
     print(f"Deleted demo accounts: {demo.cleanup_demo_users(max_age_hours)}")
 
 
+@app.cli.command("send-reminders")
+def send_reminders_command():
+    """Send every reminder that is due now, once.
+
+    The server does this by itself, all the time. Only a host that puts it to sleep while nobody visits needs this, every minute from cron."""
+    print(f"Reminders sent: {reminder_clock.tick(app).sent}")
+
+
 @app.cli.command("seed-demo")
 @click.argument("email", default="demo@example.com")
 @click.option("--mode", type=click.Choice(db.STUDY_MODES), default="balanced", show_default=True, help="The study mode.")
@@ -208,6 +220,7 @@ app.register_blueprint(energy_api.energy_bp)
 app.register_blueprint(guide.guide_bp)
 app.register_blueprint(feedback.feedback_bp)
 app.register_blueprint(weekly_reset.weekly_reset_bp)
+app.register_blueprint(notifications.notifications_bp)
 app.register_blueprint(health.health_bp)
 
 # 25 MB cap for syllabus PDF uploads (the ingest service enforces 10 MB per PDF); JSON gets less (below).
@@ -303,7 +316,8 @@ def protect_state_changes():
 
     # One-click unsubscribe (RFC 8058) is a bare POST from a mail client with no
     # session or form token. The signed, unguessable token in the URL is its credential.
-    if request.endpoint == "unsubscribe":
+    # A browser that renews its address for notifications by itself has the old one and its secret.
+    if request.endpoint in ("unsubscribe", "notifications.stop_mails", "notifications.renew_device"):
         return None
 
     expected = session.get("csrf_token") or csrf_token()
@@ -352,6 +366,14 @@ def add_security_headers(response):
     )
     if config.is_production():
         response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+    return response
+
+
+@app.after_request
+def reminders_may_have_changed(response):
+    """Whatever a student does (a new deadline, another setting, a focus session) can be something to remind them of."""
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"} and response.status_code < 400 and g.get("_auth_user_id"):
+        reminder_clock.changed(g._auth_user_id)
     return response
 
 
@@ -486,6 +508,7 @@ def _auth_failure(template, message, code, status, *, retry_after=None, **contex
 def _start_session(user_id, username, session_version=0):
     """Sign a browser in. Rotating the CSRF token on login prevents fixation. A demo that was open in it ends here."""
     demo.leave()
+    notifications.forget_this_device()
     sign_out()
     session.permanent = True
     session["user_id"] = user_id
@@ -1142,6 +1165,7 @@ def unsubscribe(token):
 @app.route("/logout", methods=["POST"])
 def logout():
     demo.leave()
+    notifications.forget_this_device()
     session.clear()
     if wants_json():
         return jsonify({"success": True, "redirect": url_for("login")})
@@ -1164,6 +1188,8 @@ def settings(user_id):
         "settings.html",
         settings_data=current,
         spec=settings_store.SETTINGS,
+        courses=notifications.names(db.get_db(), user_id, current),
+        mail_ready=email_service.is_configured(),
         defaults=settings_store.RESTORABLE,
         has_password=settings_store.has_password(db.get_db(), user_id),
     )
@@ -1356,4 +1382,6 @@ def analytics_page(user_id):
 
 
 if __name__ == "__main__":
+    if not config.debug() or is_running_from_reloader():       # with the debugger there are two processes, and one only watches the other
+        reminder_clock.start(app)
     app.run(debug=config.debug(), port=config.port())

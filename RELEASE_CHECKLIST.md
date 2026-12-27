@@ -5,7 +5,7 @@ The commands are for Docker Compose; for Render see the notes in [README.md](REA
 
 - [ ] **1. Secrets.** `cp .env.example .env`, then fill in `SECRET_KEY`, `POSTGRES_PASSWORD` and `CALENDAR_ENCRYPTION_KEY`, each a new
       one (the file has the commands). Keep a copy in a password manager: with another `SECRET_KEY` everyone is logged out,
-      and without the calendar key every calendar has to be connected again. `.env` never goes into Git.
+      without the calendar key every calendar has to be connected again, and notifications pause until each device is opened. `.env` never goes into Git.
 - [ ] **2. Address and HTTPS.** Set `APP_BASE_URL=https://...`. The site listens on `127.0.0.1:8000`; put a reverse proxy with a
       certificate in front (Caddy, nginx). The session cookie needs HTTPS. The proxy has to set `X-Forwarded-For`, must not buffer
       `text/event-stream` (chat), and needs to accept uploads of 25 MB (syllabus PDFs). `TRUSTED_PROXY_COUNT` is the number of proxies.
@@ -20,6 +20,7 @@ The commands are for Docker Compose; for Render see the notes in [README.md](REA
       no models either way; the privacy policy says so.) Say a sentence with a correction in it: "Friday, no, Monday".
 - [ ] **5. Backups.** Run the backup below every day and copy it to another machine. Restore one now, before you need it.
 - [ ] **6. Monitoring.** Have an outside service ask `https://.../healthz` every minute. `200` is good, `503` means the database is away.
+      It also keeps a host awake that goes to sleep otherwise, and a server that sleeps sends no reminders.
       `"engine": "down"` is no emergency (Python does its work), but look into the log.
 - [ ] **7. Tests are green:** all three jobs of [CI](.github/workflows/ci.yml) on the commit you release, and `python tests/smoke.py`.
 - [ ] **8. Back up, then release:** `git pull && docker compose up -d --build`. The schema is brought up to date before the first
@@ -28,6 +29,9 @@ The commands are for Docker Compose; for Render see the notes in [README.md](REA
       add a task, press “Rebalance week”, pick a level under "Energy today?" and undo it, start a focus session. Say a task into the
       microphone, also on a phone: the tests only have a stand-in for speech recognition. In a private window: "Try Live Demo",
       then "Exit Demo".
+      **Reminders,** on a computer, an Android phone and an iPhone (there from the Home Screen): press the bell, "Turn on", then "Send a test"
+      under Settings → Notifications. Add an event that begins in six minutes, close Syllabix, lock the phone and wait. A tap on what comes
+      should open the calendar. The tests have a push service of their own, not Google's or Apple's.
 - [ ] **10. Know the way back:** see below. Watch `docker compose logs -f web` for the first hour.
 
 ## Back up and restore

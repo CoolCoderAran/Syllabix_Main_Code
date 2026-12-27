@@ -18,3 +18,9 @@ worker_tmp_dir = "/dev/shm" if os.access("/dev/shm", os.W_OK) else None       # 
 control_socket_disable = True
 
 accesslog = None                # the address of a password reset is a key to the account, and it would be in there
+
+
+def post_worker_init(worker):
+    """Each process has a clock of its own that sends reminders (backend/reminder_clock.py). They share the work."""
+    import reminder_clock
+    reminder_clock.start(worker.wsgi)

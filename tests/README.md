@@ -64,7 +64,11 @@ Go tests anew (`python tests/support/rule_answers.py`) and make engine-go/ agree
 The pages load nothing from anybody else but their typeface (Google Fonts); the e2e harness (tests/e2e/lib.js)
 leaves that out and fails on any other external request, so browser runs are hermetic. A failed browser
 test leaves a picture of the page in `tests/e2e/.out/`; with `E2E_TRACE=1` also a recording of every step before
-it (`npx playwright show-trace tests/e2e/.out/<name>.zip`).
+it (`npx playwright show-trace tests/e2e/.out/<name>.zip`). With `E2E_FULL_BROWSER=1` it is a complete Chromium instead of
+the slim one, which shows no notifications (`e2e/notifications.e2e.js` gets along with both).
+
+Reminders are sent to `support/push.py`, a push service of our own that is as strict as Apple's and reads the messages with code of its
+own. No test talks to a real one.
 
 ## On GitHub
 

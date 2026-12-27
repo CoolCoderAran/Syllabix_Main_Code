@@ -9,7 +9,10 @@ import app as appmod
 import calendar_engine
 import config
 import email_service
+import reminder_clock
+import reminders
 import settings_store
+import web_push
 from calendar_providers import google, microsoft
 
 
@@ -92,7 +95,8 @@ def test_the_policy_knows_about_the_login_with_google(anon, text, monkeypatch):
 def test_the_policy_lists_what_the_download_contains(client, text):
     export = client.get("/settings/export?format=json").get_json()
     words = {"profile": "profile", "settings": "settings", "notepad": "notes", "tasks": "tasks", "rules": "rules", "chats": "Syllabix AI conversations",
-             "reviews": "reviews", "focus_sessions": "focus sessions", "events": "events", "achievements": "badges", "feedback": "feedback"}
+             "reviews": "reviews", "focus_sessions": "focus sessions", "events": "events", "achievements": "badges", "feedback": "feedback",
+             "notifications": "reminders", "devices": "the devices that show them"}
     assert set(export) - {"exported_at", "note"} == set(words)
     [listed] = re.findall(r"See the data we hold about you and download (.*?) as a JSON or CSV file", text("/privacy"))
     assert [word for word in words.values() if word not in listed] == []
@@ -105,6 +109,15 @@ def test_numbers_in_the_policy(text):
     assert settings_store.has_password and "if your account has a password, by entering it" in policy
     [days] = re.findall(r"keep conversations for only (\d+), (\d+), or (\d+) days after their last message", policy)
     assert set(settings_store.SETTINGS["ai_keep_days"]["choices"]) == {"forever", *days}
+
+
+def test_the_policy_knows_how_reminders_reach_a_student(text):
+    policy = text("/privacy")
+    assert reminder_clock.KEEP_NOTICES.days == 30 and "Reminders are deleted after 30 days." in policy and "is kept with your account for 30 days" in policy
+    assert reminder_clock.GIVE_UP_ON_A_DEVICE.days == 14 and "when it has not taken any for 14 days" in policy
+    companies = {"googleapis.com": "Google for Chrome", "google.com": "Google for Chrome", "apple.com": "Apple for Safari", "mozilla.com": "Mozilla for Firefox", "windows.com": "Microsoft for Edge"}
+    assert [host for host in web_push.SERVICES if companies[".".join(host.split(".")[-2:])] not in policy] == []
+    assert reminders.MAILED == {"due_tomorrow", "calendars"} and "what is due the next day to your confirmed address, and a message when a calendar has to be connected again" in policy
 
 
 def test_the_policy_names_what_can_be_kept_from_syllabix_ai(text):

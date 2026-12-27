@@ -1,0 +1,13 @@
+{{ notice.title }}
+{% if notice.lines | length > 1 %}
+{% for line in notice.lines %}- {{ line }}
+{% endfor %}{% elif notice.body %}
+{{ notice.body }}
+{% endif %}
+Open Syllabix: {{ cta_url }}
+
+{% if only_way %}You get this as a mail because none of your devices shows notifications from Syllabix yet.
+{% endif %}Choose what you’re reminded of: {{ settings_url }}
+Stop these mails: {{ stop_url }}
+--
+Syllabix. Built for students.

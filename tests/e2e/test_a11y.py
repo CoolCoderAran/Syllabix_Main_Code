@@ -32,6 +32,9 @@ def students(app, sql, seed, login):
         sql.insert("focus_sessions", user_id=uid, status="completed", duration_minutes=50, started_at=when, completed_at=when)
         sql.insert("planner_tasks", user_id=uid, title=f"Left over for {days} days, with a title that needs some room", subject="AP Chemistry",
                    due_date=when.date().isoformat(), due_time="17:00")
+    for n, kind in enumerate(("due_tomorrow", "due_soon", "blocks", "events", "morning", "reviews", "weekly", "calendars")):         # what the bell has to show
+        sql.insert("notifications", user_id=uid, kind=kind, key=f"for the picture {n}", title="At 4:00 PM: Lab report on osmosis, with a title that needs some room", body="Study block until 4:50 PM · AP Chemistry",
+                   discreet="Study block at 4:00 PM", url="/planner", until=now + timedelta(days=1), created_at=now - timedelta(hours=7 * n), read_at=now if n % 2 else None)
     tired, uid = make("tired", noon_zone(), onboarding_completed=True, study_mode="balanced")
     for title, start, minutes in ("Vocabulary", 3, 20), ("Essay, with a title that needs some room", 5, 50):
         when = now + timedelta(hours=start)

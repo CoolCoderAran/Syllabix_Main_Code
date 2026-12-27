@@ -12,7 +12,7 @@ const { heldPosts, pageClock, until, nextTurn } = require("./wait");
 const read = (name) => fs.readFileSync(OUT + name, "utf8"), copy = (x) => JSON.parse(JSON.stringify(x));
 const API = JSON.parse(read("assistant_api.json")), PAGES = { known: read("assistant_page.html"), fresh: read("assistant_new.html"), off: read("assistant_off.html") };
 const [PLANNED, ASKED] = API.threads.threads;                       // the newest conversation, with proposals, and an older one
-const SCRIPTS = ["theme-boot.js", "theme.js", "prefs.js", "shell.js", "toast.js"].map(f => fs.readFileSync(S + f, "utf8"))
+const SCRIPTS = ["theme-boot.js", "theme.js", "prefs.js", "shell.js", "toast.js", "notify.js"].map(f => fs.readFileSync(S + f, "utf8"))
   .concat(fs.readFileSync(S + "ai.js", "utf8") + "\n" + fs.readFileSync(S + "intelligence.js", "utf8"));        // (they share their top level)
 
 function load(page = "known", { hash = "", clock24 = false, prefs = {} } = {}) {

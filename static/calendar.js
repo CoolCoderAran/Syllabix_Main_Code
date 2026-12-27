@@ -600,6 +600,7 @@
         $("#evTitle").value = item ? item.title : (opts.title || "");
         var banner = $("#evBanner"), meta = $("#evMeta"); banner.hidden = true; banner.className = "cal-note"; meta.textContent = "";
         $("#evWhy").hidden = !(item && item.why); $("#evWhy").innerHTML = item ? whyLine(item) : "";
+        drawRemind(item);
         var readOnly = !!(item && item.readOnly && item.kind === "event");
         if (item) {
             $("#evDate").value = isTask ? item.raw.due_date : item.startKey;
@@ -631,6 +632,27 @@
         $("#evSave").hidden = readOnly; $("#evDelete").hidden = !item;
         var tog = $("#evToggle"); tog.hidden = !(item && item.kind === "task"); if (item && item.kind === "task") $("span", tog).textContent = item.done ? "Mark not done" : "Mark done";
         showModal(evModal);
+    }
+
+    /* "Remind me" counts at once, also in a calendar that can't be edited. For a study block it is a matter of its task, for an event of its
+     * name: whoever doesn't want to hear about one Biology class, doesn't want to hear about the next one either. If the settings have turned off
+     * its course, it is locked. */
+    function drawRemind(item) {
+        var isTask = editor.kind === "task", taskId = item && (isTask ? item.id : item.raw.planner_task_id && item.raw.remind !== null ? item.raw.planner_task_id : null);
+        var what = isTask ? "task" : taskId ? "block" : "event", name = item ? item.title : "", box = $("#evRemind");
+        box.replaceChildren();
+        if (!item || item.done || (item.allDay && what === "event")) return;                 // (a whole day has no beginning to remind of)
+        box.append(window.SPNotify.remind({
+            what: what, course: isTask ? item.raw.subject : item.raw.course, name: what === "event" ? name : "", due: true,
+            connected: what === "event" && ["google", "microsoft", "apple"].indexOf(item.provider) >= 0,
+            on: taskId ? item.raw.remind : !window.SPNotify.isMuted(name), note: what === "event" ? "It counts for every event with this name." : "",
+            change: async function (on) {
+                if (!taskId) { await window.SPNotify.mute(name, !on); return; }
+                var res = await api("POST", "/planner/update/" + taskId, { remind: on });
+                if (!res.ok) throw new Error(res.data.error || "the server can’t be reached.");
+                loadEvents(true);
+            }
+        }));
     }
 
     /* A change shows at once. If it is refused, the calendar is as before and says why. They are sent one by one. */

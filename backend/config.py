@@ -159,6 +159,11 @@ def resend_audience() -> str:
     return _text("RESEND_AUDIENCE_ID")
 
 
+def push_services() -> list[str]:
+    """Where notifications may go besides the push services of the well-known browsers (web_push.py), as ``https://push.example.org``."""
+    return [origin.rstrip("/").lower() for origin in _list("PUSH_SERVICES")]
+
+
 # ---------------------------------------------------------------------------
 # Google, Microsoft and calendars
 # ---------------------------------------------------------------------------

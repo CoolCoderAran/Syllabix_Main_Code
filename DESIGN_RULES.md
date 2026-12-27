@@ -60,6 +60,7 @@ was taken back. So the first rule is about looking.
     | Rebalance week, Rescue my week, Start focus | Rebalance Week, Start Focus |
     | Best Fit (the order of the plan, in the Planner) | MCTS order |
     | done, course, badge, time zone, scheduling rules | complete, subject, achievement, timezone, Lisp rules |
+    | reminder (what it says), notification (how a device shows it) | alert, push, ping |
     | 45 min, 1 h 15 min | 45m, 1.25 h |
 
     Buttons and headings are written like sentences; only pages (Focus Mode), themes and badges have names. American spelling, and
@@ -80,6 +81,7 @@ was taken back. So the first rule is about looking.
     | How full does a day get? | `backend/pace.py` (the usual pace; the daily limit only if a deadline needs it) |
     | When may study be planned? | `backend/study_hours.py` (days off, days with hours of their own, free time) |
     | What has the student set? | `backend/settings_store.py` |
+    | What are they reminded of, when, in which words? | `backend/reminders.py` |
     | When does the week begin? | `timezones.week_start` |
     | How is a time, a length, a day written? | `backend/timezones.py` for the server, `SPText` in `static/prefs.js` for the scripts |
     | What did somebody type? | `backend/planner_nlp.py` and its twin `static/planner_nlp.js` |
@@ -109,6 +111,18 @@ was taken back. So the first rule is about looking.
 27. **Found in one go.** The page shows one section at a time, the most used first, the rest folded away. The search knows the words
     students would use, also those that aren't on the page. Every setting has an address (`/settings#focus_sound`), so a message that
     mentions one leads to it.
+
+## Reminders
+
+28. **Useful, then quiet.** A reminder says what is due, what begins or what is planned, and leads there. Nobody is called back (“We
+    miss you”), nothing counts what was missed, and nothing is said twice. What belongs together comes in one message.
+29. **On, until somebody turns it off.** Every kind has a switch and, where it makes sense, a time. A task and an event have “Remind me”.
+    What the settings have turned off is locked everywhere else, with the reason and the way there, so no switch pretends to work.
+30. **Asked once, and only after a press.** The browser's own question never comes by surprise. One message offers it, the bell keeps the
+    offer, and that is all.
+31. **Honest about the device.** Where notifications can't work, the bell says why and what to do, step by step for this kind of phone. The
+    most important ones come by mail then: at most one a day, with a link that ends it.
+32. **For one's own eyes.** The push services can't read a message, and whoever wants to hides what it is about.
 
 ## What is tested
 

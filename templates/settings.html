@@ -23,14 +23,16 @@
 {% macro icon(name, cls='ic') -%}<svg class="{{ cls }}" aria-hidden="true" focusable="false"><use href="#i-{{ name }}"/></svg>{%- endmacro %}
 
 {# own_account: what a guest of the demo doesn't have (backend/demo.py). settings.css hides it, settings.js takes it out.
-   needs: the setting that has to be on for this one to count, or to be something ("theme=auto"). Until then only the search shows the row. #}
-{% macro row(id, label, desc, keywords='', own_account=false, needs='', wide=false) -%}
+   needs: the setting that has to be on for this one to count, or to be something ("theme=auto"). Until then only the search shows the row.
+   lock: the settings that have to be on for this one to be changed. Until then it is there, but locked. Controls can have a data-lock, too. #}
+{% macro row(id, label, desc, keywords='', own_account=false, needs='', wide=false, lock='') -%}
 {% set control = caller() %}
-<div class="s-row{% if wide %} is-wide{% endif %}" data-row="{{ id }}" data-keywords="{{ (label ~ ' ' ~ desc ~ ' ' ~ keywords) | lower }}"{% if own_account %} data-own-account{% endif %}{% if needs %} data-needs="{{ needs }}"{% endif %}>
+<div class="s-row{% if wide %} is-wide{% endif %}" data-row="{{ id }}" data-keywords="{{ (label ~ ' ' ~ desc ~ ' ' ~ keywords) | lower }}"{% if own_account %} data-own-account{% endif %}{% if needs %} data-needs="{{ needs }}"{% endif %}{% if lock %} data-lock="{{ lock }}"{% endif %}>
     <div class="s-row-text">
         <div class="s-row-name">
             {% if 'id="f-' ~ id ~ '"' in control %}<label class="s-row-label" for="f-{{ id }}" id="l-{{ id }}">{{ label }}</label>
             {% else %}<span class="s-row-label" id="l-{{ id }}">{{ label }}</span>{% endif %}
+            {% if lock %}{{ icon('lock', 'ic s-lock') }}{% endif %}
             <button type="button" class="s-row-back" hidden>{{ icon('undo-2') }}</button>
         </div>
         <p id="d-{{ id }}">{{ desc }}</p>
@@ -42,9 +44,9 @@
 </div>
 {%- endmacro %}
 
-{% macro switch(key) -%}
+{% macro switch(key, lock='') -%}
 <label class="switch">
-    <input type="checkbox" role="switch" id="f-{{ key }}" data-setting="{{ key }}" aria-labelledby="l-{{ key }}" aria-describedby="d-{{ key }}">
+    <input type="checkbox" role="switch" id="f-{{ key }}" data-setting="{{ key }}" aria-labelledby="l-{{ key }}" aria-describedby="d-{{ key }}"{% if lock %} data-lock="{{ lock }}"{% endif %}>
     <span class="switch-track" aria-hidden="true"></span>
     <span class="switch-state" aria-hidden="true"></span>
 </label>
@@ -73,6 +75,10 @@
 {%- endmacro %}
 {% macro check(key, text) -%}
 <label class="check"><input type="checkbox" id="f-{{ key }}" data-setting="{{ key }}"><span>{{ icon('check') }}{{ text }}</span></label>
+{%- endmacro %}
+{# One of a list of names, which are one setting together (settings.js) #}
+{% macro nameCheck(name) -%}
+<label class="check"><input type="checkbox" value="{{ name }}"><span>{{ icon('check') }}{{ name }}</span></label>
 {%- endmacro %}
 
 {# label: only where the row has more than one number #}
@@ -103,6 +109,20 @@
 {% macro text(key, type='text', placeholder='', autocomplete='off') -%}
 <input type="{{ type }}" id="f-{{ key }}" class="field" data-setting="{{ key }}" maxlength="{{ spec[key].maxlen or 254 }}" placeholder="{{ placeholder }}"
        autocomplete="{{ autocomplete }}" aria-describedby="d-{{ key }}">
+{%- endmacro %}
+
+{# A kind of reminder: a switch, and beside it when it comes. Both are locked while "notify" is off, and the second one while the first is. #}
+{% macro kind(key, label, desc, keywords='', at='', before='', options=(), lock='notify') -%}
+{% call row(key, label, desc, keywords ~ ' notification reminder remind alert push', lock=lock) %}
+    <div class="kind-line">
+        {{ switch(key, lock) }}
+        {% if at %}<input type="time" id="f-{{ at }}" class="field field-time" data-setting="{{ at }}" data-lock="{{ lock }} {{ key }}" aria-label="{{ label }}: at what time" required>{% endif %}
+        {% if before %}<select id="f-{{ before }}" class="field" data-setting="{{ before }}" data-lock="{{ lock }} {{ key }}" aria-label="{{ label }}: when">
+            {% for value, text in options %}<option value="{{ value }}">{{ text }}</option>
+            {% endfor %}
+        </select>{% endif %}
+    </div>
+{% endcall %}
 {%- endmacro %}
 
 {# Several settings at one click: [(name, {setting: value})] #}
@@ -141,7 +161,7 @@
 {%- endmacro %}
 
 {% set SECTIONS = [
-    [('profile', 'Profile', 'user-round'), ('general', 'General', 'settings'), ('appearance', 'Appearance', 'palette')],
+    [('profile', 'Profile', 'user-round'), ('general', 'General', 'settings'), ('appearance', 'Appearance', 'palette'), ('notifications', 'Notifications', 'bell')],
     [('dashboard', 'Dashboard', 'layout-dashboard'), ('scheduling', 'Scheduling', 'calendar-clock'), ('planner', 'Planner', 'list-checks'), ('calendar', 'Calendar', 'calendar-days')],
     [('focus', 'Focus timer', 'timer'), ('ai', 'Syllabix AI', 'sparkles')],
     [('security', 'Security', 'shield-check'), ('data', 'Your data', 'database')],
@@ -194,7 +214,7 @@
                     <output class="static-value" id="f-username">{{ settings_data.username }}</output>
                 {% endcall %}
 
-                {% call row('email', 'Email', 'Used for account recovery and the newsletter, never shared.', 'e-mail address contact', own_account=true) %}
+                {% call row('email', 'Email', 'Used for account recovery, reminders and the newsletter, never shared.', 'e-mail address contact', own_account=true) %}
                     {% if has_password %}
                     {{ text('email', type='email', autocomplete='email') }}
                     {% else %}
@@ -292,6 +312,89 @@
                 {% call row('reduce_motion', 'Reduce motion', 'Turns off animations and transitions on every page.', 'animation accessibility vestibular') %}
                     {{ switch('reduce_motion') }}
                 {% endcall %}
+                {% endcall %}
+            </section>
+
+            <!-- ---------- NOTIFICATIONS ---------- -->
+            <section class="s-section" data-section="notifications" aria-labelledby="h-notifications" hidden>
+                {{ sectionHead('notifications', 'Notifications', 'What Syllabix reminds you of, when, and on which of your devices.') }}
+                {% call group('Where they come') %}
+                {% call row('this_device', 'This device', 'Every phone, tablet and computer has to allow them once.', 'phone tablet computer laptop iphone ipad android push permission browser allow block home screen', own_account=true, wide=true) %}
+                    <div class="device-card" id="deviceCard">
+                        <p id="deviceText"></p>
+                        <ol id="deviceSteps" hidden></ol>
+                        <div class="button-row">
+                            <button type="button" class="sbtn sbtn-primary" id="deviceOn" hidden>Turn on</button>
+                            <button type="button" class="sbtn sbtn-secondary" id="deviceTest" hidden>Send a test</button>
+                            <button type="button" class="sbtn sbtn-quiet" id="deviceOff" hidden>Turn off here</button>
+                        </div>
+                    </div>
+                {% endcall %}
+                {% call row('devices', 'All your devices', 'Logging out on one of them turns it off there.', 'phone tablet computer remove list browsers', own_account=true) %}
+                    <ul class="calendar-lines" id="deviceList"><li class="hint">Checking…</li></ul>
+                {% endcall %}
+                {% call row('notify_mail', 'By mail', 'In the evening what’s due tomorrow, and if a calendar needs you. Nothing else, and every one of them has a link to stop it.', 'email e-mail fallback', own_account=true, lock='notify') %}
+                    <select id="f-notify_mail" class="field" data-setting="notify_mail" data-lock="notify" aria-describedby="d-notify_mail">
+                        <option value="fallback">While no device shows them</option>
+                        <option value="always">Always</option>
+                        <option value="never">Never</option>
+                    </select>
+                    {% if not mail_ready %}<p class="hint">Syllabix can’t send mail at the moment.</p>
+                    {% elif email_unverified() %}<p class="hint">Only to an address that you’ve confirmed. The top of the page has a link for that.</p>{% endif %}
+                {% endcall %}
+                {% endcall %}
+
+                {% call group('What you’re reminded of') %}
+                {% call row('notify', 'Reminders', 'Turned off, everything below is locked, and nothing comes.', 'notifications all on off mute silence everything master') %}
+                    {{ switch('notify') }}
+                {% endcall %}
+                {{ kind('notify_due_tomorrow', 'Due tomorrow', 'In the evening, everything that’s due the next day, all in one.', 'deadline homework assignment evening', at='due_tomorrow_at') }}
+                {% call row('notify_morning', 'Your day', 'In the morning, what’s due and what’s planned. Only if there is something.', 'notification reminder remind alert push today plan summary weekend weekdays', lock='notify') %}
+                    <div class="kind-line">
+                        {{ switch('notify_morning', 'notify') }}
+                        <input type="time" id="f-morning_at" class="field field-time" data-setting="morning_at" data-lock="notify notify_morning" aria-label="Your day: at what time" required>
+                        <select id="f-morning_days" class="field" data-setting="morning_days" data-lock="notify notify_morning" aria-label="Your day: on which days">
+                            <option value="every">Every day</option>
+                            <option value="weekdays">Monday to Friday</option>
+                        </select>
+                    </div>
+                {% endcall %}
+                {{ kind('notify_due_soon', 'Deadlines', 'Once more before something is due.', 'due soon homework assignment hours', before='due_soon_minutes', options=[
+                    ('30', '30 min before'), ('60', '1 h before'), ('120', '2 h before'), ('180', '3 h before'), ('360', '6 h before'), ('720', '12 h before'), ('1440', 'A day before')]) }}
+                {{ kind('notify_blocks', 'Study blocks', 'A tap opens the focus timer with the right task.', 'planned session study time', before='blocks_minutes', options=[
+                    ('0', 'When it begins'), ('5', '5 min before'), ('10', '10 min before'), ('15', '15 min before'), ('30', '30 min before')]) }}
+                {{ kind('notify_events', 'Events and classes', 'Everything else on your calendar that has a time.', 'calendar class lecture appointment', before='events_minutes', options=[
+                    ('0', 'When it begins'), ('5', '5 min before'), ('10', '10 min before'), ('15', '15 min before'), ('30', '30 min before'), ('60', '1 h before'), ('120', '2 h before')]) }}
+                {{ kind('notify_connected', 'Events from connected calendars', 'Google, Outlook and iCloud may remind you of them, too. Turn this off if you hear about everything twice.', 'google outlook microsoft apple icloud twice double', lock='notify notify_events') }}
+                {{ kind('notify_timer_end', 'Focus timer', 'When a session or a break is over, also while your phone is locked, and also in the quiet hours.', 'pomodoro break timer end time up desktop popup') }}
+                {{ kind('notify_reviews', 'Reviews', 'When it’s time to look at something once more that you’re learning by heart.', 'memory learn exam flashcards repetition', at='reviews_at') }}
+                {{ kind('notify_weekly', 'Weekly Reset', 'On the first day of your week, if there’s something to look back at.', 'week review reset', at='weekly_at') }}
+                {{ kind('notify_calendars', 'Calendars that need you', 'When Google, Outlook or iCloud want you to log in again. Until then Syllabix sees no changes there.', 'google outlook apple icloud connection expired login') }}
+                {% endcall %}
+
+                {% call group('Which courses') %}
+                {% call row('notify_muted', 'Courses and events', 'Turn off what you don’t want to hear about. A single task or event has a switch of its own, too: “Remind me”.', 'mute silence class event name notification reminder', wide=true, lock='notify') %}
+                    <div class="checks" id="f-notify_muted" role="group" data-setting="notify_muted" data-lock="notify" aria-labelledby="l-notify_muted" aria-describedby="d-notify_muted">
+                        {% for name in courses %}{{ nameCheck(name) }}
+                        {% endfor %}
+                    </div>
+                    <p class="hint" id="noCourses"{% if courses %} hidden{% endif %}>Your courses are here as soon as you have tasks for them.</p>
+                {% endcall %}
+                {% endcall %}
+
+                {% call group('How they come') %}
+                {% call row('quiet_hours', 'Quiet hours', 'Nothing but the focus timer comes in this time. A deadline is announced before or after it.', 'night sleep do not disturb silent bedtime notification', lock='notify') %}
+                    <div class="kind-line">
+                        {{ switch('quiet_hours', 'notify') }}
+                        <div class="time-pair" role="group" aria-label="Quiet hours">
+                            <input type="time" id="f-quiet_start" class="field field-time" data-setting="quiet_start" data-lock="notify quiet_hours" aria-label="Quiet hours: from" required>
+                            <span aria-hidden="true">to</span>
+                            <input type="time" id="f-quiet_end" class="field field-time" data-setting="quiet_end" data-lock="notify quiet_hours" aria-label="Quiet hours: to" required>
+                        </div>
+                    </div>
+                {% endcall %}
+                {{ kind('notify_details', 'Say what it’s about', 'Turned off, a notification only says “Something is due tomorrow”. That’s for screens that others can see.', 'private privacy lock screen title details hide') }}
+                {{ kind('notify_sound', 'With sound', 'Turned off, they come without sound and vibration. Your device may be silent anyway.', 'sound vibrate vibration silent mute quiet') }}
                 {% endcall %}
             </section>
 
@@ -558,9 +661,8 @@
                 {% call row('chime_times', 'How often the chime rings', 'More often if you tend to miss it. Only counts while the chime is on.', 'repeat chime sound', needs='sound_enabled') %}
                     {{ number('chime_times', 'times') }}
                 {% endcall %}
-                {% call row('notify_timer_end', 'Browser notifications', 'Show a notification when a timer ends, even if the tab is in the background.', 'desktop alert popup permission') %}
-                    {{ switch('notify_timer_end') }}
-                    <p class="hint" id="notifyStatus" aria-live="polite"></p>
+                {% call row('focus_notify', 'Notification when time is up', 'On all your devices, also while your phone is locked.', 'desktop alert popup permission browser') %}
+                    <a class="sbtn sbtn-secondary" href="#notify_timer_end">Under Notifications</a>
                 {% endcall %}
                 {% endcall %}
 
@@ -756,6 +858,8 @@
             <button type="button" class="sbtn sbtn-primary" id="saveBtn">Save changes</button>
         </div>
     </div>
+
+    <template id="nameCheck">{{ nameCheck('') }}</template>
 
     <!-- ================= DIALOGS ================= -->
     <dialog id="confirmDialog" class="dialog" aria-labelledby="confirmTitle">
