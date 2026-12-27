@@ -2,6 +2,7 @@
  * Pages without a panel simply omit #inspector.
  *   window.SPShell.openInspector(by)     by: the id of the element that gets the focus back when it is closed again
  *   window.SPShell.closeInspector()  .isInspectorOpen()  .closeRail()
+ *   window.SPShell.isBusy()              the welcome steps, the tour, a window or a drawer is in front: no message that nobody has asked for now
  * A panel is closed until the student opens it (DESIGN_RULES.md, rule 8). With data-inspector-key on #workspace it then stays the way
  * they leave it on a wide screen, where it has a column of its own. Without one (the Planner) it belongs to a single task.
  * document "shell:inspector" {open, was, byStudent} follows every change. */
@@ -79,7 +80,11 @@
         openInspector: function (by) { if (by) openedBy = by; setInspector(true, !!by); },
         closeInspector: function () { setInspector(false, false); },
         closeRail: function () { setRailDrawer(false); },
-        isInspectorOpen: isOpen
+        isInspectorOpen: isOpen,
+        isBusy: function () {
+            return ws.hasAttribute("inert") || $(".ws-main", ws).hasAttribute("inert") || ws.getAttribute("data-onboarding") === "required" ||
+                document.body.classList.contains("driver-active") || !!$("dialog[open]");
+        }
     };
 
     /* theme pill */

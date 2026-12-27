@@ -66,6 +66,7 @@ templates/docs.html static/docs.css static/docs.js backend/guide.py
 templates/partials/shortcuts.html templates/partials/shortcut_groups.html static/shortcuts.js
 templates/partials/demo_banner.html templates/partials/demo_button.html static/demo.js backend/demo.py
 templates/partials/focus_pill.html static/ticker.js
+templates/partials/install_banner.html static/install.js static/install.css static/service-worker.js static/icon-maskable-512.png
 templates/calendar.html static/calendar.js static/calendar.css static/shell.js
 backend/calendar_engine.py backend/calendar_hub.py backend/calendar_stats.py backend/secret_box.py
 backend/calendar_providers/__init__.py backend/calendar_providers/base.py backend/calendar_providers/google.py

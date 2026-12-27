@@ -101,7 +101,7 @@ const today = () => new Date().toDateString();
     ["Chrome on an Android phone", { agent: ANDROID, touch: 5 }, "off", /^Get your reminders on this device, also while Syllabix is closed\. \| Turn on$/],
     ["Firefox on a computer", { agent: FIREFOX }, "off", /Only your browser has to be running\. \| Turn on$/],
     ["Safari on a Mac", { agent: MAC }, "off", /^Get your reminders on this device, also while Syllabix is closed\. \| Turn on$/],
-    ["Safari on an iPhone", { agent: IPHONE, touch: 5, without: NO_PUSH }, "install", /^On an iPhone, .*Tap Share.*\| Choose “Add to Home Screen”\. \| Open Syllabix from there, log in, and tap the bell once more\. \| $/],
+    ["Safari on an iPhone", { agent: IPHONE, touch: 5, without: NO_PUSH }, "install", /^On an iPhone, .*Tap Share.*\| Scroll down and choose “Add to Home Screen”\. \| Open Syllabix from there, log in, and tap the bell once more\. \| $/],
     ["Safari on an iPad, which says that it's a Mac", { agent: MAC, touch: 5, without: NO_PUSH }, "install", /^On an iPad, /],
     ["Chrome on an iPad, which says that it's an old Safari", { agent: CHROME_ON_IPAD, touch: 5, without: NO_PUSH }, "install", /^On an iPad, /],
     ["an iPhone from before iOS 16.4", { agent: IPHONE, touch: 5, modern: false, without: NO_PUSH }, "old", /iOS 16\.4 or newer.*Settings of your iPhone.*can come by mail/],
@@ -298,12 +298,14 @@ const today = () => new Date().toDateString();
     ok("...done", state(w) === "on" && toasts(w).join() === "This device reminds you from now on.");
     const no = load({ asks: "denied" }); await settle(no); no.pass(4000); press(no, "Turn on"); await settle(no); await settle(no);
     ok("if the browser says no, the bell opens and explains it", !$(no, "#bellPanel").hidden && /didn’t allow it/.test($(no, ".bell-wrong").textContent));
-    const phone = load({ agent: IPHONE, touch: 5, without: NO_PUSH }); await settle(phone); phone.pass(4000); press(phone, "Show me how"); await settle(phone);
-    ok("on an iPhone it shows how", !$(phone, "#bellPanel").hidden && $$(phone, ".bell-device li").length === 3);
-    const inert = html => html.replace('id="workspace"', 'id="workspace" inert'), welcome = html => html.replace(/data-onboarding="done"/, 'data-onboarding="required"'), dialog = html => html.replace("</body>", "<dialog open></dialog></body>");
-    for (const [name, browser] of [["asked before", { storage: { sp_notify_asked: "1" } }], ["has opened the bell", { storage: { sp_notify_met: "1" } }], ["another page", { at: "/focus" }], ["the reminders are off", { prefs: { notify: false } }],
-                                   ["blocked", { permission: "denied" }], ["a window is open", { html: inert }], ["the first visit", { html: welcome }], ["a dialog is open", { html: dialog }], ["it is on", { known: { on: true }, permission: "granted" }]]) {
-      const other = load(browser); await settle(other); other.pass(4000); await settle(other);
+    const pad = load({ agent: MAC, touch: 5, without: NO_PUSH }); await settle(pad); pad.pass(4000); press(pad, "Show me how"); await settle(pad);
+    ok("on an iPad it shows how", !$(pad, "#bellPanel").hidden && $$(pad, ".bell-device li").length === 3);
+    const phone = load({ agent: IPHONE, touch: 5, without: NO_PUSH }); await settle(phone); phone.pass(4000); await settle(phone);
+    ok("on an iPhone the app is offered instead (install.test.js), and the bell still knows how", !toasts(phone).length && phone.localStorage.getItem("sp_notify_asked") === null && /Add to Home Screen/.test(advice(phone)), toasts(phone));
+    const inert = html => html.replace('id="workspace"', 'id="workspace" inert'), tour = html => html.replace('<body class="', '<body class="driver-active '), welcome = html => html.replace(/data-onboarding="done"/, 'data-onboarding="required"'), dialog = html => html.replace("</body>", "<dialog open></dialog></body>");
+    for (const [name, browser, first] of [["asked before", { storage: { sp_notify_asked: "1" } }], ["has opened the bell", { storage: { sp_notify_met: "1" } }], ["another page", { at: "/focus" }], ["the reminders are off", { prefs: { notify: false } }],
+                                   ["blocked", { permission: "denied" }], ["a window is open", { html: inert }], ["a drawer is open", {}, w => $(w, "#railOpen").click()], ["the tour is on", { html: tour }], ["the first visit", { html: welcome }], ["a dialog is open", { html: dialog }], ["it is on", { known: { on: true }, permission: "granted" }]]) {
+      const other = load(browser); await settle(other); if (first) first(other); other.pass(4000); await settle(other);
       ok(`${name}: no question`, !toasts(other).some(t => /can remind you/.test(t)), toasts(other));
     }
     const busy = load(); busy.__bell = { unread: 1, notices: [notice(1)] }; await settle(busy); busy.pass(1500); await settle(busy); busy.pass(2500); await settle(busy);
@@ -407,8 +409,8 @@ const today = () => new Date().toDateString();
 
   /* ===== the service worker ===== */
   const CODE = fs.readFileSync(S + "service-worker.js", "utf8");
-  function worker({ pages = [], badge = true, focusFails = false, agent = CHROME } = {}) {
-    const heard = {}, did = { shown: [], badges: [], told: [], sentTo: [], opened: [], focused: [], fetched: [], subscribed: [], skipped: 0, claimed: 0 };
+  function worker({ pages = [], badge = true, focusFails = false, agent = CHROME, connected = true, ahead = true } = {}) {
+    const heard = {}, did = { shown: [], badges: [], told: [], sentTo: [], opened: [], focused: [], fetched: [], subscribed: [], skipped: 0, claimed: 0, ahead: 0 };
     const page = url => ({ url: "https://sp.example" + url, postMessage: message => { message.type === "syllabix-notice" ? did.told.push(message.tag) : did.sentTo.push(`${url} -> ${message.url}`); },
                            focus: async () => { if (focusFails) throw new Error("no"); did.focused.push(url); } });
     const windows = pages.map(page), navigator = { userAgent: agent };
@@ -416,11 +418,14 @@ const today = () => new Date().toDateString();
     const self = {
       addEventListener: (type, run) => { heard[type] = run; }, skipWaiting: () => { did.skipped++; }, navigator,
       clients: { matchAll: async () => windows, claim: () => { did.claimed++; }, openWindow: async url => { did.opened.push(url); } },
-      registration: { showNotification: async (title, options) => { did.shown.push({ title, ...options }); }, pushManager: { subscribe: async options => { did.subscribed.push(options); return { toJSON: () => ({ endpoint: "new", keys: { p256dh: "p2", auth: "a2" } }) }; } } }
+      registration: { navigationPreload: ahead ? { enable: async () => { did.ahead++; } } : undefined, showNotification: async (title, options) => { did.shown.push({ title, ...options }); }, pushManager: { subscribe: async options => { did.subscribed.push(options); return { toJSON: () => ({ endpoint: "new", keys: { p256dh: "p2", auth: "a2" } }) }; } } }
     };
-    vm.runInNewContext(CODE, { self, URL, Promise, fetch: async (url, options) => { did.fetched.push({ url, ...options }); return {}; } });
+    const FROM_SERVER = { it: "is what the server says" }, Response = class { constructor(body, init) { Object.assign(this, { body, ...init }); } };
+    vm.runInNewContext(CODE, { self, URL, Promise, Response, fetch: async (url, options) => { did.fetched.push({ url, ...options }); if (!connected) throw new TypeError("Failed to fetch"); return FROM_SERVER; } });
+    /** Something that a page asks for. Whatever the worker leaves alone goes straight to the server. */
+    const ask = async (request, preloadResponse = Promise.resolve()) => { let given = "left alone"; heard.fetch({ request, preloadResponse, respondWith: promise => { given = promise; } }); return given; };
     const send = async (type, event = {}) => { const waits = []; heard[type]({ ...event, waitUntil: promise => waits.push(promise) }); await Promise.all(waits); return did; };
-    return { heard, did, send, here: url => heard.message({ source: page(url) }), push: (text, notification) => send("push", { notification: notification || null, data: text === undefined ? null : { json: () => JSON.parse(text) } }) };
+    return { heard, did, send, ask, FROM_SERVER, here: url => heard.message({ source: page(url) }), push: (text, notification) => send("push", { notification: notification || null, data: text === undefined ? null : { json: () => JSON.parse(text) } }) };
   }
   const NOTICE = { title: "Due tomorrow: Essay", body: "History", navigate: "https://sp.example/notifications/5", tag: "syllabix-5", silent: true, data: { url: "/notifications/5", page: "/planner?task=1", unread: 3 } };
   const MESSAGE = JSON.stringify({ web_push: 8030, mutable: true, notification: NOTICE });
@@ -428,7 +433,6 @@ const today = () => new Date().toDateString();
     const sw = worker({ pages: ["/planner", "/focus"] });
     await sw.send("install"); await sw.send("activate");
     ok("a new version is there at once, for every page that is open", sw.did.skipped === 1 && sw.did.claimed === 1);
-    ok("it keeps its hands off everything a page asks for", !sw.heard.fetch);
     await sw.push(MESSAGE);
     const [shown] = sw.did.shown;
     ok("a message is shown", shown.title === "Due tomorrow: Essay" && shown.body === "History" && shown.tag === "syllabix-5" && shown.silent === true && shown.icon === "/static/icon-192.png" && shown.badge === "/static/badge-96.png" && JSON.stringify(shown.data) === '{"url":"/notifications/5","page":"/planner?task=1"}', shown);
@@ -442,6 +446,24 @@ const today = () => new Date().toDateString();
     const some = unread => JSON.stringify({ notification: { title: "a", data: { unread } } }), plain = worker({ badge: false }), grumpy = worker(), none = worker();
     await plain.push(some(2)); await grumpy.push(some(13)); await none.push(some(0));
     ok("a browser without numbers on icons, or with a problem there, shows it as well", plain.did.shown.length === 1 && grumpy.did.shown.length === 1 && !none.did.badges.length);
+  }
+  {
+    const PAGE = { mode: "navigate", method: "GET" }, all = async (sw, ...requests) => (await Promise.all(requests.map(r => sw.ask(r)))).join();
+    const sw = worker(); await sw.send("activate");
+    ok("it keeps its hands off what a page asks for: files, data, forms", await all(sw, { mode: "no-cors", method: "GET" }, { mode: "cors", method: "GET" }, { mode: "same-origin", method: "POST" }, { mode: "navigate", method: "POST" }) === Array(4).fill("left alone").join() && !sw.did.fetched.length);
+    ok("a page itself comes from the server, every time", await sw.ask(PAGE) === sw.FROM_SERVER && await sw.ask(PAGE) === sw.FROM_SERVER && sw.did.fetched.length === 2 && sw.did.fetched[0].url === PAGE && !/caches/.test(CODE));
+    const early = {}, known = await sw.ask(PAGE, Promise.resolve(early));
+    ok("...and only once if the browser has asked for it already", known === early && sw.did.fetched.length === 2);
+    const safari = worker({ agent: IPHONE }), old = worker({ ahead: false }); await safari.send("activate"); await old.send("activate");
+    ok("...which Chrome, Edge and Firefox do, not Safari or older ones", sw.did.ahead === 1 && safari.did.ahead === 0 && old.did.claimed === 1 && safari.did.claimed === 1);
+
+    const offline = worker({ connected: false });
+    for (const [name, answer] of [["without a connection", await offline.ask(PAGE)], ["...also if the browser finds that out", await sw.ask(PAGE, Promise.reject(new TypeError("Failed to fetch")))]]) {
+      const w = new JSDOM(answer.body, { runScripts: "outside-only" }).window, page = w.document;
+      ok(`${name} there is a page that says so`, answer.status === 503 && answer.headers["Content-Type"] === "text/html; charset=utf-8" && page.documentElement.lang === "en" && page.title === "No connection — Syllabix" && page.querySelector("h1").textContent === "No connection" &&
+        page.querySelector("button").textContent === "Try again" && page.querySelector("button").getAttribute("onclick") === "location.reload()" && /"online", \(\) => location\.reload\(\)/.test(page.querySelector("script").textContent), answer);
+      ok("...and needs nothing from anywhere", !page.querySelector("link, img, [src], [href]") && !/url\(|https?:/.test(answer.body));
+    }
   }
   {
     const tap = async (options, data) => { const sw = worker(options); let closed = 0; await sw.send("notificationclick", { notification: { data, close: () => { closed++; } } }); return { ...sw.did, closed, sw }; };

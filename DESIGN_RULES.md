@@ -125,6 +125,15 @@ was taken back. So the first rule is about looking.
     most important ones come by mail then: at most one a day, with a link that ends it.
 32. **For one's own eyes.** The push services can't read a message, and whoever wants to hides what it is about.
 
+## The app
+
+33. **Offered, not pushed.** On a phone one card says that Syllabix can be an app. It waits until nothing else is in front, and on the
+    landing page until somebody reads on. It lies below everything a student opens, and once it is closed it never comes back. The
+    guide still knows the way.
+34. **An honest button.** It says “Download” only where a press installs the app. Where no website can do that, on an iPhone for
+    example, it says “Show me how”, and there are the steps for this phone.
+35. **Nothing old.** The app shows what is true now, or says that there is no connection. It never shows a copy as if it were today's plan.
+
 ## What is tested
 
 | Rules | Where |
@@ -143,6 +152,8 @@ was taken back. So the first rule is about looking.
 | 20 | `tests/unit/test_static_contract.py`, `tests/integration/test_static_files.py` |
 | 21, 22, 23 | `tests/integration/test_voice.py`, `tests/e2e/voice.e2e.js` (with a real recorder), and the suites of the bars |
 | 24, 25 | `tests/unit/test_settings_list.py`, `tests/integration/test_settings_page.py` (the page and the list say the same) and `tests/integration/test_settings_effects.py` |
+| 33, 34 | `tests/e2e/jsdom/install.test.js` in every kind of browser, `tests/e2e/install.e2e.js` for what is on the screen |
+| 35 | `tests/e2e/install.e2e.js` cuts the connection, `tests/e2e/jsdom/notify.test.js` has the service worker |
 | 16, 26, 27 | `tests/e2e/settings.e2e.js` in a browser, at every size of the interface, and `tests/e2e/jsdom/settings.test.js` for every single control |
 
 How the levels plan a day is in `backend/energy.py`, and what is stored in `backend/energy_api.py`.

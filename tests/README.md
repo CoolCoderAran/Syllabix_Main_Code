@@ -19,7 +19,8 @@ tests/
   e2e/                 headless Chromium (Playwright): a student's journey, the first visit with the sample semester,
                        a day planned by energy, a password reset, the welcome steps with /docs and the ? window, theme
                        matrix, stored XSS, the guest demo (into it from the landing and the login page, its banner in
-                       every theme, out again), the pages before the login at three sizes,
+                       every theme, out again), the pages before the login at three sizes, Syllabix as an app (offered on
+                       phones, installed, without a connection),
                        accessibility (audit.js: contrast, focus rings, touch, layout at three sizes); jsdom browser-logic suites
 ```
 
@@ -65,7 +66,7 @@ The pages load nothing from anybody else but their typeface (Google Fonts); the 
 leaves that out and fails on any other external request, so browser runs are hermetic. A failed browser
 test leaves a picture of the page in `tests/e2e/.out/`; with `E2E_TRACE=1` also a recording of every step before
 it (`npx playwright show-trace tests/e2e/.out/<name>.zip`). With `E2E_FULL_BROWSER=1` it is a complete Chromium instead of
-the slim one, which shows no notifications (`e2e/notifications.e2e.js` gets along with both).
+the slim one, which shows no notifications and installs no apps (`e2e/notifications.e2e.js` and `e2e/install.e2e.js` get along with both).
 
 Reminders are sent to `support/push.py`, a push service of our own that is as strict as Apple's and reads the messages with code of its
 own. No test talks to a real one.

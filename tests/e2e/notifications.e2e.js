@@ -254,10 +254,9 @@ async function theOthers() {
   const iphone = await device(mobile, { width: 393, height: 852 }, { isMobile: true, userAgent: IPHONE, without: ["PushManager", "Notification"] });
   try {
     await iphone.see("/dashboard");
-    check("iPhone: the message knows that it takes a few steps", await toast(iphone.page, "Syllabix can remind you"));
-    await iphone.page.locator(".toast-action", { hasText: "Show me how" }).click();
+    await iphone.page.click("#bellBtn");
     const steps = await iphone.page.locator(".bell-device li").allInnerTexts();
-    check("iPhone: and shows them", steps.length === 3 && /Add to Home Screen/.test(steps[1]) && !await iphone.page.locator("#bellTurnOn").count(), steps.join(" | "));
+    check("iPhone: the bell knows that it takes a few steps, and shows them", steps.length === 3 && /Add to Home Screen/.test(steps[1]) && !await iphone.page.locator("#bellTurnOn").count(), steps.join(" | "));
     iphone.clean("the iPhone");
   } finally {
     await iphone.close("notifications-iphone");

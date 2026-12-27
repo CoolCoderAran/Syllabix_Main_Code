@@ -2,13 +2,21 @@
   "name": "Syllabix",
   "short_name": "Syllabix",
   "description": "Turn your syllabus into a schedule you can actually follow.",
+  "lang": "en",
   "id": "/login",
   "start_url": "/login",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#09090B",
   "theme_color": "#09090B",
   "icons": [
     { "src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "/static/logo-512.png", "sizes": "512x512", "type": "image/png" }
+    { "src": "/static/logo-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/static/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Planner", "url": "/planner" },
+    { "name": "Calendar", "url": "/calendar" },
+    { "name": "Focus Mode", "url": "/focus" }
   ]
 }

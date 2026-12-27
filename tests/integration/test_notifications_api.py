@@ -528,16 +528,9 @@ def test_a_link_for_one_thing_does_nothing_else(app, anon, client, sql):
 def test_the_service_worker_looks_after_every_page_and_is_never_old(anon):
     answer = anon.get("/service-worker.js")
     assert answer.status_code == 200 and answer.mimetype == "text/javascript" and answer.headers["Cache-Control"] == "no-cache"
-    assert "addEventListener(\"push\"" in answer.get_data(as_text=True) and "fetch\", event" not in answer.get_data(as_text=True)      # no page goes through it
-
-
-def test_the_app_can_be_put_on_a_home_screen(anon):
-    """What an iPhone needs before it lets Syllabix show notifications."""
-    app = json.loads(anon.get("/static/site.webmanifest").get_data(as_text=True))
-    assert app["display"] == "standalone" and app["name"] == "Syllabix" and app["start_url"] == app["id"] == "/login"
-    assert {icon["sizes"] for icon in app["icons"]} == {"192x192", "512x512"}
-    for name in "icon-192.png", "badge-96.png":
-        assert anon.get(f"/static/{name}").mimetype == "image/png"
+    assert "addEventListener(\"push\"" in answer.get_data(as_text=True)
+    for icon in "icon-192.png", "badge-96.png":                                     # they are on every notification
+        assert icon in answer.get_data(as_text=True) and anon.get(f"/static/{icon}").mimetype == "image/png"
 
 
 def test_kinds_and_words_are_the_same_in_the_page_and_on_the_server():
