@@ -14,17 +14,24 @@ One way back goes on working, whatever has happened since: the link that an old 
 (app.restore_address). For somebody whose account was stolen it is the only one, and a thief could end it with a new password by mail.
 It can't be kept for an account that somebody else moves in to: a new address waits until whoever is logged in to the account has
 opened the link that went there (settings_store.take_new_address), so nobody can put an address there that they don't read.
+
+The old address may never have been the owner's, though: mistyped when they signed up, and confirmed by a stranger who reads mail
+there. So unless it is certain, that link takes the password as well, the one from before all this (``keep_password``,
+``knew_password``). A stranger doesn't know it, and a thief doesn't get the link.
 """
 from __future__ import annotations
 
 import time
+from datetime import timedelta
 
 from flask import session
 from psycopg.errors import UniqueViolation
+from werkzeug.security import check_password_hash
 
 import calendar_engine
 
 MINUTES = 10            # so long a browser remembers it: enough to look a password up, too short for the next one at a shared computer
+KEPT = timedelta(days=7)        # former passwords: as long as the link that undoes a new address works (email_service.RESTORE_DAYS)
 
 
 def remember(email, google_sub=None) -> None:
@@ -72,3 +79,27 @@ def shut_out(conn, user_id) -> bool:
     the login with Google, the keys of connected calendars and the private calendar link. Returns whether calendars were among it."""
     conn.execute("UPDATE users SET google_sub = NULL WHERE id = %s", (user_id,))
     return calendar_engine.log_out(conn, user_id)
+
+
+def keep_password(conn, user_id) -> None:
+    """The password or the address of this account is about to change. If it isn't certain that the address is the owner's, remember what the
+    password was: of several changes within a week the one before the first, or a thief would only have to change it twice."""
+    conn.execute(
+        """INSERT INTO former_passwords (user_id, password_hash)
+           SELECT id, password_hash FROM users WHERE id = %(user)s AND NOT verified_by_owner
+           ON CONFLICT (user_id) DO UPDATE SET created_at = EXCLUDED.created_at,
+               password_hash = CASE WHEN former_passwords.created_at > EXCLUDED.created_at - %(kept)s
+                                    THEN former_passwords.password_hash ELSE EXCLUDED.password_hash END""", {"user": user_id, "kept": KEPT})
+
+
+def knew_password(conn, user_id, password) -> bool | None:
+    """Is this the password that the account had before the changes, or the one it has now? None if there is no such account any more."""
+    hashes = [row["password_hash"] for row in conn.execute(
+        """SELECT password_hash FROM users WHERE id = %(user)s
+           UNION ALL SELECT password_hash FROM former_passwords WHERE user_id = %(user)s""", {"user": user_id}).fetchall()]
+    return any(check_password_hash(known, password) for known in hashes) if hashes else None
+
+
+def forget_passwords(conn, now) -> None:
+    """The former ones, when nothing can be undone with them any more (reminder_clock.py)."""
+    conn.execute("DELETE FROM former_passwords WHERE created_at < %s", (now - KEPT,))

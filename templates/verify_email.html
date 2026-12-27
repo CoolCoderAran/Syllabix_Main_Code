@@ -7,6 +7,7 @@
   State comes from the /verify-email and /resend-verification routes:
   ok | expired | invalid | sent | send_failed | rate_limited
   and for a new address (``email``) of an account that has one: moved | log_in | another_account | taken
+  by_google: not by the link in a mail, but by “Continue with Google”, which can make a new account, too
 #}
 {% set good = state in ('ok', 'sent', 'moved') %}
 {% set neither = state in ('log_in', 'another_account') %}
@@ -29,7 +30,7 @@
     <p class="auth-sub">Your account uses <strong class="text-fg">{{ email }}</strong> from now on, also when you log in. We’ve told your old address, in case it wasn’t you.</p>
 {% elif state == 'log_in' %}
     <h1 class="auth-title">One more step</h1>
-    <p class="auth-sub">Somebody wants to use <strong class="text-fg">{{ email }}</strong> for their account. If that’s you, log in the way you always have, and it’s done. If not, just close this page: nothing happens.</p>
+    <p class="auth-sub">Somebody wants to use <strong class="text-fg">{{ email }}</strong> for their account. If that’s you, log in the way you always have, and it’s done. {{ 'If not, create an account of your own.' if by_google else 'If not, just close this page: nothing happens.' }}</p>
 {% elif state == 'another_account' %}
     <h1 class="auth-title">This is for another account</h1>
     <p class="auth-sub">Somebody wants to use <strong class="text-fg">{{ email }}</strong> for an account, but not for the one you’re logged in to here. If that’s you, log out, log in to the other one and open the link again. If not, nothing happens.</p>
@@ -69,6 +70,7 @@
         <a href="/dashboard" class="auth-btn auth-btn--primary">Continue to your planner</a>
         {% else %}
         <a href="/login" class="auth-btn auth-btn--primary">{{ 'Log in to finish' if state == 'log_in' else 'Log in to continue' }}</a>
+        {% if by_google %}<a href="/auth/google?new_account=1" class="auth-btn auth-btn--ghost" data-google-signin>Create a new account</a>{% endif %}
         {% endif %}
     {% endif %}
 </div>

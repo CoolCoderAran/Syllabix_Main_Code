@@ -277,12 +277,12 @@ def verification_url(email: str) -> str:
 
 # -- "this wasn't me", from the old address after a change of address
 
-def make_restore_token(user_id: int, email: str) -> str:
-    return _serializer(RESTORE_SALT).dumps({"id": user_id, "email": email.strip().lower()})
+def make_restore_token(user_id: int, email: str, *, ask: bool) -> str:
+    return _serializer(RESTORE_SALT).dumps({"id": user_id, "email": email.strip().lower(), "ask": ask})
 
 
 def read_restore_token(token: str) -> Tuple[str, Optional[dict]]:
-    """``("ok", {id, email})``, else "expired" or "invalid" and None."""
+    """``("ok", {id, email, ask})``, else "expired" or "invalid" and None. ``ask``: the link alone isn't enough, it takes the password, too."""
     return _load(RESTORE_SALT, token, RESTORE_DAYS * 24 * 60 * 60)
 
 
@@ -350,12 +350,13 @@ def send_verification_email(email: str, *, new: bool = False) -> bool:
         return False
 
 
-def send_address_changed_email(user_id: int, old: str, new: str) -> bool:
-    """Tells the old address that the account has a new one, with a link for somebody who didn't do that. Never raises, and never
-    logs the link."""
+def send_address_changed_email(user_id: int, old: str, new: str, *, certain: bool) -> bool:
+    """Tells the old address that the account has a new one, with a link for somebody who didn't do that. Unless it is ``certain`` that the
+    old one was the owner's (ownership.py), a stranger may read this: then it doesn't say what the new address is, and the link asks for
+    the password. Never raises, and never logs the link."""
     try:
-        html, text = _render("address_changed", new_address=new, days=RESTORE_DAYS,
-                             cta_url=f"{_base_url()}/restore-address/{make_restore_token(user_id, old)}")
+        html, text = _render("address_changed", new_address=new if certain else None, days=RESTORE_DAYS,
+                             cta_url=f"{_base_url()}/restore-address/{make_restore_token(user_id, old, ask=not certain)}")
         return _queue_email("address-changed", old, "Your Syllabix email address was changed", html, text)
     except Exception:  # noqa: BLE001
         logger.warning("Could not prepare the notice about a new address.", exc_info=True)

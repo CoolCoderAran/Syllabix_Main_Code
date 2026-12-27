@@ -762,12 +762,16 @@ def google_signin():
     if not config.google_client().configured:
         return _google_fail("You can’t log in with Google right now. Please use your email and password.")
 
+    new_account = truthy(request.args.get("new_account"))
+    if new_account:                         # an address waits for a login, but not for theirs (verify_email): don't lead back there
+        session.pop("log_in_for", None)
     state = secrets.token_urlsafe(24)
     nonce = secrets.token_urlsafe(24)
     verifier, challenge = pkce_pair()
     session["google_signin"] = {
         "state": state, "nonce": nonce, "verifier": verifier,
         "tz": str(zone(request.args.get("tz", "UTC").strip(), "UTC")), "ts": int(time.time()),
+        "new_account": new_account,
     }
 
     params = {
@@ -931,6 +935,10 @@ def google_signin_callback():
             user_id, username, session_version = row["id"], row["username"], row["session_version"]
             break
 
+        if not pending.get("new_account") and conn.execute("SELECT 1 FROM users WHERE new_email = %s", (email,)).fetchone():
+            # An account waits for this address, and it may be theirs. A second, empty one would look as if everything were gone. So ask,
+            # on the page of the link that went there: Google has just shown the same as that does.
+            return redirect(url_for("verify_email", token=email_service.make_verification_token(email), by="google"))
         created = _create_google_user(conn, email=email, sub=sub,
                                       name=claims.get("name"), tz_name=pending.get("tz", "UTC"))
         if created:
@@ -949,10 +957,10 @@ def google_signin_callback():
 # Email verification (deferred: never blocks access to the app)
 # ---------------------------------------------------------------------------
 
-def _verify_page(state, status=200, email=None):
+def _verify_page(state, status=200, **about):
     return make_response(
-        render_template("verify_email.html", state=state, email=email,
-                        logged_in=has_account()),
+        render_template("verify_email.html", state=state,
+                        logged_in=has_account(), **about),
         status,
     )
 
@@ -984,7 +992,7 @@ def verify_email(token):
         if has_account():
             return _verify_page("another_account", 403, email=email)
         session["log_in_for"] = {"page": request.path, "ts": int(time.time())}
-        return _verify_page("log_in", email=email)
+        return _verify_page("log_in", email=email, by_google=request.args.get("by") == "google")
     if not row["verified_by_owner"]:            # opened on another device, or by somebody who has never heard of this account
         ownership.remember(email)
     return _verify_page("ok")
@@ -1060,14 +1068,22 @@ def inject_email_state():
 def restore_address(token):
     """“This wasn't me”, from the notice that an account has a new address (email_service.send_address_changed_email). It went to
     the old one, which had been confirmed. Puts that back, signs out every device and leads on to a new password. Whoever changed
-    the address knew the password and may have settled in since, so nothing of all that opens the account any more."""
+    the address knew the password and may have settled in since, so nothing of all that opens the account any more. If it isn't certain
+    that the old address was the owner's, the link takes the password from before as well (ownership.py)."""
     status, was = email_service.read_restore_token(token)
     if status != "ok":
         return make_response(render_template("restore_address.html", state=status), 410 if status == "expired" else 400)
+    page = {"state": "confirm", "email": was["email"], "ask": was.get("ask", False)}
     if request.method == "GET":             # mail scanners follow links, and that must not change anything
-        return render_template("restore_address.html", state="confirm", email=was["email"])
+        return render_template("restore_address.html", **page)
 
     conn = db.get_db()
+    if page["ask"]:
+        wait = throttle.acquire(("restore_password", was["id"], *RESTORE_ATTEMPTS))
+        if wait:
+            return _auth_failure("restore_address.html", throttle.retry_message(wait), "RATE_LIMITED", 429, retry_after=wait, **page)
+        if ownership.knew_password(conn, was["id"], str(sent_fields().get("password", ""))) is False:
+            return _auth_failure("restore_address.html", "That’s not the password you had.", "WRONG_PASSWORD", 403, **page)
     try:
         found = conn.execute(
             """UPDATE users SET email = %s, email_verified = TRUE, verified_by_owner = TRUE, password_hash = %s, password_set = FALSE,
@@ -1079,6 +1095,7 @@ def restore_address(token):
         conn.rollback()
         return make_response(render_template("restore_address.html", state="invalid"), 400)
     ownership.shut_out(conn, was["id"])
+    conn.execute("DELETE FROM former_passwords WHERE user_id = %s", (was["id"],))
     password_reset.withdraw(conn, was["id"])            # links that went to the other address
     way_in = password_reset.issue(conn, was["email"])
     conn.commit()
@@ -1092,6 +1109,7 @@ def restore_address(token):
 FORGOT_IP_ATTEMPTS = (10, 60 * 60)      # reset requests per client IP
 FORGOT_EMAIL_ATTEMPTS = (3, 60 * 60)    # reset requests per email address
 RESET_IP_ATTEMPTS = (10, 60 * 60)       # password submissions per client IP
+RESTORE_ATTEMPTS = (8, 15 * 60)         # passwords tried to undo a new address, per account
 RESET_EMAIL_ATTEMPTS = (10, 60 * 60)    # password submissions per account's email address
 
 _FORGOT_MESSAGE = ("If an account exists for that email, we’ve sent a link to reset your "

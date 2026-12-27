@@ -9,6 +9,7 @@ import app as appmod
 import calendar_engine
 import config
 import email_service
+import ownership
 import reminder_clock
 import reminders
 import settings_store
@@ -113,6 +114,7 @@ def test_the_policy_lists_what_the_download_contains(client, text):
 def test_numbers_in_the_policy(text):
     policy = text("/privacy")
     assert email_service.RESTORE_DAYS == 7 and "a link that undoes the change for seven days" in policy
+    assert ownership.KEPT.days == email_service.RESTORE_DAYS and "keep the hash of the password you had before for seven days" in policy
     assert "ends after 24 hours" in policy
     assert settings_store.has_password and "if your account has a password, by entering it" in policy
     [days] = re.findall(r"keep conversations for only (\d+), (\d+), or (\d+) days after their last message", policy)

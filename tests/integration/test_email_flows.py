@@ -280,9 +280,9 @@ def test_the_verify_banner_is_self_contained_and_only_for_unverified_users(app, 
 # --------------------------------------------------------------------------- another address
 @pytest.fixture
 def moved(make_client, configured, mail, sql):
-    """A student with a password and a confirmed address -> their client. ``ask(address)`` is what the settings do, ``open(browser)`` opens the
-    link that went there last, and ``to(address)`` is both, by the student who is logged in."""
-    c = make_client(password_hash=generate_password_hash(PW), email=unique("old"), email_verified=True)
+    """A student with a password and an address that is certainly theirs -> their client. ``ask(address)`` is what the settings do,
+    ``open(browser)`` opens the link that went there last, and ``to(address)`` is both, by the student who is logged in."""
+    c = make_client(password_hash=generate_password_hash(PW), email=unique("old"), email_verified=True, verified_by_owner=True)
     c.old = sql.scalar("SELECT email FROM users WHERE id = %s", c.user_id)
     c.ask = lambda address: c.post("/api/settings", json={"changes": {"email": address}, "password": PW})
     c.path = lambda: next(re.search(r"https://app\.example\.com(/verify-email/[\w\-\.]+)", m["html"]).group(1) for m in reversed(mail.emails) if "/verify-email/" in m["html"])
@@ -391,10 +391,12 @@ def test_a_new_address_that_waits_can_be_replaced_and_taken_back(moved, sql):
     assert moved.post("/resend-verification").get_json()["verified"] is True and len(moved.mails()) == 2
 
 
+@pytest.mark.parametrize("certain", [True, False], ids=["the owner's for sure", "nobody knows whose"])
 @pytest.mark.parametrize("what", ["a new password", "a new password by mail"])
-def test_whoever_changes_the_password_ends_what_somebody_else_has_asked_for(moved, app, what):
+def test_whoever_changes_the_password_ends_what_somebody_else_has_asked_for(moved, app, sql, what, certain):
     """Somebody who knew the password has asked for an address of theirs. Now they are out, but they still have the link: the student must not
     move the account by opening that."""
+    sql("UPDATE users SET verified_by_owner = %s WHERE id = %s", certain, moved.user_id)
     moved.ask(unique("thief"))
     new_password, student = "Br4nd-New-Passw0rd!", moved
     if what == "a new password":
@@ -549,6 +551,104 @@ def test_whoever_had_moved_in_is_out_as_soon_as_the_address_is_back(moved, app, 
     assert post(victim, r.headers["Location"], {"password": "Br4nd-New-Passw0rd!"}).status_code == 200
     assert not any(ways_in().values())
     assert post(fresh(app), "/login", {"email": moved.old, "password": "Br4nd-New-Passw0rd!"}).status_code == 200
+
+
+@pytest.fixture
+def uncertain(moved, sql):
+    """The same, but nobody knows whether whoever has confirmed the address was the student. ``undo(password)`` uses the link of the notice."""
+    sql("UPDATE users SET verified_by_owner = FALSE WHERE id = %s", moved.user_id)
+
+    def undo(password=None, browser=None, ip="9.9.9.9"):
+        browser = browser or moved.app.test_client()
+        browser.get(moved.link())
+        fields = {"csrf_token": token(browser), **({} if password is None else {"password": password})}
+        return browser.post(moved.link(), data=fields, headers={"X-Forwarded-For": ip})
+    moved.undo = undo
+    return moved
+
+
+def test_a_stranger_at_a_mistyped_address_gets_no_way_into_the_account(uncertain, app, mail):
+    """They had opened the link in the mail, so the address counted as confirmed. When the student corrected it, the notice with “This wasn’t me”
+    was their key: to the account, with the student locked out."""
+    right = unique("right")
+    uncertain.to(right)
+    [notice] = [m for m in mail.emails if m["to"] == [uncertain.old]]
+    assert "uses another address now" in notice["text"] and "You need the password that you had until now" in notice["html"]
+    assert right not in notice["text"] + notice["html"]                                         # nor do they learn the student's address
+    page = app.test_client().get(uncertain.link()).get_data(as_text=True)
+    assert 'name="password"' in page and "Your password from before" in page and right not in page
+    r = uncertain.undo()
+    assert r.status_code == 403 and "That’s not the password you had." in r.get_data(as_text=True) and 'name="password"' in r.get_data(as_text=True)
+    answers = [uncertain.undo(f"Guess-Number-{i}!", ip=f"7.7.7.{i}") for i in range(8)]
+    assert [r.status_code for r in answers] == [403] * 7 + [429] and int(answers[-1].headers["Retry-After"]) > 0
+    assert uncertain.undo(PW).status_code == 429                                                # not even with the right one now
+    assert uncertain.account() == {"email": right, "email_verified": True} and uncertain.get("/api/settings").status_code == 200
+
+
+SECOND, THIRD = "The-Th1ef-was-here!", "The-Th1ef-was-again!"
+
+
+@pytest.mark.parametrize("steps", [["address"], ["address", SECOND], [SECOND, "address"], [SECOND, THIRD, "address"], ["address", "by mail"]],
+                         ids=["address", "then-the-password", "password-first", "password-twice", "then-a-new-one-by-mail"])
+def test_whoever_owns_the_account_takes_it_back_with_the_password_from_before(uncertain, app, sql, steps):
+    """Whatever the thief changes, and in which order: they don't get the mail, and a stranger who does doesn't know the password."""
+    now, theirs = PW, unique("thief")
+    for step in steps:
+        if step == "address":
+            sql("DELETE FROM auth_throttle")
+            r = uncertain.post("/api/settings", json={"changes": {"email": theirs}, "password": now})
+            assert r.get_json()["confirmation_sent"] is True and title(uncertain.open()) == "That’s your address now"
+        elif step == "by mail":
+            with db.get_pool().connection() as conn:
+                link = password_reset.issue(conn, theirs)
+            assert post(fresh(app), f"/reset-password/{link}", {"password": SECOND}).status_code == 200
+        else:
+            assert uncertain.post("/api/settings/password", json={"current_password": now, "new_password": step, "confirm_password": step}).status_code == 200
+            now = step
+    victim = app.test_client()
+    r = uncertain.undo(PW, victim)
+    assert r.status_code == 302 and uncertain.account() == {"email": uncertain.old, "email_verified": True}
+    assert sql("SELECT 1 FROM former_passwords WHERE user_id = %s", uncertain.user_id) == []       # it has done what it was kept for
+    assert post(victim, r.headers["Location"], {"password": "Br4nd-New-Passw0rd!"}).status_code == 200
+    assert uncertain.get("/api/settings").status_code == 401
+    assert [post(fresh(app), "/login", {"email": uncertain.old, "password": p}).status_code for p in ("Br4nd-New-Passw0rd!", PW, SECOND, THIRD)] == [200, 401, 401, 401]
+
+
+def test_the_password_from_before_is_the_one_of_a_week_ago_at_most(uncertain, sql):
+    """Somebody who changes the password now and then: what they had a month ago opens nothing. The one they have now does."""
+    def change(old, new):
+        assert uncertain.post("/api/settings/password", json={"current_password": old, "new_password": new, "confirm_password": new}).status_code == 200
+    change(PW, SECOND)
+    sql("UPDATE former_passwords SET created_at = created_at - interval '8 days' WHERE user_id = %s", uncertain.user_id)
+    change(SECOND, THIRD)
+    assert uncertain.post("/api/settings", json={"changes": {"email": unique("new")}, "password": THIRD}).status_code == 200
+    uncertain.open()
+    assert [uncertain.undo(p).status_code for p in (PW, "", SECOND)] == [403, 403, 302]
+
+
+def test_the_password_that_the_account_has_now_is_right_as_well(uncertain):
+    """The student has moved the account, chosen a new password and wants the old address back after all."""
+    uncertain.to(unique("new"))
+    assert uncertain.post("/api/settings/password", json={"current_password": PW, "new_password": SECOND, "confirm_password": SECOND}).status_code == 200
+    assert uncertain.undo(SECOND).status_code == 302 and uncertain.account()["email"] == uncertain.old
+
+
+def test_a_link_that_asks_for_the_password_of_an_account_that_is_gone(uncertain, sql):
+    uncertain.to(unique("new"))
+    link = uncertain.link()
+    sql("DELETE FROM users WHERE id = %s", uncertain.user_id)
+    uncertain.link = lambda: link
+    r = uncertain.undo(PW)
+    assert r.status_code == 400 and "This link isn’t valid" in r.get_data(as_text=True)
+    assert sql("SELECT 1 FROM former_passwords WHERE user_id = %s", uncertain.user_id) == []
+
+
+def test_nothing_is_kept_where_the_link_is_enough(moved, sql):
+    moved.to(unique("new"))
+    assert moved.post("/api/settings/password", json={"current_password": PW, "new_password": SECOND, "confirm_password": SECOND}).status_code == 200
+    assert sql("SELECT 1 FROM former_passwords WHERE user_id = %s", moved.user_id) == []
+    page = moved.app.test_client().get(moved.link()).get_data(as_text=True)
+    assert "Yes, put it back" in page and 'name="password"' not in page
 
 
 def test_that_link_ends_after_a_week_and_opens_nothing_else(moved, app, sql, make_user, monkeypatch):

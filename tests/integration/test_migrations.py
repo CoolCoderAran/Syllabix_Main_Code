@@ -77,6 +77,7 @@ def test_each_migration_file_is_itself_rerunnable(empty_db, version):
                "google_sub", "password_set", "session_version", "weekly_reset_week", "verified_by_owner"}),
     ("user_feedback", {"id", "user_id", "kind", "message", "route", "created_at"}),
     ("password_reset_tokens", {"id", "user_id", "token_hash", "expires_at", "used_at", "created_at"}),
+    ("former_passwords", {"user_id", "password_hash", "created_at"}),
 ])
 def test_the_migrated_schema_has_every_column(empty_db, table, columns):
     with connect(empty_db) as conn:

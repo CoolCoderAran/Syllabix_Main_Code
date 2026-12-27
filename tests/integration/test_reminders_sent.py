@@ -665,6 +665,16 @@ def test_old_notices_go_after_a_month(student, seed, tick, sql, monkeypatch):
         assert sql.scalar("SELECT count(*) FROM notifications WHERE user_id = %s", s.user_id) == left
 
 
+def test_former_passwords_go_after_a_week(make_user, tick, sql, monkeypatch):
+    """Then the link that they are kept for has ended, too (ownership.py)."""
+    ages = {make_user(): age for age in ("6 days", "8 days")}
+    for user, age in ages.items():
+        sql("INSERT INTO former_passwords (user_id, password_hash, created_at) VALUES (%s, 'x', %s - %s::interval)", user, at(12), age)
+    monkeypatch.setattr(reminder_clock, "_tidied", float("-inf"))
+    tick(at(12))
+    assert [ages[r["user_id"]] for r in sql("SELECT user_id FROM former_passwords WHERE user_id = ANY(%s)", list(ages))] == ["6 days"]
+
+
 def test_devices_of_a_login_that_is_over_are_forgotten(student, tick, sql, monkeypatch):
     s = student()
     sql("UPDATE users SET session_version = 7 WHERE id = %s", s.user_id)

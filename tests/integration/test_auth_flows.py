@@ -572,8 +572,8 @@ def google(app, monkeypatch, sql):
         return Resp({"id_token": jwt(claims)})
     monkeypatch.setattr(appmod.requests, "post", token_endpoint)
 
-    def login(email, sub, name="Grace Hopper", verified=True, override=None, tz="Europe/London", state_ok=True):
-        cc = app.test_client()
+    def login(email, sub, name="Grace Hopper", verified=True, override=None, tz="Europe/London", state_ok=True, browser=None):
+        cc = browser or app.test_client()
         r = cc.get(f"/auth/google?tz={tz}")
         qs = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(r.headers["Location"]).query))
         idp.clear()
@@ -613,9 +613,8 @@ def test_putting_a_strangers_address_on_my_account_does_not_get_me_their_google_
     r = attacker.post("/api/settings", json={"changes": {"email": victim}, "password": PW}, headers={"X-CSRF-Token": token(attacker)})
     assert r.status_code == 200 and sql.scalar("SELECT email FROM users WHERE id = %s", mine).split("@")[0] == ("attacker" if confirmed else "stranger")
     c, _, _, r2 = google(victim, f"sub-{uuid.uuid4().hex}")
-    assert r2.headers["Location"].endswith("/dashboard" if confirmed else "/login")          # an account of their own, or the question for the password
-    with c.session_transaction() as s:
-        assert s.get("user_id") != mine
+    assert r2.headers["Location"].startswith("/verify-email/" if confirmed else "/login")    # whether it is theirs, or for the password
+    assert logged_in_as(c) is None
     assert sql.scalar("SELECT google_sub FROM users WHERE id = %s", mine) is None
 
 
@@ -881,6 +880,34 @@ def test_it_matters_who_opens_the_link_in_the_mail(app, google, sql, mail_config
     assert sql.one("SELECT email_verified, verified_by_owner FROM users WHERE email = %s", email) == {"email_verified": True, "verified_by_owner": known}
     _, _, _, r = google(email, f"sub-{uuid.uuid4().hex}")
     assert r.headers["Location"].endswith("/dashboard" if known else "/login")
+
+
+@pytest.mark.parametrize("theirs", [True, False], ids=["their-account", "somebody-elses"])
+def test_google_asks_before_it_makes_a_second_account_for_an_address_that_waits(app, google, sql, mail_configured, theirs):
+    """Somebody asks for a new address and uses Google with it before they have opened the link. That made an empty account, which looks as if
+    everything were gone. The address may also wait on the account of a stranger, though: then they need one of their own."""
+    old, new, sub = unique("old"), unique("new"), f"sub-{uuid.uuid4().hex}"
+    c = signup(app, old)
+    first = logged_in_as(c)
+    sql("UPDATE users SET email_verified = TRUE WHERE id = %s", first)
+    sql("DELETE FROM auth_throttle")
+    assert c.post("/api/settings", json={"changes": {"email": new}, "password": PW}, headers={"X-CSRF-Token": token(c)}).get_json()["settings"]["new_email"] == new
+    phone, _, _, r = google(new, sub)
+    assert r.status_code == 302 and logged_in_as(phone) is None and sql("SELECT 1 FROM users WHERE email = %s", new) == []
+    page = phone.get(r.headers["Location"]).get_data(as_text=True)
+    assert "One more step" in page and "Log in to finish" in page and 'href="/auth/google?new_account=1"' in page and old not in page
+    by_mail = app.test_client().get(urllib.parse.urlparse(link_in(mail_configured.emails[-1], "verify-email")).path).get_data(as_text=True)
+    assert "One more step" in by_mail and "new_account" not in by_mail                             # whoever comes by the mail isn't offered one
+    if theirs:
+        phone.get("/login")
+        back = post(phone, "/login", {"email": old, "password": PW})
+        assert "That’s your address now" in phone.get(back.get_json()["redirect"]).get_data(as_text=True)
+        assert logged_in_as(phone) == first == logged_in_as(google(new, sub)[0])                    # from now on Google opens it at once
+    else:
+        _, _, _, r = google(new, sub, tz="Europe/London&new_account=1", browser=phone)
+        assert r.headers["Location"].endswith("/dashboard") and logged_in_as(phone) not in (None, first)
+        assert sql.one("SELECT email, new_email FROM users WHERE id = %s", first) == {"email": old, "new_email": new}
+    assert sql.scalar("SELECT count(*) FROM users WHERE email = %s", new) == 1
 
 
 @pytest.mark.parametrize("but", ["too late", "of another account", "Google opens another one by now"])
