@@ -259,7 +259,10 @@ def write_settings_fixtures(out, app, sql, make_user):
     sql("UPDATE calendar_connections SET last_synced_at = now() AT TIME ZONE 'utc' WHERE user_id = %s", uid)
     sql("UPDATE calendar_connections SET status = 'error', last_error = %s WHERE id = %s", error, feed)
     c, headers = signed_in(app, uid), {"X-CSRF-Token": "T", "X-Requested-With": "XMLHttpRequest"}
-    open(os.path.join(out, "settings_page.html"), "w").write(c.get("/settings").get_data(as_text=True))
+    with pytest.MonkeyPatch.context() as keys:                      # this one has a microphone in the chat, the other one below hasn't
+        for key in "OPENAI_API_KEY", "ASSEMBLYAI_API_KEY":
+            keys.setenv(key, "x")
+        open(os.path.join(out, "settings_page.html"), "w").write(c.get("/settings").get_data(as_text=True))
     api = {"settings": c.get("/api/settings").get_json()["settings"], "usage": c.get("/api/settings/usage").get_json(),
            "connections": c.get("/api/calendar/connections").get_json(), "feed_error": error}
     move = lambda password: c.post("/api/settings", json={"changes": {"email": f"moved-{uid}@example.com"}, "password": password}, headers=headers)      # noqa: E731
@@ -318,7 +321,7 @@ def fixtures(app, sql, make_user, tmp_path_factory):
 
 
 @pytest.mark.parametrize("suite, minimum", [("calendar", 198), ("onboarding_tour", 65), ("dashboard_rebalance", 85), ("dashboard_panel", 34), ("planner", 211), ("retention", 27),
-                                            ("assistant", 90), ("settings", 166), ("focus", 131), ("notify", 193)])
+                                            ("assistant", 90), ("settings", 171), ("focus", 131), ("notify", 193)])
 def test_jsdom_suite(node, jsdom_node, fixtures, suite, minimum):
     env = dict(jsdom_node, SYLLABIX_JSDOM_FIXTURES=fixtures)
     code, stdout, stderr = run_node(node, os.path.join(E2E, "jsdom", f"{suite}.test.js"), env=env, timeout=180)

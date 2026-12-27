@@ -1,15 +1,15 @@
 /* The microphone of Syllabix AI in headless Chromium, with the browser's real recorder and its built-in test microphone (it beeps),
  * against a live Syllabix with a stand-in for AssemblyAI behind it. What the stand-in answers, in this order, and what it must have
  * got is in tests/e2e/test_voice_browser.py.
- *   node tests/e2e/voice.e2e.js <base-url> <email> <password> */
+ *   node tests/e2e/voice.e2e.js <base-url> <email> <password> <email of a student with two seconds left this month> */
 const { open, check, drain, settled, finish } = require("./lib");
 const audit = require("./audit");
-const [base, email, password] = process.argv.slice(2);
+const [base, email, password, nearly] = process.argv.slice(2);
 setTimeout(() => { console.log("FAIL watchdog: nobody answered"); process.exit(2); }, 100000).unref();
 const BEEPS = ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"];
 
 (async () => {
-  const visit = async (size, isMobile = false) => {
+  const visit = async (size, isMobile = false, who = email) => {
     const tab = await open(base, size, { isMobile, args: BEEPS }), { page } = tab;
     await page.addInitScript(audit);
     await page.addInitScript(() => {                                            // every microphone that was opened, to see whether it is let go
@@ -18,7 +18,7 @@ const BEEPS = ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-st
       navigator.mediaDevices.getUserMedia = async wish => { const mic = await ask(wish); window.mics.push(mic); return mic; };
     });
     await page.goto(base + "/login");
-    await page.fill("#email", email);
+    await page.fill("#email", who);
     await page.fill("#password", password);
     await Promise.all([page.waitForURL(/\/dashboard$/, { timeout: 20000 }), page.press("#password", "Enter")]);
     await page.goto(base + "/ai");
@@ -151,6 +151,22 @@ const BEEPS = ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-st
       check(`${size}: readable in all four themes, nothing cut or covered, big enough for a finger`, !wrong.length, wrong.slice(0, 6).join(" | "));
       check(`${size}: a clean console`, drain(problems).length === 0);
       await close("voice-" + size);
+    }
+
+    /* ---- an hour a month ---- */
+    {
+      const { page, problems, close } = await visit({ width: 375, height: 812 }, true, nearly), said = () => page.locator("#voiceText").innerText();
+      const state = s => page.waitForSelector(`#voiceLine[data-state="${s}"]:not([hidden])`, { timeout: 15000 });
+      await page.locator("#voiceMic").tap(); await state("listening");
+      check("two seconds left: it says so while it listens", /of 0:02$/.test(await said()), await said());
+      await state("done");
+      check("...and stops by itself, with what was said until then", (await page.locator("#userInput").inputValue()).length > 10);
+      await page.locator("#voiceMic").tap(); await state("failed");
+      check("used up: it says when there is a new one, and doesn't even listen", /You’ve used your hour of speaking for this month\. You get a new one on [A-Z][a-z]+ 1\./.test(await said()) && await page.evaluate(() => window.mics.length) === 1 && !(await page.locator("#voiceAgain").isVisible()), await said());
+      await page.goto(base + "/settings#voice_usage"); await page.getByText("60 of 60 min used").waitFor({ timeout: 8000 });
+      check("the settings show it", await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth) && await page.locator("#voiceMeter").evaluate(m => m.classList.contains("is-full")));
+      check("a clean console with nothing left", drain(problems).length === 0);
+      await close("voice-used-up");
     }
   } catch (e) {
     check("the conversation ran to the end", false, e.message + " " + (e.stack || "").split("\n").find(l => /voice\.e2e/.test(l)));

@@ -25,6 +25,7 @@ import newsletter_list
 import password_reset
 import study_hours
 import throttle
+import voice
 from api import api_error, json_body
 from auth import get_authenticated_user_id, is_guest, require_auth
 from timezones import minutes_of_day, parse_day, user_zone, utc_iso, zone
@@ -701,6 +702,7 @@ def usage_summary(user_id):
         "SELECT COUNT(*) FROM ai_request_log WHERE user_id = %s AND requested_at >= %s",
         (user_id, ai.day_start(conn, user_id)),
     )
+    spoken = voice.allowance(conn, user_id)
     return jsonify({
         "tasks_open": tasks_open,
         "tasks_completed": tasks_done,
@@ -710,6 +712,9 @@ def usage_summary(user_id):
         "achievements": badges,
         "ai_requests_today": ai_today,
         "ai_daily_limit": ai.daily_limit(),
+        "voice_seconds_used": spoken.used,
+        "voice_seconds_limit": voice.PER_MONTH,
+        "voice_renews": spoken.renews,
     })
 
 

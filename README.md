@@ -15,7 +15,8 @@ around your calendar. You see why every block is where it is, and every change c
   student's daily limit. Only the latest level is stored.
 - **Rules** of one's own ("No math after 7 PM") in a small sandboxed Lisp
 - **Syllabus import** from a PDF or text, and **Syllabix AI**, a chat that proposes schedules (both need an OpenAI key). With an
-  AssemblyAI key the chat also has a microphone that turns what you say into a clean message.
+  AssemblyAI key the chat also has a microphone that turns what you say into a clean message. Each student has 50 requests a day and an
+  hour of speaking a month.
 - **Calendars**: two-way sync with Google, Outlook and iCloud, and .ics links
 - **Reminders** on phones, tablets and computers, also while Syllabix is closed: what is due tomorrow, deadlines, study blocks, events, the
   day ahead, reviews, the focus timer. Every kind, course, task and event can be turned off, and there are quiet hours. While no device

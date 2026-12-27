@@ -99,7 +99,7 @@
                             onkeydown="handleKeyDown(event)"></textarea>
                         
                         {% if voice %}
-                        <button type="button" class="voice-mic" id="voiceMic" aria-pressed="false" aria-label="Speak your message" title="Speak your message">
+                        <button type="button" class="voice-mic" id="voiceMic" aria-pressed="false" aria-label="Speak your message" title="Speak your message" data-left="{{ voice.left }}" data-used-up="{{ voice.used_up }}">
                             <svg class="ic" aria-hidden="true"><use href="#i-mic"/></svg>
                         </button>
                         {% endif %}

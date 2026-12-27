@@ -9,20 +9,24 @@ tidies it up: no "um", no false starts, of "Friday, no, Monday" only the Monday,
 * The address is AssemblyAI's in the EU, and it isn't a setting. What is sent there is never used to train its models, whatever
   kind of account the key belongs to, and the privacy policy promises exactly that.
 * The bars on the dashboard and in the Planner don't come here: there the browser itself recognises speech (quick_add.js).
-* It costs money. So there is a limit for each student, and guests of the demo can't use it (demo.py).
+* It costs money. So each student has an hour a month (voice_usage), which the settings show, and guests of the demo can't use it (demo.py).
 """
 import json
+from datetime import datetime, timedelta, timezone
+from typing import NamedTuple
 
 import requests
 from flask import Blueprint, current_app, jsonify, request
 
 import config
 import db
+import openai_client
 import throttle
 from ai_metrics import Timer, log_request
 from api import api_error
-from auth import require_auth
+from auth import is_guest, require_auth
 from openai_client import AIError
+from timezones import count, user_zone
 
 voice_bp = Blueprint("voice", __name__)
 
@@ -31,7 +35,8 @@ ADDRESS = "https://dictation.eu.assemblyai.com/v1/transcribe/live"
 RATE = 16000
 LEAST_SECONDS, MOST_SECONDS = 0.3, 120          # AssemblyAI takes two minutes at most
 LEAST_BYTES, MOST_BYTES = int(LEAST_SECONDS * RATE) * 2, MOST_SECONDS * RATE * 2
-PER_MINUTE, PER_DAY = 10, 50                    # as many as chat messages; two minutes cost about two cents
+PER_MINUTE, PER_DAY = 10, 50                    # as many as chat messages
+PER_MONTH = 60 * 60                             # seconds: about 60 cents
 PATIENCE = (5, 45)                              # seconds: to be connected, and to get an answer
 
 HOW = {
@@ -51,6 +56,63 @@ HOW = {
 
 def is_configured() -> bool:
     return bool(config.assemblyai_api_key())
+
+
+def is_offered() -> bool:
+    """Does the chat have a microphone for whoever asks?"""
+    return openai_client.is_configured() and is_configured() and not is_guest()
+
+
+# ---------------------------------------------------------------------------
+# An hour a month
+# ---------------------------------------------------------------------------
+
+def right_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class Allowance(NamedTuple):
+    used: int                   # seconds
+    renews: str                 # "February 1"
+
+    @property
+    def left(self) -> int:
+        return max(0, PER_MONTH - self.used)
+
+    @property
+    def used_up(self) -> str:
+        return f"You’ve used your hour of speaking for this month. You get a new one on {self.renews}. Until then, please type."
+
+
+def _month(conn, user_id):
+    return right_now().astimezone(user_zone(conn, user_id)).date().replace(day=1)
+
+
+def allowance(conn, user_id) -> Allowance:
+    """What a student has used up this month. A month that has begun stays begun: moving to a time zone where it hasn't yet doesn't bring the
+    old one back, or there would be a new hour with every move."""
+    month, seconds = _month(conn, user_id), 0
+    row = conn.execute("SELECT month, seconds FROM voice_usage WHERE user_id = %s AND month >= %s", (user_id, month)).fetchone()
+    if row:
+        month, seconds = row["month"], row["seconds"]
+    return Allowance(seconds, f"{month + timedelta(days=31):%B} 1")
+
+
+def _take(conn, user_id, seconds) -> bool:
+    """Use so many seconds up, if there are as many left. In one step: two recordings that arrive together can't share the last ones."""
+    taken = conn.execute(
+        """INSERT INTO voice_usage AS v (user_id, month, seconds) VALUES (%s, %s, %s)
+           ON CONFLICT (user_id) DO UPDATE
+              SET month = GREATEST(v.month, EXCLUDED.month), seconds = EXCLUDED.seconds + CASE WHEN v.month >= EXCLUDED.month THEN v.seconds ELSE 0 END
+            WHERE v.month < EXCLUDED.month OR v.seconds + EXCLUDED.seconds <= %s RETURNING seconds""",
+        (user_id, _month(conn, user_id), seconds, PER_MONTH)).fetchone()
+    conn.commit()
+    return taken is not None
+
+
+def _give_back(conn, user_id, seconds) -> None:
+    conn.execute("UPDATE voice_usage SET seconds = GREATEST(seconds - %s, 0) WHERE user_id = %s", (seconds, user_id))
+    conn.commit()
 
 
 def _refusal(reply) -> AIError:
@@ -98,7 +160,7 @@ def write_down(sound: bytes) -> str:
 @voice_bp.route("/api/ai/voice", methods=["POST"])
 @require_auth
 def listen(user_id):
-    """The recording is the body of the request. The answer: {"success": true, "text": "..."}."""
+    """The recording is the body of the request. The answer: {"success": true, "text": "...", "left": seconds of this month's hour}."""
     if not is_configured():
         return api_error("Voice input isn’t available right now. Please type your message.", "VOICE_NOT_CONFIGURED", 503)
     request.max_content_length = MOST_BYTES + 1                 # it reads no further than this if the size isn't announced
@@ -110,12 +172,18 @@ def listen(user_id):
     error = throttle.quota_error("voice messages", user_id, PER_MINUTE, PER_DAY)
     if error:
         return api_error(error, "RATE_LIMITED", 429, retryable=True)               # the browser keeps the recording
+    conn, seconds = db.get_db(), -(-len(sound) // (RATE * 2))   # (one that has begun counts)
+    if not _take(conn, user_id, seconds):
+        now = allowance(conn, user_id)
+        return api_error(f"Your hour for this month has only {count(now.left, 'second')} left, and that was longer." if now.left else now.used_up,
+                         "VOICE_USED_UP", 429, retryable=False, left=now.left)
     db.release_db()                                             # AssemblyAI may take a while, and nobody should wait for that
     timer, model = Timer(), f"assemblyai-dictation-{HOW['rewrite_mode']}"
     try:
         text = write_down(sound)
     except AIError as exc:
+        _give_back(db.get_db(), user_id, seconds)
         log_request(user_id, "voice", "error", model=model, error_code=exc.code, latency_ms=timer.ms)
         return api_error(exc.message, exc.code, exc.status, retryable=exc.retryable)
     log_request(user_id, "voice", "ok", model=model, latency_ms=timer.ms)
-    return jsonify({"success": True, "text": text})
+    return jsonify({"success": True, "text": text, "left": allowance(db.get_db(), user_id).left})

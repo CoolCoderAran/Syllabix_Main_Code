@@ -4,6 +4,7 @@ import io
 import logging
 import re
 import threading
+from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 import pytest
@@ -52,7 +53,7 @@ def test_only_the_chat_uses_it(client, assemblyai):
 def test_what_is_said_comes_back_as_clean_text(client, say, assemblyai):
     assemblyai.answers = [{"text": "um can you plan uh friday no monday", "llm_response": " Can you plan Monday?\n"}]
     r = say()
-    assert r.status_code == 200 and r.get_json() == {"success": True, "text": "Can you plan Monday?"}
+    assert r.status_code == 200 and r.get_json() == {"success": True, "text": "Can you plan Monday?", "left": voice.PER_MONTH - 3}
     [request] = assemblyai.heard
     assert request.audio == SAID and request.seconds == 3
     assert request.settings["rewrite_mode"] == "smart" and "don't answer" in request.settings["llm_instruction"]
@@ -75,6 +76,7 @@ def test_it_goes_to_the_eu_and_the_policy_says_the_same(anon):
     address = urlsplit(voice.ADDRESS)
     assert (address.scheme, address.hostname) == ("https", "dictation.eu.assemblyai.com")
     policy = re.sub(r"\s+", " ", anon.get("/privacy").get_data(as_text=True))
+    assert "how many seconds you have spoken there in the current month, for the limit of one hour a month" in policy
     assert "AssemblyAI" in policy and "servers in the European Union" in policy
     assert f"at most {voice.MOST_SECONDS // 60 and 'two'} minutes" in policy
 
@@ -86,7 +88,7 @@ def test_the_words_as_spoken_are_better_than_nothing(say, assemblyai):
 
 def test_silence_is_no_error(say, assemblyai):
     assemblyai.answers = [{"text": "", "llm_response": None}]
-    assert say().get_json() == {"success": True, "text": ""}
+    assert say().get_json() == {"success": True, "text": "", "left": voice.PER_MONTH - 3}
 
 
 # --------------------------------------------------------------------------- nothing is kept
@@ -198,6 +200,117 @@ def test_guests_of_the_demo_have_no_microphone(start_demo, say, assemblyai):
     assert MIC not in page(guest) and (r.status_code, r.get_json()["code"]) == (403, "NOT_IN_DEMO") and not assemblyai.heard
 
 
-def test_a_day_of_talking_stays_cheap():
-    """The most a student can cost in a day: fifty times two minutes, at $0.62 for an hour of speech."""
-    assert voice.PER_DAY * voice.MOST_SECONDS / 3600 * 0.62 < 1.04
+# --------------------------------------------------------------------------- an hour a month
+JANUARY = datetime(2027, 1, 20, 17, tzinfo=timezone.utc)
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """``clock(moment)``: from now on it is that moment. It begins on January 20, 2027."""
+    def at(moment):
+        monkeypatch.setattr(voice, "right_now", lambda: moment)
+    at(JANUARY)
+    return at
+
+
+@pytest.fixture
+def spoken(sql, client):
+    """``spoken(3590)``: so many seconds are used up. ``spoken()``: how many are."""
+    def seconds(new=None, month="2027-01-01"):
+        if new is None:
+            return sql.scalar("SELECT seconds FROM voice_usage WHERE user_id = %s", client.user_id)
+        sql("INSERT INTO voice_usage (user_id, month, seconds) VALUES (%s, %s, %s) ON CONFLICT (user_id) DO UPDATE SET month = EXCLUDED.month, seconds = EXCLUDED.seconds",
+            client.user_id, month, new)
+    return seconds
+
+
+def usage(who):
+    found = who.get("/api/settings/usage").get_json()
+    return found["voice_seconds_used"], found["voice_seconds_limit"], found["voice_renews"]
+
+
+def test_the_most_a_student_can_cost():
+    """An hour of speech is $0.62."""
+    assert voice.PER_MONTH == 60 * 60
+
+
+def test_what_was_said_adds_up(client, say, assemblyai, clock, spoken):
+    assert usage(client) == (0, 3600, "February 1")
+    assert say(SECOND * 3).get_json()["left"] == 3597
+    assert say(SECOND[:voice.LEAST_BYTES]).get_json()["left"] == 3596                             # (a second that has begun counts)
+    assert usage(client) == (4, 3600, "February 1") and spoken() == 4
+
+
+def test_after_an_hour_there_is_no_more(client, make_client, say, assemblyai, clock, spoken):
+    spoken(3597)
+    assert say(SECOND * 3).get_json()["left"] == 0                                                 # exactly the last ones
+    r = say(SECOND)
+    assert (r.status_code, r.get_json()["code"], r.get_json()["retryable"], r.get_json()["left"]) == (429, "VOICE_USED_UP", False, 0)
+    assert r.get_json()["error"] == "You’ve used your hour of speaking for this month. You get a new one on February 1. Until then, please type."
+    assert len(assemblyai.heard) == 1 and spoken() == 3600
+    assert say(SECOND, who=make_client()).status_code == 200                                       # (everybody has their own)
+
+
+def test_a_recording_that_is_longer_than_what_is_left(client, say, assemblyai, clock, spoken):
+    spoken(3560)
+    r = say(SECOND * 41)
+    assert (r.status_code, r.get_json()["left"]) == (429, 40) and "Your hour for this month has only 40 seconds left" in r.get_json()["error"]
+    assert not assemblyai.heard and spoken() == 3560
+    assert say(SECOND * 40).status_code == 200
+
+
+def test_a_new_month_is_a_new_hour(client, say, assemblyai, clock, spoken):
+    spoken(3600)
+    clock(datetime(2027, 1, 31, 23, 59, tzinfo=timezone.utc))
+    assert say().status_code == 429 and usage(client) == (3600, 3600, "February 1")
+    clock(datetime(2027, 2, 1, 0, 0, tzinfo=timezone.utc))
+    assert usage(client) == (0, 3600, "March 1")
+    assert say().get_json()["left"] == 3597 and usage(client) == (3, 3600, "March 1")
+    clock(datetime(2027, 12, 5, tzinfo=timezone.utc))
+    assert usage(client) == (0, 3600, "January 1")
+
+
+def test_the_month_is_the_students(make_client, clock):
+    clock(datetime(2027, 2, 1, 3, tzinfo=timezone.utc))
+    assert [usage(make_client(tz))[2] for tz in ("America/New_York", "Asia/Tokyo")] == ["February 1", "March 1"]
+
+
+def test_moving_to_another_time_zone_brings_no_new_hour(client, say, assemblyai, clock, spoken, sql):
+    """At the turn of the month it is January in one place and February in the other: whoever goes back and forth has only the one hour of February."""
+    clock(datetime(2027, 1, 31, 15, tzinfo=timezone.utc))
+    spoken(3600)
+    sql("UPDATE users SET timezone = 'Asia/Tokyo' WHERE id = %s", client.user_id)
+    assert say(SECOND * 100).status_code == 200
+    sql("UPDATE users SET timezone = 'America/New_York' WHERE id = %s", client.user_id)
+    assert usage(client) == (100, 3600, "March 1") and say(SECOND * 100).get_json()["left"] == 3400
+    sql("UPDATE users SET timezone = 'Asia/Tokyo' WHERE id = %s", client.user_id)
+    assert say(SECOND * 100).get_json()["left"] == 3300
+
+
+def test_what_was_not_written_down_costs_nothing(client, say, assemblyai, clock, spoken):
+    spoken(3590)
+    assemblyai.answers = [assemblyai.problem(503, "Capacity Exceeded", "later"), "Second try."]
+    assert say(SECOND * 10).status_code == 503 and spoken() == 3590
+    assert say(SECOND * 10).get_json() == {"success": True, "text": "Second try.", "left": 0}
+
+
+def test_two_tabs_share_the_last_seconds(client, say, assemblyai, clock, spoken, at_once):
+    spoken(3595)
+    assert sorted(at_once(*[lambda: say(SECOND * 5).status_code] * 4)) == [200, 429, 429, 429] and spoken() == 3600
+
+
+def test_the_page_knows_how_much_is_left(client, assemblyai, clock, spoken, sql):
+    assert 'data-left="3600"' in page(client)
+    spoken(3580)
+    html = page(client)
+    assert 'data-left="20"' in html and "You get a new one on February 1." in html
+    sql("DELETE FROM users WHERE id = %s", client.user_id)
+    assert spoken() is None
+
+
+def test_the_settings_show_it_only_where_there_is_a_microphone(client, assemblyai, start_demo, monkeypatch):
+    def settings(who):
+        return 'id="voiceMeter"' in who.raw.get("/settings").get_data(as_text=True)
+    assert settings(client) and not settings(start_demo())
+    monkeypatch.delenv("ASSEMBLYAI_API_KEY")
+    assert not settings(client)

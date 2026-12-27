@@ -726,10 +726,18 @@
                 {% endcall %}
                 {% call row('ai_usage', 'Usage today', 'The number of messages a day is limited, so that Syllabix AI is there for everybody.', 'limit quota requests rate') %}
                     <div class="meter" role="progressbar" aria-labelledby="l-ai_usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="aiMeter">
-                        <span id="aiMeterFill"></span>
+                        <span></span>
                     </div>
                     <p class="hint" id="aiUsageText">Loading…</p>
                 {% endcall %}
+                {% if has_microphone %}
+                {% call row('voice_usage', 'Microphone this month', 'You can speak to Syllabix AI for an hour a month. The microphones on the dashboard and in the Planner don’t count.', 'voice speak speech dictation hour minutes limit quota usage assemblyai') %}
+                    <div class="meter" role="progressbar" aria-labelledby="l-voice_usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="voiceMeter">
+                        <span></span>
+                    </div>
+                    <p class="hint" id="voiceUsageText">Loading…</p>
+                {% endcall %}
+                {% endif %}
                 {% endcall %}
             </section>
 
