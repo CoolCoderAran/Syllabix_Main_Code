@@ -2,6 +2,7 @@
 forecasts, DAG bottlenecks, the three Pareto plans and their invariants. (The solver hooks it
 relies on, release times and energy curves, live in test_mcts_scheduler.py.)"""
 import copy
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 import pytest
@@ -96,6 +97,17 @@ def test_fingerprint_changes_with_inputs():
     assert a == cr.fingerprint(tasks, events, [], cfg(), 150)
     assert a != cr.fingerprint(tasks[:-1], events, [], cfg(), 150)
     assert a != cr.fingerprint(tasks, events[:1], [], cfg(), 150)
+    renamed = [replace(tasks[0], title="A new name"), *tasks[1:]]
+    assert a != cr.fingerprint(renamed, events, [], cfg(), 150)
+    assert a != cr.fingerprint(tasks, events, [], cfg(block_minutes=30), 150)
+
+
+def test_the_fingerprint_changes_when_a_deadline_passes():
+    """Until the hour was over, the Planner went on about a risk that wasn't one any more."""
+    tasks = [m.TaskSpec(1, "Worksheet", 60, deadline=NOW + timedelta(minutes=20))]
+    at = lambda minutes: cr.fingerprint(tasks, [], [], cfg(now=NOW + timedelta(minutes=minutes)), 150)              # noqa: E731
+    assert at(0) == at(19) != at(20) == at(40)
+    assert [cr.forecast(tasks, [], cfg(now=NOW + timedelta(minutes=minutes)))["summary"]["late"] for minutes in (19, 20)] == [0, 1]
 
 
 # ---------------------------------------------------------------------------- rescue

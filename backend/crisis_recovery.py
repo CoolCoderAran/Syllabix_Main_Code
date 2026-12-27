@@ -229,13 +229,13 @@ def compact(payload, limit=3):
 
 
 def fingerprint(tasks, events, existing, cfg, sustainable):
-    """Changes whenever a task, event, study block or preference changes (or the hour turns)."""
+    """Changes whenever a task, event, study block or preference changes, a deadline passes, or the hour turns."""
     data = [
-        [(t.id, t.remaining_minutes, str(t.deadline), t.priority, t.depends_on, str(t.release)) for t in tasks],
+        [(repr(t), t.deadline is not None and t.deadline <= cfg.now) for t in tasks],
         sorted((str(e.start), str(e.end), e.is_all_day, e.transparency, e.calendar_hidden, e.is_study_block)
                for e in events),
         sorted((tid, str(s), str(e)) for tid, s, e in existing),
-        [cfg.horizon_days, cfg.work_start, cfg.work_end, cfg.max_daily_minutes, cfg.buffer_minutes, list(cfg.work_days),
+        [cfg.horizon_days, cfg.work_start, cfg.work_end, cfg.max_daily_minutes, cfg.buffer_minutes, cfg.block_minutes, list(cfg.work_days),
          cfg.velocity_cv, cfg.now.astimezone(timezone.utc).strftime("%Y-%m-%d %H")],
         sustainable,
     ]

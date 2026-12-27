@@ -191,6 +191,29 @@ def test_steps_go_along_with_their_task(client, sql, project, change, along, sta
     assert client.post("/planner/undo", json=undo).get_json()["success"] and rows(sql, project, column) == before
 
 
+def test_study_blocks_are_called_what_their_task_is_called_now(client, sql, seed):
+    """The dashboard, the calendar and the exported file went on with "Study: Essya" after the student had corrected the typo in the Planner."""
+    def block(title, task, **more):
+        return seed.event(client.user_id, title, f"{d(1)} {9 + len(blocks):02d}:00:00", f"{d(1)} {9 + len(blocks):02d}:45:00", planner_task_id=task, **{"source": "ai", **more})
+    task, other, blocks = seed.task(client.user_id, "Essya"), seed.task(client.user_id, "Essya"), []
+    names = {"Study: Essya": "Study: Essay (final)", "Study: Essya (1/2)": "Study: Essay (final) (1/2)", "Review: Essya": "Review: Essay (final)",
+             "Study: Essya, at the library": None, "Outline": None, "Study: Essyas": None}                                 # (these the student has chosen)
+    for name in names:
+        blocks.append(block(name, task))
+    blocks += [block("Study: Essya", other), block("Study: Essya", task, is_deleted=1), block("Study: Essya", task, source="calendar")]
+    titles = lambda: [row["title"] for row in sql("SELECT title FROM events WHERE id = ANY(%s) ORDER BY id", blocks)]                             # noqa: E731
+    before = titles()
+    undo = client.post(f"/planner/update/{task}", json={"title": "Essay (final)"}).get_json()["undo"]
+    assert titles() == [new or name for name, new in names.items()] + ["Study: Essya", "Study: Essay (final)", "Study: Essya"]
+    assert "SUMMARY:Study: Essay (final) (1/2)" in client.get("/calendar/export.ics").get_data(as_text=True)
+    assert "Study: Essay (final) (1/2)" in client.get("/dashboard").get_data(as_text=True)
+    assert client.post("/planner/undo", json=undo).get_json()["success"] and titles() == before
+    client.post(f"/planner/update/{task}", json={"title": "E" * 255})
+    assert titles()[0] == ("Study: " + "E" * 255)[:255]
+    client.post(f"/planner/update/{task}", json={"title": "Essya"})
+    assert titles()[0] == "Study: Essya"
+
+
 def test_a_new_step_starts_with_what_its_task_has(client, sql, seed):
     top = seed.task(client.user_id, "Paper", priority=1, subject="History", due_date=d(3), due_time="12:00")
     step = client.post("/planner/subtask/add", json={"parent_id": top, "title": "Outline"}).get_json()["task"]
@@ -601,6 +624,42 @@ def test_undo_restores_exactly_what_was_there(client, sql, family, seed, act, ac
         r = client.post("/planner/undo", json=undo)
         assert (r.status_code, r.get_json()) == (200, {"success": True, "restored": expected})
         assert state(sql, client) == before
+
+
+@pytest.fixture
+def planned(client, sql, seed, family):
+    """Study blocks of the family. ``there()``: the ids of those on the calendar, ``coming``: those that need no time once the project is out of the way."""
+    now = datetime.now(timezone.utc)
+    at = lambda hours: (now + timedelta(hours=hours)).strftime("%Y-%m-%d %H:%M:%S")                                                 # noqa: E731
+    def block(task, hours, **more):                                                                                                # noqa: E306
+        return seed.event(client.user_id, f"Study: {task}", at(hours), at(hours + 1), planner_task_id=family[task], **{"source": "ai", **more})
+    block("Project", -48), block("Project", -0.5), block("Other", 28), block("Project", 30, source="calendar")          # over, under way, another task's, the student's own
+    client.coming = {block("Project", 24), block("Detail", 26), block("Step", 27, is_sample=True)}
+    block("Project", 32, is_deleted=1, deleted_at=at(-1))                                                               # that one didn't suit them
+    client.there = lambda: {row["id"] for row in sql("SELECT id FROM events WHERE user_id = %s AND is_deleted = 0", client.user_id)}
+    client.minutes = lambda: sum(day["scheduled_minutes"] for day in client.get("/planner/view").get_json()["days"][1:4])
+    return client
+
+
+@pytest.mark.parametrize("action", ["delete", "complete"])
+def test_what_is_done_or_deleted_needs_no_study_time_any_more(planned, act, action):
+    """The dashboard and the calendar went on with "Study: Essay" tomorrow, and the day stayed as full as it was. Only reminders knew better."""
+    before, minutes = planned.there(), planned.minutes()
+    undo = act(action)
+    assert planned.there() == before - planned.coming and planned.minutes() == minutes - 180
+    assert planned.post("/planner/undo", json=undo).status_code == 200
+    assert planned.there() == before and planned.minutes() == minutes                       # and not what they had deleted themselves
+
+
+def test_a_task_that_is_reopened_later_has_its_study_time_again(planned, family, sql):
+    before = planned.there()
+    planned.post(f"/planner/toggle/{family['Project']}")
+    planned.post(f"/planner/update/{family['Project']}", json={"title": "Big project"})
+    over = min(planned.coming)
+    sql("UPDATE events SET start_time = '2026-01-05 10:00:00', end_time = '2026-01-05 11:00:00' WHERE id = %s", over)           # (too late for this one)
+    planned.post(f"/planner/toggle/{family['Project']}")
+    assert planned.there() == before - {over}
+    assert sql.scalar("SELECT COUNT(*) FROM events WHERE user_id = %s AND source = 'ai' AND title = 'Study: Project'", planned.user_id) == 0      # nor an old name
 
 
 @pytest.mark.parametrize("one", [True, False])

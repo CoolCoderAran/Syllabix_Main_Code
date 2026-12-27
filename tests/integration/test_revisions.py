@@ -2,12 +2,15 @@
 edits, a manual edit after the AI change is a conflict that is never silently overwritten
 (keep_manual / overwrite), user scoping, linked study blocks removed and restored with their
 task, retention, and Undo racing a concurrent manual edit + AI rebalance."""
+import re
 import threading
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 
 import db
+import rebalance
 import revisions
 from support.dbtools import ended_or_waiting
 
@@ -115,6 +118,87 @@ def test_undo_removes_linked_study_blocks_and_restore_brings_them_back(client, s
     r = client.post(f"/api/intelligence/revisions/{rev_id}/undo", json={})
     assert r.status_code == 200 and all(deleted(sql, "events", e) == 1 for e in linked)
     assert sql.scalar("SELECT COUNT(*) FROM ai_revision_items WHERE revision_id = %s AND is_cascade", rev_id) == len(linked)
+
+
+@pytest.fixture
+def plans(client, app, sql):
+    """``plan({task: [days]})`` puts study blocks into May 2031, instead of those that are there, and returns the revision; ``there()``: what is there now;
+    ``act(revision, "undo")``: the status of the answer."""
+    def plan(days_of):
+        titles, blocks = {row["id"]: row["title"] for row in client.get("/planner/view").get_json()["tasks"]}, []
+        for task, days in days_of.items():
+            for n, day in enumerate(days, 1):
+                start = datetime(2031, 5, day, 14, tzinfo=timezone.utc)
+                end = start + timedelta(hours=1)
+                blocks.append({"task_id": task, "title": titles[task], "chunk_index": n, "chunk_count": len(days), "start": start.isoformat(), "end": end.isoformat(),
+                               "start_utc": f"{start:%Y-%m-%d %H:%M:%S}", "end_utc": f"{end:%Y-%m-%d %H:%M:%S}"})
+        with app.app_context():
+            done = rebalance.apply_option(db.get_db(), client.user_id, {"label": "Plan", "blocks": blocks}, now=datetime(2031, 4, 30, tzinfo=timezone.utc))
+            db.get_db().commit()
+        return done["revision_id"]
+    return SimpleNamespace(
+        plan=plan, act=lambda revision, what: client.post(f"/api/intelligence/revisions/{revision}/{what}", json={}).status_code,
+        there=lambda: [(row["title"], row["start_time"][8:10]) for row in sql(
+            "SELECT title, start_time FROM events WHERE user_id = %s AND is_deleted = 0 ORDER BY start_time", client.user_id)])
+
+
+def test_a_finished_task_has_no_study_time_in_the_history_either(client, seed, plans):
+    """Undo asked about every block that had gone when the task was ticked, and brought back one that the plan had taken away before."""
+    essay, lab = seed.task(client.user_id, "Essay", estimated_minutes=60), seed.task(client.user_id, "Lab", estimated_minutes=60)
+    first, second = plans.plan({essay: [2, 3], lab: [4]}), plans.plan({essay: [5], lab: [6]})
+    assert plans.there() == [("Study: Essay", "05"), ("Study: Lab", "06")]
+    client.post(f"/planner/toggle/{essay}")
+    assert plans.there() == [("Study: Lab", "06")]
+    assert plans.act(second, "undo") == 200 and plans.there() == [("Study: Lab", "04")]
+    assert plans.act(first, "undo") == 200 and plans.there() == []
+    assert plans.act(first, "restore") == plans.act(second, "restore") == 200 and plans.there() == [("Study: Lab", "06")]
+
+
+def test_a_block_that_has_begun_is_undone_like_any_other(client, seed, plans, monkeypatch):
+    essay, lab = seed.task(client.user_id, "Essay", estimated_minutes=60), seed.task(client.user_id, "Lab", estimated_minutes=60)
+    plan = plans.plan({essay: [2, 20], lab: [4]})
+
+    class Later(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2031, 5, 10, tzinfo=tz)
+    monkeypatch.setattr(revisions, "datetime", Later)
+    client.post(f"/planner/toggle/{essay}")
+    assert plans.there() == [("Study: Essay (1/2)", "02"), ("Study: Lab", "04")]             # what they have done for it stays
+    assert plans.act(plan, "undo") == 200 and plans.there() == []
+
+
+def test_a_new_name_for_a_task_is_no_edit_of_its_study_blocks(client, sql, seed, plans):
+    """Else Undo would ask about every single one of them, and then bring the old name back."""
+    task, act, there = seed.task(client.user_id, "Essay", estimated_minutes=120), plans.act, plans.there
+    call = lambda name: client.post(f"/planner/update/{task}", json={"title": name})                                                 # noqa: E731
+    first, second = plans.plan({task: [2]}), plans.plan({task: [5, 6]})
+    assert there() == [("Study: Essay (1/2)", "05"), ("Study: Essay (2/2)", "06")]
+    call("History essay")
+    assert there() == [("Study: History essay (1/2)", "05"), ("Study: History essay (2/2)", "06")]
+    assert act(second, "undo") == 200 and there() == [("Study: History essay", "02")]                          # as it was, but called what it is called now
+    call("Worksheet (1/2)")
+    assert act(second, "restore") == 200 and there() == [("Study: Worksheet (1/2) (1/2)", "05"), ("Study: Worksheet (1/2) (2/2)", "06")]
+    assert act(second, "undo") == 200 and there() == [("Study: Worksheet (1/2)", "02")]
+    assert act(first, "undo") == 200 and there() == []
+    assert act(first, "restore") == 200 and there() == [("Study: Worksheet (1/2)", "02")]
+    sql("UPDATE events SET title = 'At the library' WHERE user_id = %s AND is_deleted = 0", client.user_id)                          # that is one
+    assert act(first, "undo") == 409 and there() == [("At the library", "02")]
+
+
+def test_a_task_that_gets_an_old_name_back_takes_its_study_blocks_along(client, sql):
+    """Undo removed it although it had a new name by then, and Restore brings it back as Syllabix AI had made it."""
+    task, revision = ai_task(client, "Essay draft", soon(5))
+    client.post(f"/planner/update/{task}", json={"title": "Essay"})
+    plan = client.post("/api/intelligence/rebalance", json={"time_budget_ms": 250}).get_json()
+    client.post("/api/intelligence/rebalance/apply", json={"proposal_id": plan["proposal_id"]})
+    names = lambda: {(row["task"], re.sub(r" \(\d+/\d+\)$", "", row["title"])) for row in sql(                                      # noqa: E731
+        "SELECT e.title, t.title AS task FROM events e JOIN planner_tasks t ON t.id = e.planner_task_id WHERE t.id = %s AND e.is_deleted = 0", task)}
+    assert names() == {("Essay", "Study: Essay")}
+    conflict, = client.post(f"/api/intelligence/revisions/{revision}/undo", json={}).get_json()["conflicts"]
+    assert client.post(f"/api/intelligence/revisions/{revision}/undo", json={"resolutions": {conflict["item_id"]: "overwrite"}}).status_code == 200 and names() == set()
+    assert client.post(f"/api/intelligence/revisions/{revision}/restore", json={}).status_code == 200
+    assert names() == {("Essay draft", "Study: Essay draft")}
 
 
 def test_revisions_are_pruned_to_the_latest_rows_per_user(client, sql):

@@ -430,13 +430,13 @@ def drift_shift(user_id):
 
 def _complete_task(conn, user_id, task_id):
     """Mark a task (and its subtasks) done, like the Planner's checkbox; spawns the next
-    occurrence of a recurring task."""
+    occurrence of a recurring task. Returns whether it was open until now, and what planner._commit needs."""
     row = planner.owned_task(conn, user_id, task_id)
     if row is None or row["completed"]:
-        return False
-    planner.set_completed(conn, user_id, [task_id])
+        return False, False
+    _changed, needs_push = planner.set_completed(conn, user_id, [task_id])
     planner._spawn_next_occurrence(conn, user_id, row)
-    return True
+    return True, needs_push
 
 
 def _velocity(profile, task):
@@ -479,6 +479,7 @@ def checkin(user_id):
     out = {"success": True, "session_id": row["id"], "outcome": outcome, "task_completed": False,
            "followup": None, "review": None}
 
+    needs_push = False
     if outcome == "followup":
         title = str(data.get("followup_title") or "").strip() or f"Follow-up: {task['title']}"
         validated, error = planner.validate_task_input(
@@ -490,7 +491,7 @@ def checkin(user_id):
             **validated, "notes": f"Follow-up from a focus session on “{task['title']}”."})
         out["followup"] = {"id": fid, "title": validated["title"]}
     if outcome in ("done", "followup"):
-        out["task_completed"] = _complete_task(conn, user_id, task["id"])
+        out["task_completed"], needs_push = _complete_task(conn, user_id, task["id"])
 
     if reflection and task is not None:
         now = datetime.now(tz)
@@ -508,7 +509,7 @@ def checkin(user_id):
                          "interval_days": unit["interval_days"],
                          "label": fsrs_scheduler.interval_label(unit["interval_days"]),
                          "next_review_at": unit["next_review_at"]}
-    conn.commit()
+    planner._commit(conn, user_id, needs_push)
 
     try:
         after = _velocity(telemetry_engine.get_profile(conn, user_id, tz=tz), task)

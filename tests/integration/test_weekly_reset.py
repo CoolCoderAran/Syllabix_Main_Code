@@ -194,7 +194,10 @@ def test_an_archived_task_can_be_found_restored_and_exported(student, open_tasks
     uid, task = student.user_id, open_tasks["tue"]
     step = seed.task(uid, "Step", parent_id=task)
     earlier = seed.task(uid, "Archived before", parent_id=task, is_deleted=1, archived_at="2027-01-01 00:00:00+00")
+    block = seed.event(uid, "Study: Problem set", "2031-03-18 20:00:00", "2031-03-18 21:00:00", source="ai", planner_task_id=step)
     act(student, archive=[task])
+    assert sql.scalar("SELECT is_deleted FROM events WHERE id = %s", block) == 1
+    sql("UPDATE events SET deleted_at = %s WHERE id = %s", NOW.astimezone(timezone.utc).replace(tzinfo=None), block)            # (the calendar has the real clock)
     assert [t["title"] for t in student.get("/planner/view").get_json()["archived"]] == ["Problem set", "Archived before"]
     assert {t["title"]: t["status"] for t in student.get("/planner/export?format=json").get_json()["tasks"]}["Problem set"] == "archived"
     kept = {t["title"]: t["archived_at"] for t in student.get("/settings/export?format=json").get_json()["tasks"]}
@@ -204,6 +207,7 @@ def test_an_archived_task_can_be_found_restored_and_exported(student, open_tasks
     assert (r.status_code, r.get_json()) == (200, {"success": True, "restored": 2})
     assert sql("SELECT id, is_deleted FROM planner_tasks WHERE id = ANY(%s) ORDER BY id", [task, step, earlier]) == [
         {"id": task, "is_deleted": 0}, {"id": step, "is_deleted": 0}, {"id": earlier, "is_deleted": 1}]
+    assert sql.scalar("SELECT is_deleted FROM events WHERE id = %s", block) == 0                 # its time is still to come
     assert student.post(f"/planner/restore/{task}").status_code == 404
 
 
