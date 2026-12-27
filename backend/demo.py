@@ -48,7 +48,7 @@ OPEN = frozenset({
     "rules", "cognitive", "intelligence", "energy", "weekly_reset", "onboarding", "feedback", "guide",
     "ai.ai_page", "ai.threads", "ai.thread_messages", "ai.delete_thread", "ai.ai_chat", "ai.ai_chat_stream",
     "ai.accept_proposed_task",
-    "settings_api.read_settings", "settings_api.write_settings", "settings_api.reset_settings", "settings_api.usage_summary",
+    "settings_api.read_settings", "settings_api.write_settings", "settings_api.usage_summary",
     "settings_api.clear_data", "settings_api.export_data",
     "calendar_hub.list_connections", "calendar_hub.subscription_info", "calendar_hub.stats",
 })

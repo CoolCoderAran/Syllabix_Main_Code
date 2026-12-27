@@ -14,7 +14,8 @@ from datetime import datetime, timedelta
 import calendar_engine
 import dashboard_data
 import settings_store
-from timezones import clock_at, minutes_of_day, to_local, user_zone, utc_iso, utc_text
+import study_hours
+from timezones import clock_at, to_local, user_zone, utc_iso, utc_text
 
 VISIBLE = "(e.connection_id IS NULL OR c.is_visible)"
 FROM_VISIBLE = "FROM events e LEFT JOIN calendar_connections c ON c.id = e.connection_id"
@@ -91,8 +92,7 @@ def compute(conn, user_id, now=None):
     # ---- overlapping (conflicting) events this week -----------------------------------------------------
     overlaps = _overlaps(conn, user_id, this_start, this_end)
 
-    # ---- free focus windows (next 3 days, inside working hours) --------------------------------------------
-    work_start, work_end = minutes_of_day(prefs["work_start"]), minutes_of_day(prefs["work_end"])
+    # ---- free focus windows (next 3 days, inside the study hours) ------------------------------------------
     windows = []
     for offset in range(3):
         day = (now + timedelta(days=offset)).date()
@@ -102,19 +102,16 @@ def compute(conn, user_id, now=None):
                  WHERE e.user_id = %s AND e.is_deleted = 0 AND e.is_all_day = 0 AND e.transparency <> 'transparent' AND {VISIBLE}
                    AND e.start_time < %s AND e.end_time > %s ORDER BY e.start_time""",
             (user_id, utc_text(day_start + timedelta(days=1)), utc_text(day_start))).fetchall()
-        busy = []
-        for r in rows:
-            s, e = to_local(r["start_time"], tz), to_local(r["end_time"], tz)
-            s, e = max((s - day_start).total_seconds() / 60, work_start), min((e - day_start).total_seconds() / 60, work_end)
-            if s < e:                           # it takes some of the working hours (a deadline from another calendar takes no time)
-                busy.append((s, e))
-        cursor_min = max(work_start, (now - day_start).total_seconds() / 60 if offset == 0 else work_start)
-        for s, e in sorted(busy):
-            if s - cursor_min >= MIN_FOCUS_WINDOW_MIN:
-                windows.append((day, cursor_min, s))
-            cursor_min = max(cursor_min, e)
-        if work_end - cursor_min >= MIN_FOCUS_WINDOW_MIN:
-            windows.append((day, cursor_min, work_end))
+        events = [tuple((to_local(r[key], tz) - day_start).total_seconds() / 60 for key in ("start_time", "end_time")) for r in rows]
+        for first, last in study_hours.windows(prefs, day.weekday()):
+            busy = [(max(s, first), min(e, last)) for s, e in events]
+            cursor_min = max(first, (now - day_start).total_seconds() / 60 if offset == 0 else first)
+            for s, e in sorted((s, e) for s, e in busy if s < e):       # (a deadline from another calendar takes no time)
+                if s - cursor_min >= MIN_FOCUS_WINDOW_MIN:
+                    windows.append((day, cursor_min, s))
+                cursor_min = max(cursor_min, e)
+            if last - cursor_min >= MIN_FOCUS_WINDOW_MIN:
+                windows.append((day, cursor_min, last))
     focus = [{"date": d.isoformat(), "weekday": d.strftime("%a"), "start": clock_at(a, use_24h), "end": clock_at(b, use_24h),
               "start_min": int(a), "minutes": int(b - a)} for d, a, b in windows]
     focus_longest = sorted(sorted(focus, key=lambda w: -w["minutes"])[:MAX_WINDOWS], key=lambda w: (w["date"], w["start_min"]))

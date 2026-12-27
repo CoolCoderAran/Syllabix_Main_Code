@@ -207,7 +207,7 @@ function appendTerraBubbleUI(data) {
 }
 
 function renderActions(bubble, actions) {
-    if (!Array.isArray(actions) || !actions.length) return;
+    if (!Array.isArray(actions) || !actions.length || (window.APP_PREFS || {}).ai_follow_ups === false) return;
     const chips = document.createElement("div");
     chips.className = "suggestion-chips";
     actions.forEach(act => {
@@ -509,7 +509,8 @@ function usePrompt(promptText) {
 }
 
 function handleKeyDown(event) {
-    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {       // (composing: Enter picks a character, as in Japanese)
+    const sends = event.ctrlKey || event.metaKey || ((window.APP_PREFS || {}).ai_enter_sends !== false && !event.shiftKey);
+    if (event.key === "Enter" && sends && !event.isComposing) {                 // (composing: Enter picks a character, as in Japanese)
         event.preventDefault();
         handleChatSubmit(event);
     }

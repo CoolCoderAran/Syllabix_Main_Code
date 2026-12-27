@@ -53,12 +53,25 @@ def _contrast(a, b):
     return (hi + 0.05) / (lo + 0.05)
 
 
-@pytest.mark.parametrize("theme", THEMES)
-def test_text_tokens_are_readable_on_every_layer(theme):
+def _rule(selector):
+    """What hub.css sets for a selector: ``{"--text-muted": "#90909B", ...}``"""
+    block = re.search(r"(?m)^(?:[^\n{]*, )?%s(?:,[^\n{]*)? \{(.*?)\}(?=\n)" % re.escape(selector), read("static/hub.css"), re.S).group(1)
+    return {name: value.strip() for name, value in re.findall(r"(--[\w-]+):\s*([^;]+);", block)}
+
+
+def _looks():
+    """Every theme with every accent, with and without more contrast."""
+    accents = settings_store.SETTINGS["accent"]["choices"]
+    return [pytest.param(theme, accent, more, id=" ".join(filter(None, (theme, accent, "more contrast" * more)))) for theme in THEMES for accent in accents for more in (False, True)]
+
+
+@pytest.mark.parametrize("theme, accent, more", _looks())
+def test_text_tokens_are_readable_on_every_layer(theme, accent, more):
     """WCAG AA (4.5:1) for the pairs hub.css promises, with transparent layers laid on each other the way the pages do it and
     on every colour of a gradient. tests/e2e/a11y.e2e.js looks at the rendered pages."""
-    block = re.search(r'\[data-theme="%s"\] \{(.*?)\n\}' % theme, read("static/hub.css"), re.S).group(1)
-    css = {name: value.strip() for name, value in re.findall(r"(--[\w-]+):\s*([^;]+);", block)}
+    here = '[data-theme="modern"]' if theme == "modern" else ""
+    css = {**_rule(f'[data-theme="{theme}"]'), **(_rule(f'{here}[data-accent="{accent}"]') if accent != "theme" else {}),
+           **(_rule(f'{here}[data-high-contrast="true"]') if more else {})}
     token = {name: _colour(value) for name, value in css.items() if re.match(r"#|rgba?\(", value)}
     canvas = [_colour(c) for c in re.findall(r"#[0-9A-Fa-f]{6}", css["--canvas-image"])] or [token["--bg-canvas"]]
     surface = [_over(token["--bg-surface"], c) for c in canvas]
@@ -66,9 +79,9 @@ def test_text_tokens_are_readable_on_every_layer(theme):
     layers = canvas + surface + raised
     weak = []
 
-    def expect(text, backgrounds, what):
+    def expect(text, backgrounds, what, least=4.5):
         worst = min(_contrast(token[text], b) for b in backgrounds)
-        if worst < 4.5:
+        if worst < least:
             weak.append(f"{text} on {what}: {worst:.2f}:1")
     for text in ("--text-primary", "--text-secondary", "--text-muted", "--accent-text"):
         expect(text, layers, "the page, a panel or a raised box")
@@ -76,7 +89,37 @@ def test_text_tokens_are_readable_on_every_layer(theme):
     for status in ("--success", "--warning", "--danger"):
         expect(status, layers + [_over(token[status + "-soft"], b) for b in layers], "a layer or its own tint")
     expect("--on-accent", [token["--accent-primary"], token["--accent-hover"]], "a button")
+    expect("--accent-primary", canvas + surface, "the page (a bar or a switch)", 3)
     assert weak == []
+
+
+def test_an_accent_never_looks_like_a_status():
+    """In the calendar green, yellow and grey are other calendars, and red is for errors."""
+    from colorsys import rgb_to_hls
+    for theme in THEMES:
+        here = '[data-theme="modern"]' if theme == "modern" else ""
+        hue = lambda css: rgb_to_hls(*(v / 255 for v in _colour(css)[:3]))[0] * 360                      # noqa: E731
+        taken = [hue(_rule(f'[data-theme="{theme}"]')[status]) for status in ("--success", "--warning", "--danger")]
+        for accent in settings_store.SETTINGS["accent"]["choices"][1:-1]:                                # (graphite has no hue)
+            mine = hue(_rule(f'{here}[data-accent="{accent}"]')["--accent-primary"])
+            assert min(min(abs(mine - other), 360 - abs(mine - other)) for other in taken) > 20, (theme, accent)
+
+
+def test_the_whole_look_is_there_before_the_first_paint():
+    """The size and the motion used to be set by a script at the end of the page: everything jumped when it had loaded."""
+    look = read("templates/partials/look.html")
+    for key in [*(key for key, spec in settings_store.SETTINGS.items() if spec["section"] == "appearance")]:
+        assert f'data-{key.replace("_", "-")}="{{{{ user_prefs.{key}' in look, key
+    for page in ("ai", "analytics", "calendar", "dashboard", "docs", "planner", "settings", "study", "weekly_reset"):
+        html = read(f"templates/{page}.html")
+        assert """<html lang="en" {% include 'partials/look.html' %}>""" in html and html.index("theme-boot.js") < html.index("hub.css"), page
+
+
+def test_pages_measure_the_window_by_the_interface_size():
+    """With "Large" everything is a tenth larger, and 100vh was as well: the message field of Syllabix AI lay below the window."""
+    for name in ("ai", "analytics", "calendar", "dashboard", "docs", "hub", "planner-workspace", "settings", "shell", "study", "tour", "weekly_reset"):
+        css = re.sub(r"/\*.*?\*/", "", read(f"static/{name}.css"), flags=re.S).replace("--vh100: calc(100vh / var(--size)); --vw100: calc(100vw / var(--size));", "")
+        assert not re.search(r"\b100(vh|vw|dvh)\b", css), name
 
 
 def test_nothing_is_reserved_for_a_mouse():

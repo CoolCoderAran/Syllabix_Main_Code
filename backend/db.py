@@ -503,8 +503,8 @@ def ensure_calendar_schema() -> None:
 #   * update/delete outbox  -> calendar_engine.after_local_change + push_pending
 # ---------------------------------------------------------------------------
 INTELLIGENCE_SCHEMA_STATEMENTS = (
-    # Scheduler-only knobs, one row per user (absent row = defaults). Working hours are NOT
-    # here: they live in settings_store (Settings -> AI) so the prompt and optimizer agree.
+    # Some of the settings for plans, one row per user (absent row = defaults). settings_store.SETTINGS says which ones: their
+    # defaults and limits there and here have to be the same.
     """
     CREATE TABLE IF NOT EXISTS user_schedule_prefs (
         user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,

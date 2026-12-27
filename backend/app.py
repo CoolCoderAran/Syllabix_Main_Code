@@ -55,6 +55,7 @@ import feedback
 import intelligence
 import rules_api
 import onboarding
+import newsletter_list
 import openai_client
 import password_reset
 import planner
@@ -111,7 +112,8 @@ ai_metrics.init_app(app)
 def init_db_command():
     """Create the PostgreSQL schema. Exit code 75: the database can't be reached now.
 
-    start.sh runs this before the server, so it is also the moment to delete old demo accounts (all, if the demo is off)."""
+    start.sh runs this before the server, so it is also the moment to delete old demo accounts (all, if the demo is off) and the
+    conversations with Syllabix AI that students only wanted to keep for some days."""
     try:
         db.init_db()
     except psycopg.Error as exc:
@@ -124,10 +126,18 @@ def init_db_command():
         secret_box.check()
     except secret_box.KeyNotUsable as exc:      # no reason not to start, but the log should say it before a student finds out
         click.echo(f"WARNING: {exc}", err=True)
+    _tidy_up("Old demo accounts", lambda: demo.cleanup_demo_users(demo.DEMO_HOURS if config.demo_enabled() else 0))
+    _tidy_up("Chats that students no longer want to keep", lambda: ai.forget_old_chats(db.get_db()))
+
+
+def _tidy_up(what, delete):
+    """If that doesn't work now, it is no reason not to start."""
     try:
-        demo.cleanup_demo_users(demo.DEMO_HOURS if config.demo_enabled() else 0)
-    except psycopg.Error:                       # no reason not to start
-        app.logger.warning("Old demo accounts stay for now", exc_info=True)
+        delete()
+        db.get_db().commit()
+    except psycopg.Error:
+        app.logger.warning("%s stay for now", what, exc_info=True)
+        db.release_db()                             # what comes next gets a connection that works
 
 
 @app.cli.command("cleanup-demo")
@@ -424,10 +434,15 @@ def _dashboard_suggestion(next_task, today_events_count, focus_today):
 # Public / auth routes
 # ---------------------------------------------------------------------------
 
+def _first_page(user_id):
+    """Where a login leads: to the page that the student has chosen in the settings."""
+    return "/" + settings_store.get_settings(db.get_db(), user_id)["start_page"]
+
+
 @app.route("/")
 def home():
     if has_account():
-        return redirect(url_for("dashboard"))
+        return redirect(_first_page(get_authenticated_user_id()))
     return render_template("home.html")
 
 
@@ -491,53 +506,6 @@ def _display_name_from_email(email):
     return (" ".join(w.capitalize() for w in words[:3]) or "Student")[:50]
 
 
-def _subscribe_email(email, *, welcome=True):
-    """Record a newsletter opt-in, sync it to Resend, and (for a new opt-in)
-    queue the confirmation email. Never raises; all email work is backgrounded."""
-    conn = None
-    try:
-        conn = db.get_db()
-        inserted = conn.execute(
-            """INSERT INTO newsletter_subscribers (email)
-               VALUES (%s) ON CONFLICT (email) DO NOTHING RETURNING email""",
-            (email,),
-        ).fetchone()
-        conn.execute(
-            "UPDATE users SET newsletter_subscribed = TRUE WHERE lower(email) = %s",
-            (email,),
-        )
-        conn.commit()
-    except Exception:
-        if conn is not None:
-            conn.rollback()
-        app.logger.warning("Could not store newsletter subscription.", exc_info=True)
-        return False
-    email_service.sync_newsletter_contact(email, subscribed=True)
-    if welcome and inserted is not None:
-        email_service.send_newsletter_welcome_email(email)
-    return True
-
-
-def _unsubscribe_email(email):
-    """Opt an address out everywhere we keep it. Never raises."""
-    conn = None
-    try:
-        conn = db.get_db()
-        conn.execute(
-            "UPDATE users SET newsletter_subscribed = FALSE WHERE lower(email) = %s",
-            (email,),
-        )
-        conn.execute("DELETE FROM newsletter_subscribers WHERE lower(email) = %s", (email,))
-        conn.commit()
-    except Exception:
-        if conn is not None:
-            conn.rollback()
-        app.logger.warning("Could not process unsubscribe.", exc_info=True)
-        return False
-    email_service.sync_newsletter_contact(email, subscribed=False)
-    return True
-
-
 # ---------------------------------------------------------------------------
 # The guest demo (its rules are in demo.py)
 # ---------------------------------------------------------------------------
@@ -571,7 +539,7 @@ def exit_demo():
 @app.route("/signup", methods=["GET", "POST"])
 def signup():
     if has_account():
-        return redirect(url_for("dashboard"))
+        return redirect(_first_page(get_authenticated_user_id()))
 
     if request.method == "GET":
         return render_template("signup.html", google_signin_url=_google_signin_url())
@@ -655,7 +623,7 @@ def signup():
 
     # Deferred, non-blocking side effects: neither can fail the sign-up.
     if newsletter:
-        _subscribe_email(email, welcome=False)  # the welcome email below carries the opt-in
+        newsletter_list.subscribe(email, welcome=False)  # the welcome email below carries the opt-in
     email_service.send_welcome_and_verification_email(email, newsletter=newsletter)
 
     if wants_json():
@@ -666,7 +634,7 @@ def signup():
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if has_account():
-        return redirect(url_for("dashboard"))
+        return redirect(_first_page(get_authenticated_user_id()))
 
     if request.method == "GET":
         return render_template("login.html", google_signin_url=_google_signin_url())
@@ -710,10 +678,8 @@ def login():
 
     throttle.release("login_id", identifier)
     _start_session(row["id"], row["username"], row["session_version"])
-
-    if wants_json():
-        return jsonify({"success": True, "redirect": url_for("dashboard")})
-    return redirect(url_for("dashboard"))
+    first_page = _first_page(row["id"])
+    return jsonify({"success": True, "redirect": first_page}) if wants_json() else redirect(first_page)
 
 
 # ---------------------------------------------------------------------------
@@ -930,7 +896,7 @@ def google_signin_callback():
         return _google_fail("We couldn’t create your account. Please try again.")
 
     _start_session(user_id, username, session_version)
-    return redirect(url_for("dashboard"))
+    return redirect(_first_page(user_id))
 
 
 # ---------------------------------------------------------------------------
@@ -1168,7 +1134,7 @@ def unsubscribe(token):
     if request.method == "GET":
         return render_template("unsubscribe.html", state="confirm", email=email)
 
-    if not _unsubscribe_email(email):
+    if not newsletter_list.unsubscribe(email):
         return make_response(render_template("unsubscribe.html", state="error", email=email), 500)
     return render_template("unsubscribe.html", state="done", email=email)
 
@@ -1197,6 +1163,8 @@ def settings(user_id):
     return render_template(
         "settings.html",
         settings_data=current,
+        spec=settings_store.SETTINGS,
+        defaults=settings_store.RESTORABLE,
         has_password=settings_store.has_password(db.get_db(), user_id),
     )
 
@@ -1349,7 +1317,7 @@ def subscribe():
         flash("Please enter a valid email address.", "error")
         return redirect(target)
 
-    if not _subscribe_email(email):
+    if not newsletter_list.subscribe(email):
         flash("We couldn’t save your subscription. Please try again.", "error")
         return redirect(target)
 

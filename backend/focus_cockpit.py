@@ -212,7 +212,7 @@ def memory_info(conn, user_id, task, now):
     suggested = fsrs_scheduler.looks_like_memory_unit(task["title"], task.get("subject") or "") \
         or any(w in text for w in REVIEW_WORDS)
     state = fsrs_scheduler._state(state_row) if state_row else fsrs_scheduler.MemoryState()
-    retention = state_row["desired_retention"] if state_row else fsrs_scheduler.DEFAULT_RETENTION
+    retention = state_row["desired_retention"] if state_row else fsrs_scheduler.target(conn, user_id)
     return {"enabled": state_row is not None, "suggested": suggested, "rate": state_row is not None or suggested,
             "preview": fsrs_scheduler.preview_intervals(state, now, retention),
             "state": fsrs_scheduler.state_to_dict(state_row, now) if state_row else None}

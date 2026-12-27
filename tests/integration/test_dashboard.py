@@ -153,7 +153,7 @@ class TestDashboard:
         sql("""UPDATE users SET preferences = jsonb_set(preferences, '{theme}', '"nordic"') WHERE id = %s""", dash.uid)
         assert '<html lang="en" data-theme="obsidian"' in c.get("/dashboard").get_data(as_text=True)
         tiles = re.findall(r'data-value="(\w+)" class="theme-tile"', c.get("/settings").get_data(as_text=True))
-        assert tiles == ["obsidian", "modern", "glass", "midnight"]
+        assert tiles == ["auto", "obsidian", "modern", "glass", "midnight"]
 
     def test_the_unverified_banner_shows_until_verified(self, dash, sql):
         html = dash.c.get("/dashboard").get_data(as_text=True)

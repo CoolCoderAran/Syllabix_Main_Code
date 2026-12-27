@@ -11,12 +11,15 @@ const ok = (n, c, x) => { c ? pass++ : fail++; console.log((c ? "PASS " : "FAIL 
 const { heldPosts, settle, trackRequests, until } = require("./wait");
 const API = JSON.parse(fs.readFileSync(OUT + "cal_api.json", "utf8"));
 const PAGE = fs.readFileSync(OUT + "cal_page.html", "utf8").replace(/<script src="[^"]*"><\/script>/g, "");
+/** the page of a student with other settings */
+const wants = prefs => page => page.replace(/(<script type="application\/json" id="app-prefs">)(.*?)(<\/script>)/s, (_all, a, json, z) => a + JSON.stringify({ ...JSON.parse(json), ...prefs }) + z);
 
 function load(opts = {}) {
   const errors = [];
   const vc = new VirtualConsole(); vc.on("jsdomError", e => errors.push(e.message));
-  const dom = new JSDOM(PAGE.replace(/data-tz="[^"]*"/, m => opts.tz ? `data-tz="${opts.tz}"` : m), { runScripts: "outside-only", url: "http://localhost/calendar" + (opts.search || ""), pretendToBeVisual: true, virtualConsole: vc });
+  const dom = new JSDOM(wants(opts.prefs)(PAGE).replace(/data-tz="[^"]*"/, m => opts.tz ? `data-tz="${opts.tz}"` : m), { runScripts: "outside-only", url: "http://localhost/calendar" + (opts.search || ""), pretendToBeVisual: true, virtualConsole: vc });
   const w = dom.window; w.__errors = errors; w.__calls = []; w.__flags = opts.flags || {};
+  if (opts.lastView) w.localStorage.setItem("sp_cal_view", opts.lastView);
   w.matchMedia = (q) => ({ matches: q.includes("min-width: 1280px"), addEventListener() {}, removeEventListener() {} });
   w.Element.prototype.scrollIntoView = function () { w.__scrolledTo = this.id; };
   w.navigator.clipboard = { writeText: async (t) => { w.__copied = t; } };
@@ -389,6 +392,45 @@ const titleOf = (el) => (el.querySelector(".ev-title, .ag-title") || el).textCon
     await show("agenda"); ok("agenda: a line of its own", block().querySelector(".why").textContent === why.text);
     for (const v of ["day", "week", "month", "agenda"]) { await show(v); ok(v + ": a screen reader hears it", block().getAttribute("aria-label").endsWith("Why here: " + why.text), block().getAttribute("aria-label")); }
     click(w4, block()); ok("the editor says it as well", $(w4, "#evWhy").textContent === why.text && !$(w4, "#evWhy").hidden); }
+
+  /* ===== what the student has set (Settings → Calendar) ===== */
+  {
+    const open = async (prefs, more) => { const w = load({ prefs, ...more }); await settle(w); return w; }, days = (w) => $$(w, ".wk-col").map(c => c.dataset.day);
+    const dow = (day) => new Date(day + "T12:00Z").getUTCDay(), shown = (w) => w.SPCal.state.view;
+    for (const v of ["day", "week", "month", "agenda"]) ok("opens with: " + v, shown(await open({ calendar_view: v }, { lastView: "agenda" })) === v);
+    ok("opens with the view of last time", shown(await open({ calendar_view: "last" }, { lastView: "month" })) === "month" && shown(await open({})) === "week");
+    const w = await open({ calendar_weekends: false, week_start: "sunday" }), monday = days(w)[0];
+    ok("a week without its weekend: Monday to Friday", days(w).map(dow).join() === "1,2,3,4,5", days(w));
+    const label = $(w, "#calTitle, #calLabel, .cal-title") || $(w, "h2");
+    for (const [cursor, wanted] of [[monday, 0], [w.SPCal.addDays(monday, 4), 0], [w.SPCal.addDays(monday, 5), 7], [w.SPCal.addDays(monday, 6), 7], [w.SPCal.addDays(monday, -1), 0]]) {
+      await goto(w, cursor, "week");
+      ok(`...on a ${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][dow(cursor)]} the ${wanted ? "next" : "same"} one`, days(w)[0] === w.SPCal.addDays(monday, wanted) && days(w).length === 5, [cursor, days(w)]);
+    }
+    await goto(w, monday, "week"); w.SPCal.go(1); await settle(w);
+    ok("...forward is the next week", days(w)[0] === w.SPCal.addDays(monday, 7), days(w));
+    w.SPCal.go(-1); await settle(w);
+    ok("...and back", days(w)[0] === monday);
+    await goto(w, monday, "month");
+    ok("...the month keeps all of its days", $$(w, "[data-day]").map(c => dow(c.dataset.day)).includes(6) && $$(w, "[data-day]").map(c => dow(c.dataset.day)).includes(0));
+    for (const [hours, px] of [["compact", 44], ["standard", 56], ["roomy", 72]]) {
+      const v = await open({ calendar_hours: hours, calendar_view: "week" }); await goto(v, today, "week");
+      const block = $$(v, ".wk-col .ev").find(e => /Study group/.test(e.textContent)), timed = v.SPCal.state.events.find(e => e.id === API.ids.local), minutes = (new Date(timed.end) - new Date(timed.start)) / 60000;
+      ok(`an hour is ${px} pixels high`, v.document.body.style.getPropertyValue("--hour-px") === px + "px" && Math.abs(parseFloat(block.style.height) - minutes / 60 * px) < 6, [block.style.height, minutes]);
+    }
+    const e = await open({ event_minutes: 25 }); click(e, $(e, "#newEventBtn"));
+    const at = (v, id) => { const [h, m] = $(v, id).value.split(":").map(Number); return h * 60 + m; };
+    ok("a new event is as long as set", (at(e, "#evEnd") - at(e, "#evStart") + 1440) % 1440 === 25, [$(e, "#evStart").value, $(e, "#evEnd").value]);
+    const done = await open({}), gone = await open({ calendar_done_tasks: false });
+    for (const v of [done, gone]) {
+      await goto(v, today, "week");
+      const like = v.SPCal.state.events.find(x => x.id === API.ids.local), task = (id, title, done) => ({ ...like, id, title, done, kind: "task", due: like.end });
+      v.SPCal.state.events.push(task(99, "Finished essay", true), task(98, "Open essay", false)); v.SPCal.go(0); v.SPCal.state.token++;
+    }
+    const titles = (v) => $$(v, ".ev").map(titleOf).join();
+    ok("completed tasks stay on the calendar", /Finished essay/.test(titles(done)) && /Open essay/.test(titles(done)), titles(done));
+    ok("...unless the student doesn't want to see them", !/Finished essay/.test(titles(gone)) && /Open essay/.test(titles(gone)), titles(gone));
+    ok("no script errors", ![w, e, done, gone].some(v => v.__errors.length), [w, e, done, gone].map(v => v.__errors));
+  }
   console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
 })();
 

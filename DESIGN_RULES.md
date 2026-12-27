@@ -45,7 +45,9 @@ was taken back. So the first rule is about looking.
 15. **At once, and back again.** A change shows immediately. Whatever deletes, completes or plans something can be undone.
 16. **For everyone.** All four themes, with colors only from the tokens in `static/hub.css`. Text has a contrast of at least 4.5:1.
     Everything works with a finger, with a keyboard and from 320 pixels on. Nothing depends on hovering, and hovering never looks
-    like a choice.
+    like a choice. A student may pick another accent color, another typeface, more contrast and another size for everything: so a
+    page measures the window by `--vh100` and `--vw100`, writes in `--typeface`, and divides a place on the screen (the mouse's, for
+    example) by `AppPrefs.size()` before it goes into a style.
 
 ## Words
 
@@ -76,6 +78,8 @@ was taken back. So the first rule is about looking.
     | How long is the streak? | `backend/streaks.py` (one missed day a week is forgiven) |
     | What comes next? | `focus_cockpit.next_up` |
     | How full does a day get? | `backend/pace.py` (the usual pace; the daily limit only if a deadline needs it) |
+    | When may study be planned? | `backend/study_hours.py` (days off, days with hours of their own, free time) |
+    | What has the student set? | `backend/settings_store.py` |
     | When does the week begin? | `timezones.week_start` |
     | How is a time, a length, a day written? | `backend/timezones.py` for the server, `SPText` in `static/prefs.js` for the scripts |
     | What did somebody type? | `backend/planner_nlp.py` and its twin `static/planner_nlp.js` |
@@ -92,6 +96,19 @@ was taken back. So the first rule is about looking.
 22. **An honest microphone.** It listens only while its button is lit, and says where the recording goes. What was understood can be
     read before anything is saved or sent. Nothing is read aloud while it listens, or it would hear that.
 23. **Nobody says it twice.** If something goes wrong, the recording is still there for “Try again”. Cancel throws it away.
+
+## Settings
+
+24. **The app is good without them.** A default is what is right for most students. A setting is for where they really differ, not a way
+    around a decision.
+25. **One list.** A setting is an entry in `settings_store.SETTINGS`, a control in `templates/settings.html` and the one place in the app
+    where it counts. What is valid, the limits of its field, the way back to its default and the download all follow from the entry.
+    Its default is what the app does without it.
+26. **No traps.** Where it can, a setting shows what it does before it is saved. Nothing counts before “Save changes”, and Undo takes it
+    back. What nobody can take back, like deleted chats, asks first. Nothing a student turned off is lost, only hidden.
+27. **Found in one go.** The page shows one section at a time, the most used first, the rest folded away. The search knows the words
+    students would use, also those that aren't on the page. Every setting has an address (`/settings#focus_sound`), so a message that
+    mentions one leads to it.
 
 ## What is tested
 
@@ -110,5 +127,7 @@ was taken back. So the first rule is about looking.
 | 19 | `tests/integration/test_pages_agree.py` asks several pages the same question |
 | 20 | `tests/unit/test_static_contract.py`, `tests/integration/test_static_files.py` |
 | 21, 22, 23 | `tests/integration/test_voice.py`, `tests/e2e/voice.e2e.js` (with a real recorder), and the suites of the bars |
+| 24, 25 | `tests/unit/test_settings_list.py`, `tests/integration/test_settings_page.py` (the page and the list say the same) and `tests/integration/test_settings_effects.py` |
+| 16, 26, 27 | `tests/e2e/settings.e2e.js` in a browser, at every size of the interface, and `tests/e2e/jsdom/settings.test.js` for every single control |
 
 How the levels plan a day is in `backend/energy.py`, and what is stored in `backend/energy_api.py`.

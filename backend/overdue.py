@@ -5,7 +5,7 @@ A wall of red "Overdue" badges tells a student who fell behind only that they fe
 * a late task that has a study block coming up is taken care of. It belongs to the day it is planned for, not to today;
 * up to three tasks that are one or two days late are shown among the others;
 * everything that is later than that waits behind a single line that offers Rescue my week. If more than three are a day
-  or two late, those wait there as well.
+  or two late, those wait there as well. (After how many days a task waits is a setting, ``late_days``.)
 
 The Planner and the dashboard both ask this module, so they always agree.
 """
@@ -14,15 +14,14 @@ from datetime import timedelta
 from scheduling_data import STUDY_BLOCK_SOURCES
 from timezones import to_local, utc_text
 
-STALE_DAYS = 3          # late for so many days: it waits
 MOST_SHOWN = 3          # more fresh ones than this are a wall, too
 
 
-def split(tasks, today, planned=()):
+def split(tasks, today, planned=(), late_days=3):
     """``(shown, waiting)``: the ids of the open tasks that were due before ``today``, each list in the order of ``tasks``.
-    ``planned``: the ids of tasks with a study block still to come."""
+    ``planned``: the ids of tasks with a study block still to come. ``late_days``: late for so many days, it waits."""
     late = [t for t in tasks if not t["completed"] and t["due_date"] and t["due_date"] < today.isoformat() and t["id"] not in planned]
-    fresh_since = (today - timedelta(days=STALE_DAYS - 1)).isoformat()
+    fresh_since = (today - timedelta(days=late_days - 1)).isoformat()
     shown = [t["id"] for t in late if t["due_date"] >= fresh_since]
     if len(shown) > MOST_SHOWN:
         shown = []

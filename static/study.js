@@ -6,20 +6,13 @@
 // The server knows the session, so what happens to it on another device arrives here with the next heartbeat.
 // ==========================================
 const TEXT = window.SPText;
-const MODES = {
-    pomodoro: { focus: 25, break: 5 },
-    deepwork: { focus: 90, break: 15 },
-    quickburst: { focus: 15, break: 3 },
-    examcrunch: { focus: 50, break: 10 }
-};
-
 // Preferences saved in Settings (window.APP_PREFS, see prefs.js).
 const PREFS = window.APP_PREFS || {};
-
-// "Pomodoro" follows the user's default focus/break lengths from Settings.
-MODES.pomodoro = {
-    focus: PREFS.default_focus_mins || MODES.pomodoro.focus,
-    break: PREFS.break_mins || MODES.pomodoro.break
+const MODES = {
+    pomodoro: { focus: PREFS.default_focus_mins || 25, break: PREFS.break_mins || 5 },
+    deepwork: { focus: PREFS.deepwork_mins || 90, break: PREFS.deepwork_break || 15 },
+    quickburst: { focus: PREFS.quickburst_mins || 15, break: PREFS.quickburst_break || 3 },
+    examcrunch: { focus: PREFS.examcrunch_mins || 50, break: PREFS.examcrunch_break || 10 }
 };
 
 let secondsRemaining = (PREFS.default_focus_mins || 25) * 60;
@@ -51,6 +44,7 @@ const FX = {
     revisionId: null,
     abandonArmed: null,
     mutedAudio: null,
+    ownSound: null,                    // the ambient sound that came with the session (Settings), so it goes with it, too
     zen: false,
     checkin: null,
     statusTimer: null
@@ -224,32 +218,8 @@ function nextCycleCount() {
     return count + 1;
 }
 
-// Short chime generated with the Web Audio API (no audio file needed).
 function playChime() {
-    if (PREFS.sound_enabled === false || FX.mutedAudio) return;
-    const volume = Math.max(0, Math.min(100, Number(PREFS.sound_volume ?? 60))) / 100;
-    if (!volume) return;
-    try {
-        const Ctx = window.AudioContext || window.webkitAudioContext;
-        if (!Ctx) return;
-        const ctx = new Ctx();
-        const start = ctx.currentTime;
-        [660, 880, 990].forEach((freq, i) => {
-            const osc = ctx.createOscillator();
-            const gain = ctx.createGain();
-            const t = start + i * 0.22;
-            osc.type = "sine";
-            osc.frequency.value = freq;
-            gain.gain.setValueAtTime(0.0001, t);
-            gain.gain.exponentialRampToValueAtTime(0.3 * volume + 0.0001, t + 0.03);
-            gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
-            osc.connect(gain);
-            gain.connect(ctx.destination);
-            osc.start(t);
-            osc.stop(t + 0.32);
-        });
-        setTimeout(() => ctx.close(), 1500);
-    } catch (_) { /* autoplay policy or no audio device: stay silent */ }
+    if (PREFS.sound_enabled !== false && !FX.mutedAudio) window.SPChime.play(PREFS.sound_volume ?? 60, PREFS.chime_times || 1);
 }
 
 function showPhaseNotification(title, body) {
@@ -266,7 +236,7 @@ function clampInt(value, lo, hi, fallback) {
 
 function getFocusMinutes() {
     if (FX.kind === "flowtime") return null;
-    if (FX.kind === "countdown") return clampInt($("fxCountdownMins")?.value, 1, 600, 45);
+    if (FX.kind === "countdown") return clampInt($("fxCountdownMins")?.value, 1, 600, PREFS.countdown_mins || 45);
     if (currentMode === "custom") {
         const val = parseInt($("customFocus")?.value, 10);
         return isNaN(val) || val < 1 ? 25 : val;
@@ -353,6 +323,18 @@ function updateButtonUI() {
         cockpit.dataset.kind = FX.kind;
     }
     renderTaskChrome();
+    keepAwake();
+}
+
+/** The screen stays on while the timer runs, if the student wants that. The browser takes it back whenever the page is hidden. */
+let awake = null;                                               // the promise of a lock: only one is ever asked for
+function keepAwake() {
+    const wanted = PREFS.keep_awake && isRunning && !document.hidden && "wakeLock" in navigator;
+    if (wanted && !awake) awake = navigator.wakeLock.request("screen").catch(() => null);        // null: the battery is low, for example
+    if (!wanted && awake) {
+        awake.then(lock => lock?.release());
+        awake = null;
+    }
 }
 
 function handlePrimaryAction() {
@@ -400,7 +382,13 @@ function setRing(fraction) {
     bar.style.opacity = f > 0.002 ? "1" : "0";          // a round cap would draw a dot at 0%
 }
 
+const TAB = document.title;
 function updateDisplay() {
+    drawTimer();
+    if (PREFS.timer_in_title) document.title = activeSessionId || (isBreak && isRunning) ? `${$("timerDisplay").textContent} ${isBreak ? "break" : "focus"} — Syllabix` : TAB;
+}
+
+function drawTimer() {
     const display = $("timerDisplay");
     if (!display) return;
     const sub = $("fxRingSub");
@@ -458,6 +446,7 @@ async function startTimer() {
     try {
         if (!isBreak && !activeSessionId) {
             const planned = getFocusMinutes();
+            ownSound(true);                                     // before the answer: Safari only plays what a click has begun
             const data = await postJSON("/focus/start", {
                 task_id: FX.taskId || null,
                 mode: serverMode(),
@@ -472,7 +461,7 @@ async function startTimer() {
             activePausedAt = null;
             FX.driftDismissed = null;
             hideDrift();
-            setZen(true);
+            setZen(PREFS.focus_full_view !== false);
             startHeartbeat();
         }
 
@@ -493,6 +482,7 @@ async function startTimer() {
             setStatus("This session was running already, in another tab or on another device.");
             return;
         }
+        ownSound(false);
         setStatus(error.network ? "You’re offline. Starting a session needs a connection." : error.message, true);
     }
 }
@@ -594,6 +584,7 @@ function endSessionLocally() {
     isPaused = false;
     storeSet(LIVE_KEY, null);
     hideDrift();
+    ownSound(false);
 }
 
 async function sessionFinished() {
@@ -628,7 +619,7 @@ async function sessionFinished() {
         if (PREFS.auto_start_breaks) startTimer();
     }
     if (response && response.success && !response.already) {
-        if (task) openCheckin(sessionId, task, response.minutes);
+        if (task && PREFS.focus_checkin !== false) openCheckin(sessionId, task, response.minutes);
         else setStatus(`${TEXT.duration(response.minutes)} of focus logged.`);
     }
 }
@@ -650,7 +641,7 @@ async function extendSession(minutes) {
         saveLive();
         updateDisplay();
         updateButtonUI();
-        setStatus(`${minutes} minutes more. This session now takes ${TEXT.duration(activePlannedMinutes)}.`);
+        setStatus(`${TEXT.count(minutes, "minute")} more. This session now takes ${TEXT.duration(activePlannedMinutes)}.`);
         if (data.drift) showDrift(data.drift, true);
     } catch (error) {
         setStatus(error.network ? "You’re offline. More time needs a connection." : error.message, true);
@@ -746,7 +737,7 @@ async function restoreActiveSession() {
             saveLive();
             updateButtonUI();
         } else {
-            setZen(true);
+            setZen(PREFS.focus_full_view !== false);
             startTimer();
         }
     } catch (error) {
@@ -775,7 +766,7 @@ async function sendHeartbeat(problem) {
         if (acts !== FX.acts) return;
         follow(data.session);
         if (typeof problem === "string") setStatus(problem, true);
-        if (data.drift) showDrift(data.drift, false);
+        if (data.drift && PREFS.focus_overrun !== false) showDrift(data.drift, false);
     } catch (error) {
         if (error.code === "SESSION_NOT_ACTIVE" && acts === FX.acts) {
             stopTicking();
@@ -1146,12 +1137,24 @@ function selectSound(type) {
         activeAudio.currentTime = 0;
     }
     activeAudio = next;
+    if (next) next.volume = (PREFS.focus_sound_volume ?? 100) / 100;
     if (next) next.play().catch(() => {
         if (activeAudio === next) activeAudio = null;
         syncSoundUI();
         setStatus("That sound doesn’t play right now. Try another one.", true);
     });
     setTimeout(syncSoundUI, 150);
+}
+
+/** The sound from the settings comes and goes with the session. Another one that plays already stays. */
+function ownSound(on) {
+    if (!on) {
+        if (FX.ownSound && FX.ownSound === activeAudio) selectSound("");
+        FX.ownSound = null;
+    } else if (!activeAudio && (PREFS.focus_sound || "none") !== "none") {
+        selectSound(PREFS.focus_sound);
+        FX.ownSound = activeAudio;
+    }
 }
 
 function toggleMute() {
@@ -1195,7 +1198,7 @@ function onKeydown(event) {
         if (FX.zen) { setZen(false); event.preventDefault(); }
         return;
     }
-    if (isTyping(event.target)) return;
+    if (isTyping(event.target) || PREFS.keyboard_shortcuts === false) return;
     if (event.code === "Space" || event.key === " ") {
         if (event.target && /^(BUTTON|A|SUMMARY)$/.test(event.target.tagName)) return;   // let buttons activate
         if (isRunning && !isBreak) { event.preventDefault(); pauseTimer(); }
@@ -1310,10 +1313,13 @@ let activeAudio = null;
 
 // Global Event Initialization
 document.addEventListener("DOMContentLoaded", () => {
-    const pomodoroOption = document.querySelector('#modeSelect option[value="pomodoro"]');
-    if (pomodoroOption) {
-        pomodoroOption.textContent = `Pomodoro: ${MODES.pomodoro.focus} min, ${MODES.pomodoro.break} min break`;
-    }
+    Object.entries(MODES).forEach(([mode, length]) => {
+        document.querySelector(`#modeSelect option[value="${mode}"]`).textContent = `${MODE_NAMES[mode]}: ${length.focus} min, ${length.break} min break`;
+    });
+    $("fxCountdownMins").value = PREFS.countdown_mins || 45;
+    const more = PREFS.extend_mins || 5;
+    $("fxPlus5").textContent = `+${more} min`;
+    $("fxPlus5").title = `Add ${TEXT.count(more, "minute")}`;
     $("modeSelect")?.addEventListener("change", loadMode);
     $("customFocus")?.addEventListener("input", loadMode);
     $("customBreak")?.addEventListener("input", loadMode);
@@ -1321,7 +1327,7 @@ document.addEventListener("DOMContentLoaded", () => {
     document.querySelectorAll(".fx-kind").forEach(b => b.addEventListener("click", () => setKind(b.dataset.kind)));
     $("taskSelect")?.addEventListener("change", e => selectTask(e.target.value || null));
     $("fxChangeTask")?.addEventListener("click", () => selectTask(null));
-    $("fxPlus5")?.addEventListener("click", () => extendSession(5));
+    $("fxPlus5")?.addEventListener("click", () => extendSession(more));
     $("fxComplete")?.addEventListener("click", completeNow);
     $("fxExtendBtn")?.addEventListener("click", () => extendSession(15));
     $("fxShiftBtn")?.addEventListener("click", shiftRestOfDay);
@@ -1353,11 +1359,11 @@ document.addEventListener("DOMContentLoaded", () => {
     document.addEventListener("keydown", onKeydown);
     window.addEventListener("online", async () => { await flushPending(); lookAgain(); });
     window.addEventListener("pagehide", () => { saveLive(); saveFocusNotes(true); });
-    document.addEventListener("visibilitychange", () => { if (document.hidden) saveFocusNotes(true); else lookAgain(); });
+    document.addEventListener("visibilitychange", () => { keepAwake(); if (document.hidden) saveFocusNotes(true); else lookAgain(); });
     window.addEventListener("focus", lookAgain);
 
-    const storedKind = storeGet(KIND_KEY, null);
-    if (["pomodoro", "countdown", "flowtime"].includes(storedKind)) FX.kind = storedKind;
+    if (PREFS.focus_timer in MODES) $("modeSelect").value = PREFS.focus_timer;
+    else FX.kind = [PREFS.focus_timer, storeGet(KIND_KEY, null), "pomodoro"].find(kind => ["pomodoro", "countdown", "flowtime"].includes(kind));
     const initialTask = $("focusCockpit")?.dataset.taskId || new URLSearchParams(location.search).get("task_id");
     FX.taskId = initialTask ? Number(initialTask) : null;
 

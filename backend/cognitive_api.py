@@ -95,7 +95,7 @@ def fsrs_units(user_id):
         conn.commit()
         return jsonify({"success": True, "task_id": row["id"], "unit": None})
     try:
-        retention = float(data.get("desired_retention", fsrs_scheduler.DEFAULT_RETENTION))
+        retention = float(data.get("desired_retention", fsrs_scheduler.target(conn, user_id)))
     except (TypeError, ValueError):
         return api_error("desired_retention must be a number between 0.7 and 0.99.", "VALIDATION_ERROR", 400)
     if not 0.7 <= retention <= 0.99:

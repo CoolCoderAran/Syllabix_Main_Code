@@ -1,5 +1,5 @@
 """Settings (HTTP + PostgreSQL): every setting type's validation, all-or-nothing writes, stored-JSON
-sanitising, per-section reset, the usage card, password-change refusals, the data tools, account
+sanitising, settings with a column of their own, the newsletter, the usage card, password-change refusals, the data tools, account
 deletion (password and Google-only), and the CSV/JSON export incl. spreadsheet-formula neutralising.
 (Theme persistence + the legacy 'nordic' migration live in test_dashboard; revoke + isolation in
 test_security; the password-change success path and password-account deletion in test_auth_flows.)"""
@@ -12,6 +12,7 @@ import psycopg
 import pytest
 from werkzeug.security import generate_password_hash
 
+import email_service
 import settings_store
 
 PW = "0ld-Passw0rd-Here!"
@@ -200,23 +201,100 @@ def test_a_valid_stored_value_survives_next_to_corrupt_ones(user, sql):
     assert s["theme"] == "glass" and s["sound_volume"] == 60
 
 
-# --------------------------------------------------------------------------- reset by section
-@pytest.mark.parametrize("section", sorted(settings_store.SECTIONS))
-def test_resetting_a_section_restores_only_that_sections_defaults(user, section):
-    customised = {"theme": "midnight", "sound_volume": 5, "default_priority": 1, "ai_about": "I like mornings", "work_start": "06:00"}
-    assert save(user, **customised).status_code == 200
-    r = user.post("/api/settings/reset", json={"section": section})
-    assert r.status_code == 200
-    settings, defaults = r.get_json()["settings"], user.get("/api/settings").get_json()["defaults"]
-    for key, value in customised.items():
-        expected = defaults[key] if key in settings_store.SECTIONS[section] else value
-        assert settings[key] == expected, (section, key)
+# --------------------------------------------------------------------------- settings with a column of their own
+def test_scheduling_is_kept_for_the_planner_and_read_back(user, sql):
+    """A new student has no row in user_schedule_prefs yet."""
+    assert sql.one("SELECT 1 AS x FROM user_schedule_prefs WHERE user_id = %s", user.user_id) is None
+    changes = {"work_days": "0,1,2,3,4", "peak_start": "16:00", "peak_end": "18:00", "block_minutes": 45, "semester_start_date": "2027-01-11",
+               "day_hours": {"5": ["10:00", "18:00"]}}
+    settings = save(user, **changes).get_json()["settings"]
+    assert {key: settings[key] for key in changes} == changes == {key: user.get("/api/settings").get_json()["settings"][key] for key in changes}
+    row = sql.one("SELECT * FROM user_schedule_prefs WHERE user_id = %s", user.user_id)
+    assert (row["work_days"], row["block_minutes"], row["buffer_minutes"], str(row["semester_start_date"])) == ("0,1,2,3,4", 45, 15, "2027-01-11")
+    assert save(user, semester_start_date="").status_code == 200
+    assert sql.scalar("SELECT semester_start_date FROM user_schedule_prefs WHERE user_id = %s", user.user_id) is None
 
 
-@pytest.mark.parametrize("section", ["", "everything", "../ai", None])
-def test_resetting_an_unknown_section_is_refused(user, section):
-    r = user.post("/api/settings/reset", json={"section": section})
-    assert r.status_code == 400 and r.get_json()["code"] == "INVALID_SECTION"
+def test_the_columns_start_with_the_defaults_of_the_list(make_client):
+    """A row that somebody else has made, such as the import of a syllabus, has the same defaults as no row at all."""
+    without, user = (make_client().get("/api/settings").get_json()["settings"] for _ in range(2)), make_client()
+    save(user, semester_start_date="2027-01-11"), save(user, semester_start_date="")
+    settings = user.get("/api/settings").get_json()["settings"]
+    for other in without:
+        assert {key: other[key] for key in settings_store.RESTORABLE} == settings_store.RESTORABLE
+    assert {key: settings[key] for key in settings_store.RESTORABLE} == settings_store.RESTORABLE
+
+
+@pytest.mark.parametrize("edge", ["min", "max"])
+def test_the_database_takes_every_number_within_the_limits(user, edge):
+    changes = {key: spec[edge] for key, spec in settings_store.SETTINGS.items() if spec["type"] == "int"}
+    r = save(user, **changes)
+    assert r.status_code == 200, r.get_json()
+    assert {key: r.get_json()["settings"][key] for key in changes} == changes
+
+
+@pytest.mark.parametrize("key", [key for key, spec in settings_store.SETTINGS.items() if spec["type"] == "choice"])
+def test_the_database_takes_every_choice(user, key):
+    for choice in settings_store.SETTINGS[key]["choices"]:
+        assert save(user, **{key: choice}).get_json()["settings"][key] == choice
+
+
+def test_hours_that_do_not_fit_together_are_refused_with_what_is_there_already(user):
+    assert save(user, rest_start="18:00", rest_end="19:00").status_code == 200
+    assert save(user, rest_start="20:00").get_json()["fields"] == {"rest_end": "Finish time must be after the start time."}
+    assert save(user, rest_end="").get_json()["fields"] == {"rest_end": "Enter both times, or neither."}
+    assert save(user, rest_start="", rest_end="").status_code == 200
+    assert save(user, day_hours={"5": ["18:00", "10:00"]}).get_json()["fields"] == {"day_hours": "Saturday: Finish time must be after the start time."}
+
+
+def test_old_hours_that_would_be_refused_today_do_not_stop_other_changes(user, sql):
+    """Only what is changed is checked, or a student couldn't even pick a theme any more."""
+    sql("""UPDATE users SET preferences = '{"work_start": "22:00", "work_end": "08:00"}'::jsonb WHERE id = %s""", user.user_id)
+    assert save(user, theme="glass", peak_start="10:00").status_code == 200
+
+
+# --------------------------------------------------------------------------- the newsletter
+@pytest.fixture
+def newsletter(user, sql):
+    """(what the account says, how often its address is on the list)"""
+    def state(address=None):
+        address = address or sql.scalar("SELECT email FROM users WHERE id = %s", user.user_id)
+        return (sql.scalar("SELECT newsletter_subscribed FROM users WHERE id = %s", user.user_id),
+                sql.scalar("SELECT COUNT(*) FROM newsletter_subscribers WHERE email = %s", address))
+    return state
+
+
+def test_the_newsletter_can_be_switched_on_and_off(user, newsletter, resend_fake):
+    assert newsletter() == (False, 0)
+    assert save(user, newsletter_subscribed=True).get_json()["settings"]["newsletter_subscribed"] is True
+    assert newsletter() == (True, 1)
+    assert save(user, theme="glass").status_code == 200 and newsletter() == (True, 1)
+    assert save(user, newsletter_subscribed=False).status_code == 200 and newsletter() == (False, 0)
+    assert user.get("/settings/export?format=json").get_json()["profile"]["newsletter_subscribed"] is False
+
+
+def test_pressing_the_switch_over_and_over_sends_no_mail(user, monkeypatch):
+    """It would go to whatever address is in the account, and nobody has to have confirmed that one."""
+    sent = []
+    monkeypatch.setattr(email_service, "_queue_email", lambda kind, *_args, **_kw: sent.append(kind))
+    for on in (True, False) * 5:
+        save(user, newsletter_subscribed=on)
+    assert sent == []
+
+
+def test_the_newsletter_moves_along_with_the_address(user, newsletter, sql):
+    was = sql.scalar("SELECT email FROM users WHERE id = %s", user.user_id)
+    save(user, newsletter_subscribed=True)
+    assert readdress(user, f"new-{user.user_id}@example.com").status_code == 200
+    assert newsletter() == (True, 1) and newsletter(was) == (True, 0)
+    assert readdress(user, f"newer-{user.user_id}@example.com", newsletter_subscribed=False).status_code == 200       # both at once
+    assert newsletter() == (False, 0) and newsletter(f"new-{user.user_id}@example.com") == (False, 0)
+
+
+def test_an_account_without_an_address_gets_no_newsletter(make_client, sql):
+    c = make_client(email=None)
+    assert save(c, newsletter_subscribed=True).status_code == 200
+    assert sql.scalar("SELECT COUNT(*) FROM newsletter_subscribers WHERE email IS NULL OR email = ''") == 0
 
 
 # --------------------------------------------------------------------------- usage card

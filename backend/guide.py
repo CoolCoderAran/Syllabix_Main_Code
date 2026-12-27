@@ -18,7 +18,7 @@ QUICK_ADD = (
     ("Essay outline in 3 days high priority 2 hours", "Plain words work too: P1, due in three days, 2 hours."),
     ("Problem set every mon/wed 8pm #calc 1h", "Comes back every Monday and Wednesday at 8 PM."),
     ("Write up results after “Run experiment” 1h30", "Waits until the task “Run experiment” is done."),
-    ("Study guide wed of week 3 #history", "Counts from the semester start you set in Syllabix AI."),
+    ("Study guide wed of week 3 #history", "Counts from your semester start, see Settings → Scheduling."),
     ("Study group thu 3-4pm", "Thursday at 3 PM, for an hour."),
     ("Review “The Day After Tomorrow” by friday !", "What stands in quotes stays a title. The ! makes it top priority."),
 )
@@ -76,7 +76,8 @@ SHORTCUTS = (
         ("D / W / M / A", "Day, week, month or agenda view"),
     )},
     {"page": "ai", "title": "Syllabix AI", "keys": (
-        ("Enter", "Send the message"),
+        ("Enter", "Send the message, or a new line if you’ve set it that way"),
+        ("Ctrl Enter / ⌘ Enter", "Send the message"),
         ("Shift Enter", "Start a new line"),
     )},
     {"page": "focus", "title": "Focus Mode", "keys": (

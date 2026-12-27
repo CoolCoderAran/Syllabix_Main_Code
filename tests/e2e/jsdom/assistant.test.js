@@ -15,10 +15,11 @@ const [PLANNED, ASKED] = API.threads.threads;                       // the newes
 const SCRIPTS = ["theme-boot.js", "theme.js", "prefs.js", "shell.js", "toast.js"].map(f => fs.readFileSync(S + f, "utf8"))
   .concat(fs.readFileSync(S + "ai.js", "utf8") + "\n" + fs.readFileSync(S + "intelligence.js", "utf8"));        // (they share their top level)
 
-function load(page = "known", { hash = "", clock24 = false } = {}) {
+function load(page = "known", { hash = "", clock24 = false, prefs = {} } = {}) {
   const errors = [], vc = new VirtualConsole();
   vc.on("jsdomError", e => errors.push(e.message)); vc.on("error", e => errors.push(String(e)));
-  const html = PAGES[page].replace(/<script src="[^"]*"><\/script>/g, "").replace('"time_format": "12h"', `"time_format": "${clock24 ? "24h" : "12h"}"`);
+  const html = PAGES[page].replace(/<script src="[^"]*"><\/script>/g, "").replace('"time_format": "12h"', `"time_format": "${clock24 ? "24h" : "12h"}"`)
+    .replace(/(<script type="application\/json" id="app-prefs">)(.*?)(<\/script>)/s, (_all, a, json, z) => a + JSON.stringify({ ...JSON.parse(json), ...prefs }) + z);
   const w = new JSDOM(html, { runScripts: "dangerously", url: "http://localhost/ai" + hash, pretendToBeVisual: true, virtualConsole: vc }).window;
   w.__errors = errors;
   w.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
@@ -312,6 +313,31 @@ const ENGINE = /MCTS|iteration|Monte Carlo|slot-|task-|\bref\b|Lisp|OPENAI|API|\
     ok("not available: says so without technical words", !$(w, "#aiNotConfigured").hidden && !ENGINE.test($(w, ".ai-layout").textContent) && shown(w, "#terraStatusText") === "Not available right now");
     send(w, "Plan my week"); await nextTurn();
     ok("...nothing is sent, and the text stays", !w.__questions.length && field(w).value === "Plan my week" && /stays in the field/.test(toasts(w)[0]));
+  }
+
+
+  /* ===== what the student has set (Settings → Syllabix AI) ===== */
+  {
+    const enter = (w, o = {}) => { const e = new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...o }); field(w).dispatchEvent(e); return e.defaultPrevented; };
+    const typed = async (prefs) => { const w = load("known", { prefs }); await settle(w); field(w).value = "Plan my week"; return w; };
+    let w = await typed({});
+    const asks = (v) => until(() => v.__questions.length === 1, 800);
+    ok("Enter sends, Shift Enter starts a new line", !enter(w, { shiftKey: true }) && !w.__questions.length && enter(w) && await asks(w));
+    w = await typed({ ai_enter_sends: false });
+    ok("turned off, Enter starts a new line", !enter(w) && !w.__questions.length && field(w).value === "Plan my week");
+    ok("...and Ctrl Enter sends", enter(w, { ctrlKey: true }) && await asks(w));
+    w = await typed({ ai_enter_sends: false });
+    ok("...as does ⌘ Enter", enter(w, { metaKey: true }) && await asks(w));
+    w = await typed({ ai_enter_sends: false });
+    enter(w, { ctrlKey: true, isComposing: true }); await nextTurn();
+    ok("...but not while a Japanese word is being picked", !w.__questions.length);
+    const chips = async (prefs) => {
+      const v = await typed(prefs); enter(v); await asks(v); const q = v.__questions[0]; q.open();
+      q.say("final", { message: "Sure.", suggested_actions: ["Break it down"], proposed_schedule: [], thread_id: PLANNED.id }); q.end(); await until(() => /Sure\./.test($(v, "#chatBox, .chat-messages, #messages, main").textContent)); await settle(v);
+      return $$(v, ".suggestion-chips .chip").some(c => c.textContent === "Break it down");
+    };
+    ok("an answer comes with suggested replies", await chips({}));
+    ok("...unless the student doesn't want them", !(await chips({ ai_follow_ups: false })));
   }
 
   console.log(`\n${pass} passed, ${fail} failed`);

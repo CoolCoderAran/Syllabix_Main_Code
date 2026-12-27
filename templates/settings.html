@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="{{ settings_data.theme }}">
+<html lang="en" {% include 'partials/look.html' %}>
 <head>
     <meta charset="UTF-8">
     {% include 'partials/head_icons.html' %}
@@ -8,213 +8,480 @@
     <meta name="color-scheme" content="dark light">
     <title>Settings — Syllabix</title>
 
-    <!-- Theme pre-loader (prevents a flash of the wrong theme) -->
-    <script>
-        (function () {
-            var theme = "{{ settings_data.theme }}";
-            try { localStorage.setItem('appTheme', theme); } catch (_) {}
-            document.documentElement.setAttribute('data-theme', theme);
-        })();
-    </script>
-
+    <script src="{{ url_for('static', filename='theme-boot.js') }}"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Atkinson+Hyperlegible+Next:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='hub.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='shell.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='settings.css') }}">
 </head>
 
-{# ---------- reusable control macros ---------- #}
+{# Every setting has one control here. What may be in it comes from settings_store.SETTINGS (`spec`), and settings.js needs nothing but its
+   data-setting. A row's id is an address, too: /settings#focus_sound opens the page there. #}
 
 {% macro icon(name, cls='ic') -%}<svg class="{{ cls }}" aria-hidden="true" focusable="false"><use href="#i-{{ name }}"/></svg>{%- endmacro %}
 
-{# own_account: what a guest of the demo doesn't have (backend/demo.py). settings.css hides it, settings.js takes it out. #}
-{% macro row(id, label, desc, keywords='', own_account=false) -%}
-<div class="s-row" data-row="{{ id }}" data-keywords="{{ (label ~ ' ' ~ desc ~ ' ' ~ keywords) | lower }}"{% if own_account %} data-own-account{% endif %}>
+{# own_account: what a guest of the demo doesn't have (backend/demo.py). settings.css hides it, settings.js takes it out.
+   needs: the setting that has to be on for this one to count, or to be something ("theme=auto"). Until then only the search shows the row. #}
+{% macro row(id, label, desc, keywords='', own_account=false, needs='', wide=false) -%}
+{% set control = caller() %}
+<div class="s-row{% if wide %} is-wide{% endif %}" data-row="{{ id }}" data-keywords="{{ (label ~ ' ' ~ desc ~ ' ' ~ keywords) | lower }}"{% if own_account %} data-own-account{% endif %}{% if needs %} data-needs="{{ needs }}"{% endif %}>
     <div class="s-row-text">
-        <label for="f-{{ id }}" id="l-{{ id }}">{{ label }}</label>
+        <div class="s-row-name">
+            {% if 'id="f-' ~ id ~ '"' in control %}<label class="s-row-label" for="f-{{ id }}" id="l-{{ id }}">{{ label }}</label>
+            {% else %}<span class="s-row-label" id="l-{{ id }}">{{ label }}</span>{% endif %}
+            <button type="button" class="s-row-back" hidden>{{ icon('undo-2') }}</button>
+        </div>
         <p id="d-{{ id }}">{{ desc }}</p>
     </div>
     <div class="s-row-control">
-        {{ caller() }}
-        <p class="field-error" data-error-for="{{ id }}" role="alert" hidden></p>
+        {{ control }}
+        <p class="field-error" role="alert" hidden></p>
     </div>
 </div>
 {%- endmacro %}
 
 {% macro switch(key) -%}
 <label class="switch">
-    <input type="checkbox" role="switch" id="f-{{ key }}" data-setting="{{ key }}" data-kind="bool" aria-describedby="d-{{ key }}">
+    <input type="checkbox" role="switch" id="f-{{ key }}" data-setting="{{ key }}" aria-labelledby="l-{{ key }}" aria-describedby="d-{{ key }}">
     <span class="switch-track" aria-hidden="true"></span>
-    <span class="switch-state" data-switch-state="{{ key }}" aria-hidden="true">Off</span>
+    <span class="switch-state" aria-hidden="true"></span>
 </label>
 {%- endmacro %}
 
-{% macro segmented(key, options, cast='') -%}
-<div class="segmented" role="radiogroup" id="f-{{ key }}" data-setting="{{ key }}" data-kind="group"
-     {% if cast %}data-cast="{{ cast }}"{% endif %} aria-labelledby="l-{{ key }}">
-    {% for value, text in options %}
-    <button type="button" role="radio" aria-checked="false" data-value="{{ value }}">{{ text }}</button>
+{% macro segmented(key, options) -%}
+<div class="segmented" role="radiogroup" id="f-{{ key }}" data-setting="{{ key }}" aria-labelledby="l-{{ key }}" aria-describedby="d-{{ key }}">
+    {% for value, text in options %}<button type="button" role="radio" aria-checked="false" data-value="{{ value }}">{{ text }}</button>
     {% endfor %}
 </div>
 {%- endmacro %}
 
-{% macro number(key, min, max, unit) -%}
+{% macro select(key, options) -%}
+<select id="f-{{ key }}" class="field" data-setting="{{ key }}" aria-describedby="d-{{ key }}">
+    {% for value, text in options %}<option value="{{ value }}">{{ text }}</option>
+    {% endfor %}
+</select>
+{%- endmacro %}
+
+{# Settings of their own that are only on or off, side by side #}
+{% macro checks(id, options) -%}
+<div class="checks" role="group" id="f-{{ id }}" aria-labelledby="l-{{ id }}" aria-describedby="d-{{ id }}">
+    {% for key, text in options %}{{ check(key, text) }}
+    {% endfor %}
+</div>
+{%- endmacro %}
+{% macro check(key, text) -%}
+<label class="check"><input type="checkbox" id="f-{{ key }}" data-setting="{{ key }}"><span>{{ icon('check') }}{{ text }}</span></label>
+{%- endmacro %}
+
+{# label: only where the row has more than one number #}
+{% macro number(key, unit='min', label='') -%}
 <div class="input-unit">
-    <input type="number" id="f-{{ key }}" data-setting="{{ key }}" data-kind="int"
-           min="{{ min }}" max="{{ max }}" step="1" inputmode="numeric" aria-describedby="d-{{ key }}">
-    <span aria-hidden="true">{{ unit }}</span>
+    <input type="number" id="f-{{ key }}" data-setting="{{ key }}" min="{{ spec[key].min }}" max="{{ spec[key].max }}" step="1" inputmode="numeric"
+           {% if label %}aria-label="{{ label }}"{% else %}aria-describedby="d-{{ key }}"{% endif %}>
+    <span aria-hidden="true">{{ unit }}</span><output for="f-{{ key }}"></output>
 </div>
 {%- endmacro %}
 
-{% macro text(key, type='text', maxlength=100, placeholder='', autocomplete='off') -%}
-<input type="{{ type }}" id="f-{{ key }}" class="field" data-setting="{{ key }}" data-kind="text"
-       maxlength="{{ maxlength }}" placeholder="{{ placeholder }}" autocomplete="{{ autocomplete }}"
-       aria-describedby="d-{{ key }}">
+{% macro slider(key, step) -%}
+<div class="range-line">
+    <input type="range" id="f-{{ key }}" data-setting="{{ key }}" min="{{ spec[key].min }}" max="{{ spec[key].max }}" step="{{ step }}" aria-describedby="d-{{ key }}">
+    <output for="f-{{ key }}"></output>
+    {% if caller %}{{ caller() }}{% endif %}
+</div>
 {%- endmacro %}
 
-{% macro sectionHead(id, title, blurb, resettable=false) -%}
+{% macro times(first, last, what) -%}
+<div class="time-pair" role="group" aria-label="{{ what }}">
+    <input type="time" id="f-{{ first }}" class="field field-time" data-setting="{{ first }}" aria-label="{{ what }}: from">
+    <span aria-hidden="true">to</span>
+    <input type="time" id="f-{{ last }}" class="field field-time" data-setting="{{ last }}" aria-label="{{ what }}: to">
+</div>
+{%- endmacro %}
+
+{% macro text(key, type='text', placeholder='', autocomplete='off') -%}
+<input type="{{ type }}" id="f-{{ key }}" class="field" data-setting="{{ key }}" maxlength="{{ spec[key].maxlen or 254 }}" placeholder="{{ placeholder }}"
+       autocomplete="{{ autocomplete }}" aria-describedby="d-{{ key }}">
+{%- endmacro %}
+
+{# Several settings at one click: [(name, {setting: value})] #}
+{% macro presets(options) -%}
+<div class="button-row">
+    {% for name, values in options %}<button type="button" class="sbtn sbtn-secondary" data-preset="{{ values | tojson | forceescape }}">{{ name }}</button>
+    {% endfor %}
+</div>
+{%- endmacro %}
+
+{# The settings of a section in groups. A fold is for what most students never touch. #}
+{% macro group(title) -%}
+<div class="s-group">
+    <h3>{{ title }}</h3>
+    {{ caller() }}
+</div>
+{%- endmacro %}
+{% macro fold(title, about) -%}
+<details class="s-group">
+    <summary>{{ icon('chevron-right') }}<h3>{{ title }}</h3><span>{{ about }}</span><b class="fold-count" hidden></b></summary>
+    {{ caller() }}
+</details>
+{%- endmacro %}
+
+{% macro sectionHead(id, title, blurb, restorable=true) -%}
 <header class="s-head">
     <div>
-        <h2 id="h-{{ id }}">{{ title }}</h2>
+        <a class="s-back" href="#">{{ icon('chevron-left') }}All settings</a>
+        <h2 id="h-{{ id }}" tabindex="-1">{{ title }}</h2>
         <p>{{ blurb }}</p>
     </div>
-    {% if resettable %}
-    <button type="button" class="sbtn sbtn-quiet" data-reset-section="{{ id }}">Restore defaults</button>
+    {% if restorable %}
+    <button type="button" class="sbtn sbtn-quiet" data-restore="{{ id }}">Restore defaults</button>
     {% endif %}
 </header>
 {%- endmacro %}
 
+{% set SECTIONS = [
+    [('profile', 'Profile', 'user-round'), ('general', 'General', 'settings'), ('appearance', 'Appearance', 'palette')],
+    [('dashboard', 'Dashboard', 'layout-dashboard'), ('scheduling', 'Scheduling', 'calendar-clock'), ('planner', 'Planner', 'list-checks'), ('calendar', 'Calendar', 'calendar-days')],
+    [('focus', 'Focus timer', 'timer'), ('ai', 'Syllabix AI', 'sparkles')],
+    [('security', 'Security', 'shield-check'), ('data', 'Your data', 'database')],
+] %}
+{% set DAYS = ('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday') %}
+
 <body class="ws-body settings-page{% if user_prefs.demo %} is-demo{% endif %}">
 {% set shell_title = 'Settings' %}
-{% set shell_sub = 'Account, appearance and calendars' %}
+{% set shell_sub = 'Set Syllabix up the way you study' %}
 {% include 'partials/page_open.html' %}
 
-    <div class="settings-shell">
+    <div class="settings-area">
+    <div class="settings-shell" id="settingsShell">
 
         <!-- ================= SECTION RAIL ================= -->
         <aside class="settings-rail">
-            <div class="sets-title">
-                <p>{% if user_prefs.demo %}You’re in the <strong>demo</strong>{% else %}Logged in as <strong id="loggedInAs">{{ settings_data.email or settings_data.username }}</strong>{% endif %}</p>
-            </div>
+            <p class="sets-title">{% if user_prefs.demo %}You’re in the <strong>demo</strong>{% else %}Logged in as <strong id="loggedInAs">{{ settings_data.email or settings_data.username }}</strong>{% endif %}</p>
 
             <div class="settings-search">
                 {{ icon("search") }}
                 <input id="settingsSearch" type="search" placeholder="Search settings" aria-label="Search settings" autocomplete="off">
-                <kbd aria-hidden="true">/</kbd>
+                <kbd class="key-hint" aria-hidden="true">/</kbd>
             </div>
+            <button type="button" class="sets-changed" id="onlyChanged" aria-pressed="false">Changed by you <b id="changedCount"></b></button>
 
             <nav class="sets-nav" id="railNav" aria-label="Settings sections">
-                <a href="#profile" data-nav="profile">{{ icon("user-round") }}<span>Profile</span><b class="dirty-dot" hidden></b></a>
-                <a href="#appearance" data-nav="appearance">{{ icon("palette") }}<span>Appearance</span><b class="dirty-dot" hidden></b></a>
-                <a href="#focus" data-nav="focus">{{ icon("timer") }}<span>Focus timer</span><b class="dirty-dot" hidden></b></a>
-                <a href="#planner" data-nav="planner">{{ icon("list-checks") }}<span>Planner defaults</span><b class="dirty-dot" hidden></b></a>
-                <a href="#ai" data-nav="ai">{{ icon("sparkles") }}<span>Syllabix AI</span><b class="dirty-dot" hidden></b></a>
-                <a href="#integrations" data-nav="integrations" data-own-account>{{ icon("plug-zap") }}<span>Calendars</span></a>
-                <a href="#security" data-nav="security" data-own-account>{{ icon("shield-check") }}<span>Security</span></a>
-                <a href="#data" data-nav="data">{{ icon("database") }}<span>Your data</span></a>
+                {% for links in SECTIONS %}
+                <div class="nav-group">
+                    {% for id, name, symbol in links %}
+                    <a href="#{{ id }}" data-nav="{{ id }}"{% if id == 'security' %} data-own-account{% endif %}>{{ icon(symbol) }}<span>{{ name }}</span><b class="dirty-dot" hidden></b>{{ icon('chevron-right', 'ic nav-go') }}</a>
+                    {% endfor %}
+                </div>
+                {% endfor %}
             </nav>
         </aside>
 
-        <!-- ================= MAIN COLUMN ================= -->
+        <!-- ================= MAIN COLUMN: one section at a time (settings.js) ================= -->
         <main class="settings-main" id="settingsMain">
 
-            <p class="search-empty" id="searchEmpty" hidden>Nothing matches <q id="searchEmptyTerm"></q>. Try a broader word like “timer” or “password”.</p>
+            <p class="search-status" id="searchStatus" role="status" hidden></p>
 
             <!-- ---------- PROFILE ---------- -->
-            <section class="s-section" id="profile" data-section="profile" aria-labelledby="h-profile">
-                {{ sectionHead('profile', 'Profile', 'How you appear in Syllabix and which clock it follows.') }}
-                <div class="s-rows">
-                    {% call row('display_name', 'Display name', 'Used in greetings and on your dashboard.', 'name nickname') %}
-                        {{ text('display_name', maxlength=100, placeholder=settings_data.username, autocomplete='nickname') }}
-                    {% endcall %}
+            <section class="s-section" data-section="profile" aria-labelledby="h-profile" hidden>
+                {{ sectionHead('profile', 'Profile', 'How you appear in Syllabix, and where we can reach you.', restorable=false) }}
+                {% call row('display_name', 'Display name', 'Used in greetings and on your dashboard.', 'name nickname') %}
+                    {{ text('display_name', placeholder=settings_data.username, autocomplete='nickname') }}
+                {% endcall %}
 
-                    {% call row('username', 'Username', 'Your unique name in Syllabix. It can’t be changed.', 'login account', own_account=true) %}
-                        <output class="static-value" id="f-username">{{ settings_data.username }}</output>
-                    {% endcall %}
+                {% call row('username', 'Username', 'Your unique name in Syllabix. It can’t be changed.', 'login account', own_account=true) %}
+                    <output class="static-value" id="f-username">{{ settings_data.username }}</output>
+                {% endcall %}
 
-                    {% call row('email', 'Email', 'Used for account recovery and the newsletter, never shared.', 'e-mail address contact', own_account=true) %}
-                        {% if has_password %}
-                        {{ text('email', type='email', maxlength=254, autocomplete='email') }}
-                        {% else %}
-                        <output class="static-value" id="f-email">{{ settings_data.email }}</output>
-                        <p class="hint">To change it, set a password first, with <a href="/forgot-password">Forgot password</a>. You log in with Google, so this account has none yet.</p>
-                        {% endif %}
-                    {% endcall %}
+                {% call row('email', 'Email', 'Used for account recovery and the newsletter, never shared.', 'e-mail address contact', own_account=true) %}
+                    {% if has_password %}
+                    {{ text('email', type='email', autocomplete='email') }}
+                    {% else %}
+                    <output class="static-value" id="f-email">{{ settings_data.email }}</output>
+                    <p class="hint">To change it, set a password first, with <a href="/forgot-password">Forgot password</a>. You log in with Google, so this account has none yet.</p>
+                    {% endif %}
+                {% endcall %}
 
-                    {% call row('timezone', 'Time zone', 'Decides when “today” starts, when tasks are due and how streaks roll over.', 'time zone clock region location utc') %}
-                        <div class="field-with-action">
-                            <input type="text" id="f-timezone" class="field" list="timezoneList" data-setting="timezone" data-kind="text"
-                                   autocomplete="off" spellcheck="false" aria-describedby="d-timezone tzPreview">
-                            <datalist id="timezoneList"></datalist>
-                            <button type="button" class="sbtn sbtn-quiet" id="detectTimezone">Detect</button>
-                        </div>
-                        <p class="hint" id="tzPreview" aria-live="polite"></p>
-                    {% endcall %}
+                {% call row('newsletter_subscribed', 'Newsletter', 'Weekly study tactics and what’s new in Syllabix. Every one of them has a link to stop it, too.', 'subscribe unsubscribe mail tips', own_account=true) %}
+                    {{ switch('newsletter_subscribed') }}
+                {% endcall %}
 
-                    {% call row('member_since', 'Member since', 'The day your account was created.', 'joined created', own_account=true) %}
-                        <output class="static-value" id="memberSince">—</output>
-                    {% endcall %}
-                </div>
+                {% call row('member_since', 'Member since', 'The day your account was created.', 'joined created', own_account=true) %}
+                    <output class="static-value" id="memberSince">—</output>
+                {% endcall %}
+            </section>
+
+            <!-- ---------- GENERAL ---------- -->
+            <section class="s-section" data-section="general" aria-labelledby="h-general" hidden>
+                {{ sectionHead('general', 'General', 'The clock Syllabix goes by, how it opens, and how it tells you things.') }}
+                {% call group('Day and time') %}
+                {% call row('timezone', 'Time zone', 'Decides when “today” starts, when tasks are due and how streaks roll over.', 'clock region location utc travel') %}
+                    <div class="field-with-action">
+                        <input type="text" id="f-timezone" class="field" list="timezoneList" data-setting="timezone" autocomplete="off" spellcheck="false" aria-describedby="d-timezone tzPreview">
+                        <datalist id="timezoneList"></datalist>
+                        <button type="button" class="sbtn sbtn-quiet" id="detectTimezone">Detect</button>
+                    </div>
+                    <p class="hint" id="tzPreview" aria-live="polite"></p>
+                {% endcall %}
+                {% call row('time_format', 'Time format', 'How clock times appear on every page.', '12 24 hour clock am pm') %}
+                    {{ segmented('time_format', [('12h', '12-hour'), ('24h', '24-hour')]) }}
+                {% endcall %}
+                {% call row('week_start', 'First day of the week', 'Sets where weeks begin in the calendar.', 'monday sunday') %}
+                    {{ segmented('week_start', [('sunday', 'Sunday'), ('monday', 'Monday')]) }}
+                {% endcall %}
+                {% endcall %}
+
+                {% call group('Getting around') %}
+                {% call row('start_page', 'After logging in, open', 'The first page you see. The app on your home screen opens it, too.', 'start page home landing') %}
+                    {{ select('start_page', [('dashboard', 'Dashboard'), ('planner', 'Planner'), ('calendar', 'Calendar'), ('ai', 'Syllabix AI'), ('focus', 'Focus Mode'), ('analytics', 'Analytics')]) }}
+                {% endcall %}
+                {% call row('analytics_range', 'Analytics opens with', 'The time that its charts and numbers are about at first.', 'range statistics charts period') %}
+                    {{ select('analytics_range', [('last', 'What you looked at last'), ('7d', 'The last 7 days'), ('30d', 'The last 30 days'), ('term', 'This term'), ('all', 'All time')]) }}
+                {% endcall %}
+                {% call row('keyboard_shortcuts', 'Keyboard shortcuts', 'Single keys such as N for a new event. Turn them off if you control your computer by voice, or keep pressing them by accident.', 'hotkeys keys accessibility letters') %}
+                    {{ switch('keyboard_shortcuts') }}
+                    <button type="button" class="sbtn sbtn-quiet" data-shortcuts-open>See all of them</button>
+                {% endcall %}
+                {% call row('message_seconds', 'Messages stay for', 'How long you can read a message such as “Task deleted” and press Undo. Errors stay longer.', 'toast notification seconds time undo accessibility') %}
+                    {{ number('message_seconds', 'seconds') }}
+                {% endcall %}
+                {% endcall %}
             </section>
 
             <!-- ---------- APPEARANCE ---------- -->
-            <section class="s-section" id="appearance" data-section="appearance" aria-labelledby="h-appearance">
-                {{ sectionHead('appearance', 'Appearance', 'Theme, size, motion and regional formats. Changes preview instantly and sync to every device you use.', true) }}
-                <div class="s-rows">
-                    {% call row('theme', 'Theme', 'Applies across the planner, calendar, focus timer and analytics.', 'dark light mode color colour obsidian calm glass midnight') %}
-                        <div class="theme-tiles" role="radiogroup" id="f-theme" data-setting="theme" data-kind="group" aria-labelledby="l-theme">
-                            <button type="button" role="radio" aria-checked="false" data-value="obsidian" class="theme-tile">
-                                <span class="tile-art tile-obsidian" aria-hidden="true"><i></i><i></i><i></i></span>
-                                <span class="tile-name">Calm Obsidian</span>
-                            </button>
-                            <button type="button" role="radio" aria-checked="false" data-value="modern" class="theme-tile">
-                                <span class="tile-art tile-modern" aria-hidden="true"><i></i><i></i><i></i></span>
-                                <span class="tile-name">Modern Light</span>
-                            </button>
-                            <button type="button" role="radio" aria-checked="false" data-value="glass" class="theme-tile">
-                                <span class="tile-art tile-glass" aria-hidden="true"><i></i><i></i><i></i></span>
-                                <span class="tile-name">Glassmorphism</span>
-                            </button>
-                            <button type="button" role="radio" aria-checked="false" data-value="midnight" class="theme-tile">
-                                <span class="tile-art tile-midnight" aria-hidden="true"><i></i><i></i><i></i></span>
-                                <span class="tile-name">Midnight Cyber</span>
-                            </button>
+            <section class="s-section" data-section="appearance" aria-labelledby="h-appearance" hidden>
+                {{ sectionHead('appearance', 'Appearance', 'You see every change at once. Save it, and it’s the same on every device you use.') }}
+                {% call group('Colors') %}
+                {% call row('theme', 'Theme', 'The look of every page.', 'dark light mode color colour obsidian calm glass glassmorphism midnight cyber modern device system automatic', wide=true) %}
+                    <div class="theme-tiles" role="radiogroup" id="f-theme" data-setting="theme" aria-labelledby="l-theme">
+                        {% for value, name in [('auto', 'Like my device'), ('obsidian', 'Calm Obsidian'), ('modern', 'Modern Light'), ('glass', 'Glassmorphism'), ('midnight', 'Midnight Cyber')] %}
+                        <button type="button" role="radio" aria-checked="false" data-value="{{ value }}" class="theme-tile">
+                            <span class="tile-art tile-{{ value }}" aria-hidden="true"><i></i><i></i><i></i></span>
+                            <span class="tile-name">{{ name }}</span>
+                        </button>
+                        {% endfor %}
+                    </div>
+                {% endcall %}
+                {% call row('night_theme', 'When your device is dark', 'Only for the theme “Like my device”. By day it is Modern Light.', 'dark night evening theme', needs='theme=auto') %}
+                    {{ segmented('night_theme', [('obsidian', 'Obsidian'), ('glass', 'Glass'), ('midnight', 'Midnight')]) }}
+                {% endcall %}
+                {% call row('accent', 'Accent color', 'For buttons, links and what is selected.', 'colour highlight indigo blue cyan purple pink graphite gray') %}
+                    <div class="accents" role="radiogroup" id="f-accent" data-setting="accent" aria-labelledby="l-accent" aria-describedby="d-accent">
+                        {% for value, name in [('theme', 'The theme’s own'), ('indigo', 'Indigo'), ('blue', 'Blue'), ('cyan', 'Cyan'), ('purple', 'Purple'), ('pink', 'Pink'), ('graphite', 'Graphite')] %}
+                        <button type="button" role="radio" aria-checked="false" data-value="{{ value }}"><i{% if value != 'theme' %} data-accent="{{ value }}"{% endif %} aria-hidden="true"></i>{{ name }}</button>
+                        {% endfor %}
+                    </div>
+                {% endcall %}
+                {% call row('high_contrast', 'More contrast', 'Stronger lines and clearer small text, for bright rooms and tired eyes.', 'accessibility readable vision high contrast') %}
+                    {{ switch('high_contrast') }}
+                {% endcall %}
+                {% endcall %}
+
+                {% call group('Text and motion') %}
+                {% call row('typeface', 'Typeface', '“Easy to read” tells similar letters apart, like I, l and 1. “My device’s” is the one your device uses everywhere.', 'font dyslexia letters accessibility hyperlegible system') %}
+                    <div class="typefaces" role="radiogroup" id="f-typeface" data-setting="typeface" aria-labelledby="l-typeface" aria-describedby="d-typeface">
+                        {% for value, name in [('syllabix', 'Syllabix'), ('readable', 'Easy to read'), ('device', 'My device’s')] %}
+                        <button type="button" role="radio" aria-checked="false" data-value="{{ value }}" class="typeface-{{ value }}"><b aria-hidden="true">Il1 Aa</b><span>{{ name }}</span></button>
+                        {% endfor %}
+                    </div>
+                {% endcall %}
+                {% call row('interface_size', 'Interface size', 'Scales text and controls on every page. Pick larger if small text is hard to read.', 'zoom font text accessibility bigger smaller') %}
+                    {{ segmented('interface_size', [('small', 'Compact'), ('default', 'Default'), ('large', 'Large'), ('xlarge', 'Extra large')]) }}
+                {% endcall %}
+                {% call row('reduce_motion', 'Reduce motion', 'Turns off animations and transitions on every page.', 'animation accessibility vestibular') %}
+                    {{ switch('reduce_motion') }}
+                {% endcall %}
+                {% endcall %}
+            </section>
+
+            <!-- ---------- DASHBOARD ---------- -->
+            <section class="s-section" data-section="dashboard" aria-labelledby="h-dashboard" hidden>
+                {{ sectionHead('dashboard', 'Dashboard', 'Keep what helps you. What you turn off is only hidden, and comes back whenever you like.') }}
+                {% call row('dashboard_parts', 'What you see', 'Your dashboard in small. Click a part to turn it off or on.', 'home hide show cards pending tasks focus today streak events completed weekly reset schedule energy pressure pacing velocity next up suggestion tip', wide=true) %}
+                    <div class="board" role="group" id="f-dashboard_parts" aria-labelledby="l-dashboard_parts" aria-describedby="d-dashboard_parts">
+                        <div class="board-main">
+                            <span class="board-fixed">Bar for new tasks</span>
+                            {{ check('dashboard_show_reset', 'Weekly Reset, when a week begins') }}
+                            <div class="board-line">
+                                {% for key, name in [('pending', 'Pending tasks'), ('focus_today', 'Focus today'), ('streak', 'Streak'), ('events_today', 'Events today'), ('completed', 'Completed')] %}
+                                {{ check('dashboard_show_' ~ key, name) }}
+                                {% endfor %}
+                            </div>
+                            <span class="board-fixed">Your next 7 days</span>
+                            <div class="board-line">
+                                <span class="board-fixed">Timeline</span>
+                                <span class="board-fixed">Tasks</span>
+                            </div>
+                            {{ check('dashboard_show_events', 'Calendar events in the timeline') }}
                         </div>
-                    {% endcall %}
+                        <div class="board-side">
+                            <span class="board-title">Side panel</span>
+                            {% for key, name in [('energy', 'Energy today'), ('pressure', 'Deadline pressure'), ('pacing', 'Semester pacing'), ('velocity', 'Focus velocity'), ('next_up', 'Next up'), ('ai_tip', 'Syllabix AI suggestion')] %}
+                            {{ check('dashboard_show_' ~ key, name) }}
+                            {% endfor %}
+                        </div>
+                    </div>
+                {% endcall %}
+            </section>
 
-                    {% call row('interface_size', 'Interface size', 'Scales text and controls on every page. Pick larger if small text is hard to read.', 'zoom font text size accessibility bigger smaller') %}
-                        {{ segmented('interface_size', [('small', 'Compact'), ('default', 'Default'), ('large', 'Large')]) }}
-                    {% endcall %}
+            <!-- ---------- SCHEDULING ---------- -->
+            <section class="s-section" data-section="scheduling" aria-labelledby="h-scheduling" hidden>
+                {{ sectionHead('scheduling', 'Scheduling', 'When study blocks may be planned, and how many. Rebalance week, Rescue my week and Syllabix AI go by this.') }}
+                {% call group('Your study hours') %}
+                {% call row('work_start', 'Usual hours', 'Study blocks are only planned inside these hours.', 'study window hours schedule availability work start finish end') %}
+                    {{ times('work_start', 'work_end', 'Usual hours') }}
+                {% endcall %}
+                {% call row('week', 'Day by day', 'Give a day hours of its own, or keep it free. The bars show when study may be planned, and your best hours in it.', 'monday tuesday wednesday thursday friday saturday sunday weekend day off working days free own hours', wide=true) %}
+                    <div class="week" role="group" id="f-week" data-setting="work_days day_hours" aria-labelledby="l-week" aria-describedby="d-week">
+                        {% for day in ([6, 0, 1, 2, 3, 4, 5] if settings_data.week_start == 'sunday' else range(7)) %}
+                        <div class="week-day" data-day="{{ day }}">
+                            <strong id="wd-{{ day }}">{{ DAYS[day] }}</strong>
+                            <select class="field" aria-labelledby="wd-{{ day }}">
+                                <option value="usual">Usual hours</option>
+                                <option value="own">Own hours</option>
+                                <option value="none">No study</option>
+                            </select>
+                            <span class="time-pair">
+                                <input type="time" class="field field-time" aria-label="{{ DAYS[day] }}: from">
+                                <span aria-hidden="true">to</span>
+                                <input type="time" class="field field-time" aria-label="{{ DAYS[day] }}: to">
+                            </span>
+                            <span class="week-hours"></span>
+                            <span class="week-bar" aria-hidden="true"></span>
+                        </div>
+                        {% endfor %}
+                        <div class="week-day week-scale" aria-hidden="true"><p id="weekScale"></p></div>
+                    </div>
+                    <p class="hint" id="weekSummary" aria-live="polite"></p>
+                    {{ presets([
+                        ('After school', {'work_start': '15:30', 'work_end': '21:30', 'work_days': '0,1,2,3,4,5,6', 'day_hours': {'5': ['10:00', '18:00'], '6': ['10:00', '18:00']}}),
+                        ('Weekends off', {'work_days': '0,1,2,3,4', 'day_hours': {}}),
+                        ('Every day alike', {'work_days': '0,1,2,3,4,5,6', 'day_hours': {}}),
+                    ]) }}
+                {% endcall %}
+                {% call row('rest_start', 'Free every day', 'For dinner, practice or a walk. Nothing is planned then. Leave both empty if you don’t need it.', 'rest break lunch dinner pause meal time off') %}
+                    {{ times('rest_start', 'rest_end', 'Free every day') }}
+                {% endcall %}
+                {% call row('peak_start', 'Your best hours', 'Hard tasks go here first. After 8 focus sessions Syllabix knows when you really focus best, and goes by that.', 'peak hours energy morning concentration') %}
+                    {{ times('peak_start', 'peak_end', 'Your best hours') }}
+                {% endcall %}
+                {% endcall %}
 
-                    {% call row('reduce_motion', 'Reduce motion', 'Turns off animations and transitions throughout the app.', 'animation accessibility vestibular transitions') %}
-                        {{ switch('reduce_motion') }}
-                    {% endcall %}
+                {% call group('Your study blocks') %}
+                {% call row('block_minutes', 'Length of a block', 'Longer tasks are split into blocks of this length.', 'minutes duration session chunk') %}
+                    {{ number('block_minutes') }}
+                {% endcall %}
+                {% call row('buffer_minutes', 'Break between blocks', 'Kept free around every block and every event.', 'minutes rest gap buffer pause') %}
+                    {{ number('buffer_minutes') }}
+                {% endcall %}
+                {% call row('max_daily_minutes', 'At most a day', 'Plans make your days as full as they usually are. Only if a deadline needs it do they go up to this.', 'maximum limit daily load cap minutes hours') %}
+                    {{ number('max_daily_minutes') }}
+                {% endcall %}
+                {% call row('horizon_days', 'Plan ahead', 'How far into the future study blocks are planned.', 'days weeks horizon future') %}
+                    {{ number('horizon_days', 'days') }}
+                {% endcall %}
+                {% endcall %}
 
-                    {% call row('time_format', 'Time format', 'How clock times appear on the dashboard, calendar and planner.', '12 24 hour clock am pm') %}
-                        {{ segmented('time_format', [('12h', '12-hour'), ('24h', '24-hour')]) }}
-                    {% endcall %}
+                {% call group('What plans go by') %}
+                {% call row('study_mode', 'Study focus', 'The advice you get here and from Syllabix AI goes by it. The same as “Change focus” on your dashboard.', 'finals crunch daily homework flow balanced campus life mode exams') %}
+                    {{ select('study_mode', [('finals_crunch', 'Finals crunch'), ('daily_flow', 'Daily homework flow'), ('balanced', 'Balanced campus life')]) }}
+                {% endcall %}
+                {% call row('learn_from_sessions', 'Learn from your focus sessions', 'If chemistry always takes you longer than you think, plans allow for that. Turned off, they go by your own estimates, best hours and maximum a day.', 'calibration velocity estimate pace learned times telemetry') %}
+                    {{ switch('learn_from_sessions') }}
+                {% endcall %}
+                {% call row('review_target', 'Remember this much', 'How much of what you review should still be there next time. At 95% reviews come up about twice as often as at 90%.', 'memory retention spaced repetition fsrs flashcards review') %}
+                    {{ slider('review_target', 1) }}
+                {% endcall %}
+                {% call row('semester_start_date', 'Semester starts', 'So that Syllabix can tell which week you’re in. Importing a syllabus fills it in, too.', 'term first day date week') %}
+                    <input type="date" id="f-semester_start_date" class="field field-time" data-setting="semester_start_date" aria-describedby="d-semester_start_date">
+                {% endcall %}
+                {% endcall %}
+            </section>
 
-                    {% call row('week_start', 'First day of the week', 'Sets where weeks begin in the calendar.', 'monday sunday calendar') %}
-                        {{ segmented('week_start', [('sunday', 'Sunday'), ('monday', 'Monday')]) }}
-                    {% endcall %}
+            <!-- ---------- PLANNER ---------- -->
+            <section class="s-section" data-section="planner" aria-labelledby="h-planner" hidden>
+                {{ sectionHead('planner', 'Planner', 'What a new task starts with, and how your list opens.') }}
+                {% call group('A new task') %}
+                <p class="s-preview" id="plannerPreview" aria-live="polite"></p>
+                {% call row('default_priority', 'Priority', 'Used when you don’t pick one or type p1, p2 or p3.', 'urgent important high medium low default') %}
+                    {{ segmented('default_priority', [('1', 'High'), ('2', 'Medium'), ('3', 'Low')]) }}
+                {% endcall %}
+                {% call row('default_task_minutes', 'Estimated length', 'How long a task is assumed to take.', 'duration minutes effort default') %}
+                    {{ number('default_task_minutes') }}
+                {% endcall %}
+                {% call row('default_due_time', 'Due time', 'The time of day when a task has a date but no time.', 'deadline hour default') %}
+                    <input type="time" id="f-default_due_time" class="field field-time" data-setting="default_due_time" aria-describedby="d-default_due_time">
+                {% endcall %}
+                {% call row('default_subject', 'Course', 'Tasks without a course are filed under this name.', 'subject class category') %}
+                    {{ text('default_subject') }}
+                {% endcall %}
+                {% endcall %}
 
-                    {% call row('dashboard_show_ai_tip', 'Dashboard: Syllabix AI suggestion', 'Show the daily suggestion card on your dashboard.', 'home tip card') %}
-                        {{ switch('dashboard_show_ai_tip') }}
-                    {% endcall %}
+                {% call group('Your list') %}
+                {% call row('planner_view', 'Opens with', 'The tab you see first.', 'view tab today next 7 days active start') %}
+                    {{ select('planner_view', [('last', 'The tab I used last'), ('today', 'Today'), ('next7', 'Next 7 days'), ('active', 'All active')]) }}
+                {% endcall %}
+                {% call row('planner_sort', 'Sorted by', 'The order you see first.', 'sort order best fit due date priority') %}
+                    {{ select('planner_sort', [('last', 'The order I used last'), ('mcts', 'Best Fit'), ('due', 'Due date'), ('priority', 'Priority')]) }}
+                {% endcall %}
+                {% call row('late_days', 'Late tasks step aside after', 'Then they wait behind a single line, with Rescue my week to help, so that they don’t push today off the page.', 'overdue late days rescue waiting') %}
+                    {{ number('late_days', 'days') }}
+                {% endcall %}
+                {% endcall %}
+            </section>
 
-                    {% call row('dashboard_show_events', 'Dashboard: schedule', 'Show today’s or upcoming calendar events on your dashboard.', 'home events agenda') %}
-                        {{ switch('dashboard_show_events') }}
-                    {% endcall %}
-                </div>
+            <!-- ---------- CALENDAR ---------- -->
+            <section class="s-section" data-section="calendar" aria-labelledby="h-calendar" hidden>
+                {{ sectionHead('calendar', 'Calendar', 'How your calendar looks, and the other calendars it works with.') }}
+                {% call group('View') %}
+                {% call row('calendar_view', 'Opens with', 'The view you see first.', 'day week month agenda start') %}
+                    {{ select('calendar_view', [('last', 'The view I used last'), ('day', 'Day'), ('week', 'Week'), ('month', 'Month'), ('agenda', 'Agenda')]) }}
+                {% endcall %}
+                {% call row('calendar_weekends', 'Weekend in the week view', 'Turned off, you see Monday to Friday, with more room for each day.', 'saturday sunday workweek 5 days') %}
+                    {{ switch('calendar_weekends') }}
+                {% endcall %}
+                {% call row('calendar_hours', 'Height of an hour', 'Compact shows more of the day at once, Roomy has more space for short events.', 'zoom density day week hours size') %}
+                    {{ segmented('calendar_hours', [('compact', 'Compact'), ('standard', 'Standard'), ('roomy', 'Roomy')]) }}
+                {% endcall %}
+                {% call row('calendar_done_tasks', 'Completed tasks', 'Keep them on the calendar, crossed out.', 'done finished show hide') %}
+                    {{ switch('calendar_done_tasks') }}
+                {% endcall %}
+                {% endcall %}
+
+                {% call group('New events') %}
+                {% call row('event_minutes', 'Length of a new event', 'Until you change it. Drag over a free spot, and the event is as long as what you drew.', 'duration minutes default') %}
+                    {{ number('event_minutes') }}
+                {% endcall %}
+                {% call row('calendar_snap', 'Steps when dragging', 'What you drag or draw jumps from step to step.', 'snap grid minutes drag resize 5 10 15 30') %}
+                    {{ number('calendar_snap') }}
+                {% endcall %}
+                {% endcall %}
+
+                {% call group('Your other calendars') %}
+                {% call row('google', 'Google Calendar', 'Pull your Google events into the calendar and push events you create here back to Google.', 'sync gcal connect account', own_account=true) %}
+                    <div class="status-line">
+                        <span class="pill" id="gcalPill" data-state="loading">Checking…</span>
+                        <span class="hint" id="gcalDetail"></span>
+                    </div>
+                    <div class="button-row">
+                        <button type="button" class="sbtn sbtn-primary" id="gcalConnect" hidden>Connect</button>
+                        <button type="button" class="sbtn sbtn-secondary" id="gcalSync" hidden>Sync now</button>
+                        <button type="button" class="sbtn sbtn-quiet" id="gcalDisconnect" hidden>Disconnect</button>
+                    </div>
+                {% endcall %}
+                {% call row('calendars', 'Other calendars', 'Outlook, iCloud, and links or files from your school (.ics). You add and remove them on the calendar page.', 'sync outlook microsoft apple icloud ics canvas feed subscribe connect', own_account=true) %}
+                    <ul class="calendar-lines" id="otherCalendars"><li class="hint">Checking…</li></ul>
+                    <a class="sbtn sbtn-secondary" href="/calendar?calendars=1">Open my calendars</a>
+                {% endcall %}
+                {% endcall %}
             </section>
 
             <!-- ---------- FOCUS TIMER ---------- -->
-            <section class="s-section" id="focus" data-section="focus" aria-labelledby="h-focus">
-                {{ sectionHead('focus', 'Focus timer', 'Tune the rhythm of your study sessions. The strip below redraws as you change the numbers.', true) }}
-
-                <figure class="cycle" data-keywords="cycle preview rhythm pomodoro strip length">
+            <section class="s-section" data-section="focus" aria-labelledby="h-focus" hidden>
+                {{ sectionHead('focus', 'Focus timer', 'The rhythm of your study sessions, and what happens around them.') }}
+                {% call group('Pomodoro') %}
+                <figure class="cycle">
                     <figcaption id="cycleSummary" aria-live="polite"></figcaption>
                     <div class="cycle-strip" id="cycleStrip" role="img" aria-labelledby="cycleSummary"></div>
                     <div class="cycle-legend" aria-hidden="true">
@@ -222,201 +489,204 @@
                         <span><i class="sw sw-break"></i>Short break</span>
                         <span><i class="sw sw-long"></i>Long break</span>
                     </div>
+                    {{ presets([
+                        ('Classic', {'default_focus_mins': 25, 'break_mins': 5, 'long_break_mins': 15, 'long_break_every': 4}),
+                        ('Long and deep', {'default_focus_mins': 50, 'break_mins': 10, 'long_break_mins': 30, 'long_break_every': 3}),
+                        ('Short and light', {'default_focus_mins': 15, 'break_mins': 5, 'long_break_mins': 15, 'long_break_every': 4}),
+                    ]) }}
                 </figure>
+                {% call row('default_focus_mins', 'Focus length', 'One Pomodoro on the Focus page.', 'pomodoro minutes duration session study') %}
+                    {{ number('default_focus_mins') }}
+                {% endcall %}
+                {% call row('break_mins', 'Short break', 'Rest between focus sessions.', 'pomodoro minutes') %}
+                    {{ number('break_mins') }}
+                {% endcall %}
+                {% call row('long_break_mins', 'Long break', 'A longer rest after several sessions in a row.', 'pomodoro minutes') %}
+                    {{ number('long_break_mins') }}
+                {% endcall %}
+                {% call row('long_break_every', 'Long break after', 'Take the long break after this many focus sessions.', 'pomodoro cycle interval') %}
+                    {{ number('long_break_every', 'sessions') }}
+                {% endcall %}
+                {% call row('auto_start_breaks', 'Start breaks automatically', 'The break timer begins as soon as a focus session ends.', 'auto continue') %}
+                    {{ switch('auto_start_breaks') }}
+                {% endcall %}
+                {% call row('auto_start_focus', 'Start focus automatically', 'The next focus session begins as soon as a break ends.', 'auto continue') %}
+                    {{ switch('auto_start_focus') }}
+                {% endcall %}
+                {% endcall %}
 
-                <div class="s-rows">
-                    {% call row('default_focus_mins', 'Focus length', 'Used by the Pomodoro mode on the Focus page.', 'pomodoro minutes duration session study') %}
-                        {{ number('default_focus_mins', 1, 240, 'min') }}
-                    {% endcall %}
+                {% call group('Your day') %}
+                {% call row('focus_timer', 'Timer to start with', 'The one that is set when you open the Focus page.', 'mode pomodoro countdown flowtime deep work quick burst exam crunch') %}
+                    {{ select('focus_timer', [('last', 'The kind I used last'), ('pomodoro', 'Pomodoro'), ('deepwork', 'Deep work'), ('quickburst', 'Quick burst'), ('examcrunch', 'Exam crunch'), ('countdown', 'Countdown'), ('flowtime', 'Flowtime')]) }}
+                {% endcall %}
+                {% call row('daily_goal_mins', 'Daily focus goal', 'Fills the progress bar on the Focus page and the dashboard.', 'target minutes progress') %}
+                    {{ number('daily_goal_mins') }}
+                {% endcall %}
+                {% endcall %}
 
-                    {% call row('break_mins', 'Short break', 'Rest between focus sessions.', 'pomodoro minutes rest') %}
-                        {{ number('break_mins', 1, 60, 'min') }}
-                    {% endcall %}
+                {% call group('While you focus') %}
+                {% call row('focus_full_view', 'Full view', 'Hides everything but the timer and your task as soon as it starts. Esc brings the rest back.', 'zen distraction free full screen') %}
+                    {{ switch('focus_full_view') }}
+                {% endcall %}
+                {% call row('keep_awake', 'Keep the screen on', 'So that your device doesn’t go dark while the timer runs. Uses more battery, and a few browsers can’t do it.', 'awake sleep dim display wake lock') %}
+                    {{ switch('keep_awake') }}
+                {% endcall %}
+                {% call row('timer_in_title', 'Time left in the browser tab', 'So that you see it from other tabs, too.', 'title countdown tab') %}
+                    {{ switch('timer_in_title') }}
+                {% endcall %}
+                {% call row('focus_overrun', 'Tell me when I run over', 'When your session runs into the next thing on your calendar, with an offer to move the rest of your day.', 'overrun drift late reschedule shift conflict') %}
+                    {{ switch('focus_overrun') }}
+                {% endcall %}
+                {% call row('focus_checkin', 'Ask how it went', 'After a session with a task: is it done, and how well did you remember it?', 'check-in checkin progress complete review rating') %}
+                    {{ switch('focus_checkin') }}
+                {% endcall %}
+                {% endcall %}
 
-                    {% call row('long_break_mins', 'Long break', 'A longer rest after several sessions in a row.', 'pomodoro minutes rest') %}
-                        {{ number('long_break_mins', 5, 90, 'min') }}
-                    {% endcall %}
+                {% call group('Sounds and alerts') %}
+                {% call row('focus_sound', 'Sound while you focus', 'Begins and ends with the session. You can still change it there.', 'ambient noise music pink brown rain cafe fire beta') %}
+                    {{ select('focus_sound', [('none', 'Silence'), ('pink', 'Pink noise'), ('brown', 'Brown noise'), ('rain', 'Rainstorm'), ('cafe', 'Café'), ('fire', 'Fireplace'), ('beta', 'Beta waves (14 Hz)')]) }}
+                {% endcall %}
+                {% call row('focus_sound_volume', 'Volume while you focus', 'For every sound on the Focus page.', 'ambient loudness noise') %}
+                    {% call slider('focus_sound_volume', 5) %}<button type="button" class="sbtn sbtn-quiet" id="testSound" aria-pressed="false">Listen</button>{% endcall %}
+                {% endcall %}
+                {% call row('sound_enabled', 'Chime when time is up', 'Three short notes when a focus session or a break ends.', 'audio sound alert bell phase') %}
+                    {{ switch('sound_enabled') }}
+                {% endcall %}
+                {% call row('sound_volume', 'Volume of the chime', 'Only counts while the chime is on.', 'audio loudness sound', needs='sound_enabled') %}
+                    {% call slider('sound_volume', 5) %}<button type="button" class="sbtn sbtn-quiet" id="testChime">Play</button>{% endcall %}
+                {% endcall %}
+                {% call row('chime_times', 'How often the chime rings', 'More often if you tend to miss it. Only counts while the chime is on.', 'repeat chime sound', needs='sound_enabled') %}
+                    {{ number('chime_times', 'times') }}
+                {% endcall %}
+                {% call row('notify_timer_end', 'Browser notifications', 'Show a notification when a timer ends, even if the tab is in the background.', 'desktop alert popup permission') %}
+                    {{ switch('notify_timer_end') }}
+                    <p class="hint" id="notifyStatus" aria-live="polite"></p>
+                {% endcall %}
+                {% endcall %}
 
-                    {% call row('long_break_every', 'Long break after', 'Take the long break after this many focus sessions.', 'pomodoro cycle sessions interval') %}
-                        {{ number('long_break_every', 2, 10, 'sessions') }}
-                    {% endcall %}
-
-                    {% call row('auto_start_breaks', 'Start breaks automatically', 'The break timer begins as soon as a focus session ends.', 'auto continue') %}
-                        {{ switch('auto_start_breaks') }}
-                    {% endcall %}
-
-                    {% call row('auto_start_focus', 'Start focus automatically', 'The next focus session begins as soon as a break ends.', 'auto continue') %}
-                        {{ switch('auto_start_focus') }}
-                    {% endcall %}
-
-                    {% call row('daily_goal_mins', 'Daily focus goal', 'Fills the progress bar on the Focus page and the dashboard.', 'target minutes progress') %}
-                        {{ number('daily_goal_mins', 10, 720, 'min') }}
-                    {% endcall %}
-
-                    {% call row('sound_enabled', 'Play a sound when a phase ends', 'A short chime when a focus session or break finishes.', 'audio chime alert bell') %}
-                        {{ switch('sound_enabled') }}
-                    {% endcall %}
-
-                    {% call row('sound_volume', 'Chime volume', 'Only applies when the sound is on.', 'audio loudness') %}
-                        <div class="range-line">
-                            <input type="range" id="f-sound_volume" data-setting="sound_volume" data-kind="int" min="0" max="100" step="5" aria-describedby="d-sound_volume">
-                            <output id="volumeOut" for="f-sound_volume">60%</output>
-                            <button type="button" class="sbtn sbtn-quiet" id="testChime">Play</button>
-                        </div>
-                    {% endcall %}
-
-                    {% call row('notify_timer_end', 'Browser notifications', 'Show a notification when a timer ends, even if the tab is in the background.', 'desktop alert popup permission') %}
-                        {{ switch('notify_timer_end') }}
-                        <p class="hint" id="notifyStatus" aria-live="polite"></p>
-                    {% endcall %}
-                </div>
+                {% call fold('The other timers', 'Deep work, Quick burst, Exam crunch, Countdown') %}
+                {% for mode, name, desc in [('deepwork', 'Deep work', 'One long stretch for writing or hard problems.'), ('quickburst', 'Quick burst', 'For days when starting is the hard part.'), ('examcrunch', 'Exam crunch', 'Long sessions with proper breaks before an exam.')] %}
+                {% call row(mode ~ '_mins', name, desc, 'mode minutes focus break length') %}
+                    <div class="number-pair">
+                        {{ number(mode ~ '_mins', 'min focus', name ~ ': focus, in minutes') }}
+                        {{ number(mode ~ '_break', 'min break', name ~ ': break, in minutes') }}
+                    </div>
+                {% endcall %}
+                {% endfor %}
+                {% call row('countdown_mins', 'Countdown', 'What it is set to when no task fills in its own length.', 'mode minutes length') %}
+                    {{ number('countdown_mins') }}
+                {% endcall %}
+                {% call row('extend_mins', 'The “+” button', 'How much time it adds to a running session.', 'extend more minutes plus') %}
+                    {{ number('extend_mins') }}
+                {% endcall %}
+                {% endcall %}
             </section>
 
-            <!-- ---------- PLANNER DEFAULTS ---------- -->
-            <section class="s-section" id="planner" data-section="planner" aria-labelledby="h-planner">
-                {{ sectionHead('planner', 'Planner defaults', 'What a new task looks like before you change anything. Tasks from the bar and from Syllabix AI use these too.', true) }}
-                <div class="s-rows">
-                    {% call row('default_priority', 'Priority', 'Used when you don’t pick one or type p1, p2 or p3.', 'urgent important high medium low') %}
-                        {{ segmented('default_priority', [('1', 'High'), ('2', 'Medium'), ('3', 'Low')], cast='int') }}
-                    {% endcall %}
+            <!-- ---------- SYLLABIX AI ---------- -->
+            <section class="s-section" data-section="ai" aria-labelledby="h-ai" hidden>
+                {{ sectionHead('ai', 'Syllabix AI', 'How it talks to you, what it gets to see, and how long your chats stay.') }}
+                {% call group('How it answers') %}
+                {% call row('ai_tone', 'Coaching style', 'How firm Syllabix AI is about deadlines.', 'persona tone strict supportive gentle coach') %}
+                    {{ segmented('ai_tone', [('supportive', 'Supportive'), ('balanced', 'Balanced'), ('strict', 'Strict')]) }}
+                {% endcall %}
+                {% call row('ai_detail', 'Answer length', 'Short answers, or a full explanation of its reasoning.', 'verbose concise detailed brief') %}
+                    {{ segmented('ai_detail', [('concise', 'Concise'), ('balanced', 'Balanced'), ('detailed', 'Detailed')]) }}
+                {% endcall %}
+                {% call row('ai_language', 'Language', 'The one it answers in. The rest of Syllabix stays in English.', 'spanish french german chinese translate languages') %}
+                    {{ select('ai_language', [('auto', 'The one I write in'), ('en', 'English'), ('es', 'Español'), ('fr', 'Français'), ('de', 'Deutsch'), ('it', 'Italiano'), ('pt', 'Português'), ('zh', '中文'), ('ja', '日本語'), ('ko', '한국어'), ('hi', 'हिन्दी'), ('ar', 'العربية'), ('ru', 'Русский'), ('vi', 'Tiếng Việt'), ('tl', 'Filipino')]) }}
+                {% endcall %}
+                {% call row('ai_about', 'About you', 'Anything that helps it plan better: your courses, exam dates, when you’re most alert. It is sent with your requests.', 'background context profile exams grade school') %}
+                    <textarea id="f-ai_about" class="field" data-setting="ai_about" rows="5" maxlength="{{ spec.ai_about.maxlen }}"
+                              placeholder="e.g. 11th grade, AP Chemistry exam in May. I focus best before noon." aria-describedby="d-ai_about aboutCount"></textarea>
+                    <p class="hint" id="aboutCount"></p>
+                {% endcall %}
+                {% endcall %}
 
-                    {% call row('default_task_minutes', 'Estimated length', 'How long a task is assumed to take.', 'duration minutes effort') %}
-                        {{ number('default_task_minutes', 5, 480, 'min') }}
-                    {% endcall %}
+                {% call group('What it gets to see') %}
+                {% call row('ai_sees', 'With each message', 'It answers better the more it knows. What you turn off isn’t sent along, and it tells you when it would need it.', 'privacy data context tasks deadlines week calendar focus share') %}
+                    {{ checks('ai_sees', [('ai_sees_tasks', 'My tasks and deadlines'), ('ai_sees_week', 'How full my week is'), ('ai_sees_focus', 'My focus times')]) }}
+                {% endcall %}
+                {% endcall %}
 
-                    {% call row('default_due_time', 'Due time', 'The time of day when a task has a date but no time.', 'deadline hour') %}
-                        <input type="time" id="f-default_due_time" class="field field-time" data-setting="default_due_time" data-kind="text" aria-describedby="d-default_due_time">
-                    {% endcall %}
-
-                    {% call row('default_subject', 'Course', 'Tasks without a course are filed under this name.', 'subject class category') %}
-                        {{ text('default_subject', maxlength=40) }}
-                    {% endcall %}
-                </div>
-                <p class="s-preview" id="plannerPreview" aria-live="polite" data-keywords="preview new task defaults"></p>
-            </section>
-
-            <!-- ---------- AI ASSISTANT ---------- -->
-            <section class="s-section" id="ai" data-section="ai" aria-labelledby="h-ai">
-                {{ sectionHead('ai', 'Syllabix AI', 'Shape how Syllabix AI talks to you and when it schedules your work.', true) }}
-                <div class="s-rows">
-                    {% call row('ai_tone', 'Coaching style', 'How firm Syllabix AI is about deadlines.', 'persona tone strict supportive gentle coach') %}
-                        {{ segmented('ai_tone', [('supportive', 'Supportive'), ('balanced', 'Balanced'), ('strict', 'Strict')]) }}
-                    {% endcall %}
-
-                    {% call row('ai_detail', 'Answer length', 'Short answers, or a full explanation of its reasoning.', 'verbose concise detailed brief') %}
-                        {{ segmented('ai_detail', [('concise', 'Concise'), ('balanced', 'Balanced'), ('detailed', 'Detailed')]) }}
-                    {% endcall %}
-
-                    {% call row('work_start', 'Study window', 'Study blocks are only planned inside these hours (your local time).', 'hours schedule availability work start finish end') %}
-                        <div class="time-pair">
-                            <input type="time" id="f-work_start" class="field field-time" data-setting="work_start" data-kind="text" aria-label="Start of study window">
-                            <span aria-hidden="true">to</span>
-                            <input type="time" id="f-work_end" class="field field-time" data-setting="work_end" data-kind="text" aria-label="End of study window">
-                        </div>
-                        <p class="field-error" data-error-for="work_end" role="alert" hidden></p>
-                        <p class="hint" id="windowSummary"></p>
-                    {% endcall %}
-
-                    {% call row('ai_about', 'About you', 'Anything that helps it plan better: your courses, exam dates, when you’re most alert. It is sent with your requests.', 'background context profile exams grade school') %}
-                        <textarea id="f-ai_about" class="field" data-setting="ai_about" data-kind="text" rows="5" maxlength="500"
-                                  placeholder="e.g. 11th grade, AP Chemistry exam in May. I focus best before noon." aria-describedby="d-ai_about aboutCount"></textarea>
-                        <p class="hint" id="aboutCount" aria-live="polite"></p>
-                    {% endcall %}
-
-                    {% call row('ai_usage', 'Usage today', 'The number of messages a day is limited, so that Syllabix AI is there for everybody.', 'limit quota requests rate') %}
-                        <div class="meter" role="progressbar" aria-labelledby="l-ai_usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="aiMeter">
-                            <span id="aiMeterFill"></span>
-                        </div>
-                        <p class="hint" id="aiUsageText">Loading…</p>
-                    {% endcall %}
-
-                    {% call row('ai_history', 'Chat history', 'Your conversations are stored in your account, so you can continue them on any device. This deletes all of them.', 'conversation messages delete clear privacy') %}
-                        <button type="button" class="sbtn sbtn-danger-quiet" data-clear="chat-history"
-                                data-title="Clear chat history?" data-body="All your conversations with Syllabix AI will be deleted for good, on every device. Tasks and events it created are kept.">Clear chat history</button>
-                    {% endcall %}
-                </div>
-            </section>
-
-            <!-- ---------- INTEGRATIONS ---------- -->
-            <section class="s-section" id="integrations" data-section="integrations" aria-labelledby="h-integrations" data-own-account>
-                {{ sectionHead('integrations', 'Calendars', 'The other calendars that Syllabix works with.') }}
-                <div class="s-rows">
-                    {% call row('google', 'Google Calendar', 'Pull your Google events into the calendar and push events you create here back to Google.', 'sync gcal connect account') %}
-                        <div class="status-line">
-                            <span class="pill" id="gcalPill" data-state="loading">Checking…</span>
-                            <span class="hint" id="gcalDetail"></span>
-                        </div>
-                        <div class="button-row">
-                            <button type="button" class="sbtn sbtn-primary" id="gcalConnect" hidden>Connect</button>
-                            <button type="button" class="sbtn sbtn-secondary" id="gcalSync" hidden>Sync now</button>
-                            <button type="button" class="sbtn sbtn-quiet" id="gcalDisconnect" hidden>Disconnect</button>
-                        </div>
-                    {% endcall %}
-
-                    {% call row('calendars', 'Other calendars', 'Outlook, iCloud, and links or files from your school (.ics). You add and remove them on the calendar page.', 'sync outlook microsoft apple icloud ics canvas feed subscribe connect') %}
-                        <ul class="calendar-lines" id="otherCalendars"><li class="hint">Checking…</li></ul>
-                        <a class="sbtn sbtn-secondary" href="/calendar?calendars=1">Open my calendars</a>
-                    {% endcall %}
-                </div>
+                {% call group('Your chats') %}
+                {% call row('ai_follow_ups', 'Suggested replies', 'Buttons below an answer with what you could ask next.', 'follow-up follow ups buttons suggestions') %}
+                    {{ switch('ai_follow_ups') }}
+                {% endcall %}
+                {% call row('ai_enter_sends', 'Enter sends the message', 'Turned off, Enter starts a new line, and Ctrl Enter (on a Mac ⌘ Enter) sends.', 'keyboard return new line send') %}
+                    {{ switch('ai_enter_sends') }}
+                {% endcall %}
+                {% call row('ai_keep_days', 'Keep chats for', 'Older conversations are deleted for good. The days count from the last message.', 'history delete automatically privacy days retention') %}
+                    {{ select('ai_keep_days', [('forever', 'As long as I have my account'), ('90', '90 days'), ('30', '30 days'), ('7', '7 days')]) }}
+                {% endcall %}
+                {% call row('ai_history', 'Chat history', 'Your conversations are stored in your account, so you can continue them on any device. This deletes all of them.', 'conversation messages delete clear privacy') %}
+                    <button type="button" class="sbtn sbtn-danger-quiet" data-clear="chat-history"
+                            data-title="Clear chat history?" data-body="All your conversations with Syllabix AI will be deleted for good, on every device. Tasks and events it created are kept.">Clear chat history</button>
+                {% endcall %}
+                {% call row('ai_usage', 'Usage today', 'The number of messages a day is limited, so that Syllabix AI is there for everybody.', 'limit quota requests rate') %}
+                    <div class="meter" role="progressbar" aria-labelledby="l-ai_usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="aiMeter">
+                        <span id="aiMeterFill"></span>
+                    </div>
+                    <p class="hint" id="aiUsageText">Loading…</p>
+                {% endcall %}
+                {% endcall %}
             </section>
 
             <!-- ---------- SECURITY ---------- -->
-            <section class="s-section" id="security" data-section="security" aria-labelledby="h-security" data-own-account>
-                {{ sectionHead('security', 'Security', 'Keep your account yours.') }}
-                <div class="s-rows">
-                    {% call row('password', 'Change password', 'You stay logged in here. Every other device is logged out.', 'credentials passphrase secret') %}
-                        {% if not has_password %}
-                        <p class="mini-label">You log in with Google, so this account has no password yet. To set one, use <a href="/forgot-password">Forgot password</a>. It works through a link in an email.</p>
-                        {% endif %}
-                        <form id="passwordForm" class="stack" autocomplete="off" novalidate{% if not has_password %} hidden{% endif %}>
-                            <input type="text" name="username" value="{{ settings_data.username }}" autocomplete="username" hidden>
-                            <div class="stack-item">
-                                <label class="mini-label" for="pw-current">Current password</label>
-                                <input type="password" id="pw-current" class="field" autocomplete="current-password" required>
-                                <p class="field-error" data-error-for="current_password" role="alert" hidden></p>
-                            </div>
-                            <div class="stack-item">
-                                <label class="mini-label" for="pw-new">New password</label>
-                                <input type="password" id="pw-new" class="field" autocomplete="new-password" required aria-describedby="pwRules">
-                                <p class="field-error" data-error-for="new_password" role="alert" hidden></p>
-                            </div>
-                            <ul class="rules" id="pwRules" aria-label="Password requirements">
-                                <li data-rule="len">12 or more characters</li>
-                                <li data-rule="upper">An uppercase letter</li>
-                                <li data-rule="lower">A lowercase letter</li>
-                                <li data-rule="digit">A number</li>
-                                <li data-rule="symbol">A symbol</li>
-                            </ul>
-                            <div class="stack-item">
-                                <label class="mini-label" for="pw-confirm">Confirm new password</label>
-                                <input type="password" id="pw-confirm" class="field" autocomplete="new-password" required>
-                                <p class="field-error" data-error-for="confirm_password" role="alert" hidden></p>
-                            </div>
-                            <div class="button-row">
-                                <button type="submit" class="sbtn sbtn-primary" id="passwordSubmit">Update password</button>
-                                <button type="button" class="sbtn sbtn-quiet" id="pwToggle" aria-pressed="false">Show passwords</button>
-                            </div>
-                        </form>
-                    {% endcall %}
+            <section class="s-section" data-section="security" aria-labelledby="h-security" data-own-account hidden>
+                {{ sectionHead('security', 'Security', 'Keep your account yours.', restorable=false) }}
+                {% call row('password', 'Change password', 'You stay logged in here. Every other device is logged out.', 'credentials passphrase secret') %}
+                    {% if not has_password %}
+                    <p class="mini-label">You log in with Google, so this account has no password yet. To set one, use <a href="/forgot-password">Forgot password</a>. It works through a link in an email.</p>
+                    {% endif %}
+                    <form id="passwordForm" class="stack" autocomplete="off" novalidate{% if not has_password %} hidden{% endif %}>
+                        <input type="text" name="username" value="{{ settings_data.username }}" autocomplete="username" hidden>
+                        <div class="stack-item">
+                            <label class="mini-label" for="pw-current">Current password</label>
+                            <input type="password" id="pw-current" class="field" autocomplete="current-password" required>
+                            <p class="field-error" data-error-for="current_password" role="alert" hidden></p>
+                        </div>
+                        <div class="stack-item">
+                            <label class="mini-label" for="pw-new">New password</label>
+                            <input type="password" id="pw-new" class="field" autocomplete="new-password" required aria-describedby="pwRules">
+                            <p class="field-error" data-error-for="new_password" role="alert" hidden></p>
+                        </div>
+                        <ul class="rules" id="pwRules" aria-label="Password requirements">
+                            <li data-rule="len">12 or more characters</li>
+                            <li data-rule="upper">An uppercase letter</li>
+                            <li data-rule="lower">A lowercase letter</li>
+                            <li data-rule="digit">A number</li>
+                            <li data-rule="symbol">A symbol</li>
+                        </ul>
+                        <div class="stack-item">
+                            <label class="mini-label" for="pw-confirm">Confirm new password</label>
+                            <input type="password" id="pw-confirm" class="field" autocomplete="new-password" required>
+                            <p class="field-error" data-error-for="confirm_password" role="alert" hidden></p>
+                        </div>
+                        <div class="button-row">
+                            <button type="submit" class="sbtn sbtn-primary" id="passwordSubmit">Update password</button>
+                            <button type="button" class="sbtn sbtn-quiet" id="pwToggle" aria-pressed="false">Show passwords</button>
+                        </div>
+                    </form>
+                {% endcall %}
 
-                    {% call row('revoke', 'Other devices', 'Log out everywhere else, for example if you used a shared computer.', 'sessions logout sign out devices browsers') %}
-                        <button type="button" class="sbtn sbtn-secondary" id="revokeSessions">Log out other devices</button>
-                    {% endcall %}
+                {% call row('revoke', 'Other devices', 'Log out everywhere else, for example if you used a shared computer.', 'sessions logout sign out devices browsers') %}
+                    <button type="button" class="sbtn sbtn-secondary" id="revokeSessions">Log out other devices</button>
+                {% endcall %}
 
-                    {% call row('signout', 'This device', 'End your session on this browser.', 'logout log out sign out') %}
-                        <form action="/logout" method="POST" class="inline-form">
-                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                            <button type="submit" class="sbtn sbtn-secondary">Log out</button>
-                        </form>
-                    {% endcall %}
-                </div>
+                {% call row('signout', 'This device', 'End your session on this browser.', 'logout log out sign out') %}
+                    <form action="/logout" method="POST" class="inline-form">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="sbtn sbtn-secondary">Log out</button>
+                    </form>
+                {% endcall %}
             </section>
 
             <!-- ---------- YOUR DATA ---------- -->
-            <section class="s-section" id="data" data-section="data" aria-labelledby="h-data">
-                {{ sectionHead('data', 'Your data', 'See what’s stored, take a copy, or clear it out.') }}
+            <section class="s-section" data-section="data" aria-labelledby="h-data" hidden>
+                {{ sectionHead('data', 'Your data', 'See what’s stored, take a copy, or clear it out.', restorable=false) }}
 
-                <dl class="usage-grid" id="usageGrid" data-keywords="usage totals stats storage how much">
+                {% call row('stored', 'What’s in your account', 'As of now.', 'usage totals stats storage how much tasks sessions minutes events badges', wide=true) %}
+                <dl class="usage-grid" id="usageGrid">
                     <div><dt>Open tasks</dt><dd data-usage="tasks_open">—</dd></div>
                     <div><dt>Completed tasks</dt><dd data-usage="tasks_completed">—</dd></div>
                     <div><dt>Focus sessions</dt><dd data-usage="focus_sessions">—</dd></div>
@@ -424,48 +694,58 @@
                     <div><dt>Calendar events</dt><dd data-usage="events">—</dd></div>
                     <div><dt>Badges</dt><dd data-usage="achievements">—</dd></div>
                 </dl>
+                {% endcall %}
 
-                <div class="s-rows">
-                    {% call row('export', 'Download a copy', 'Everything you’ve created in Syllabix. CSV opens in Excel or Sheets; JSON keeps full detail.', 'export backup csv json download gdpr') %}
-                        <div class="button-row">
-                            <a class="sbtn sbtn-secondary" href="/settings/export?format=csv" download>Download CSV</a>
-                            <a class="sbtn sbtn-secondary" href="/settings/export?format=json" download>Download JSON</a>
-                        </div>
-                    {% endcall %}
+                {% call group('Take a copy') %}
+                {% call row('export', 'Download a copy', 'Everything you’ve created in Syllabix. CSV opens in Excel or Sheets; JSON keeps full detail.', 'export backup csv json download gdpr') %}
+                    <div class="button-row">
+                        <a class="sbtn sbtn-secondary" href="/settings/export?format=csv" download>Download CSV</a>
+                        <a class="sbtn sbtn-secondary" href="/settings/export?format=json" download>Download JSON</a>
+                    </div>
+                {% endcall %}
 
-                    {% call row('export_tasks', 'Just your tasks', 'One clean table, or your deadlines and study blocks as a file for any calendar.', 'export tasks csv json ics calendar deadlines spreadsheet download') %}
-                        <div class="button-row">
-                            <a class="sbtn sbtn-secondary" href="/planner/export?format=csv" download>Tasks as CSV</a>
-                            <a class="sbtn sbtn-secondary" href="/planner/export?format=json" download>Tasks as JSON</a>
-                            <a class="sbtn sbtn-secondary" href="/calendar/export.ics" download>Calendar as .ics</a>
-                        </div>
-                    {% endcall %}
+                {% call row('export_tasks', 'Just your tasks', 'One clean table, or your deadlines and study blocks as a file for any calendar.', 'export tasks csv json ics calendar deadlines spreadsheet download') %}
+                    <div class="button-row">
+                        <a class="sbtn sbtn-secondary" href="/planner/export?format=csv" download>Tasks as CSV</a>
+                        <a class="sbtn sbtn-secondary" href="/planner/export?format=json" download>Tasks as JSON</a>
+                        <a class="sbtn sbtn-secondary" href="/calendar/export.ics" download>Calendar as .ics</a>
+                    </div>
+                {% endcall %}
 
-                    {% call row('clear_tasks','Completed tasks', 'Permanently delete every finished task, plus anything you previously deleted. Archived tasks stay.', 'delete remove clean up tidy') %}
-                        <button type="button" class="sbtn sbtn-danger-quiet" data-clear="completed-tasks"
-                                data-title="Delete completed tasks?" data-body="Finished tasks and previously deleted tasks will be removed for good. Your open tasks aren’t touched.">Delete completed tasks</button>
-                    {% endcall %}
+                {% endcall %}
 
-                    {% call row('clear_focus', 'Focus history', 'Remove all past focus sessions. Your totals, streaks and charts will reset.', 'sessions delete remove reset analytics') %}
-                        <button type="button" class="sbtn sbtn-danger-quiet" data-clear="focus-history"
-                                data-title="Clear focus history?" data-body="Every finished or abandoned focus session will be deleted, so your streaks and analytics start from zero. A session in progress is kept.">Clear focus history</button>
-                    {% endcall %}
+                {% call group('Clear out') %}
+                {% call row('all_settings', 'All settings', 'Puts every setting in every section back to how it was at first. Your name, address and time zone stay. You can look at it before you save it.', 'reset restore defaults everything start over') %}
+                    <button type="button" class="sbtn sbtn-secondary" data-restore="all">Restore all defaults</button>
+                {% endcall %}
 
-                    {% call row('clear_badges', 'Badges', 'Start over with your badges. You can earn every one of them again.', 'achievements reset trophies') %}
-                        <button type="button" class="sbtn sbtn-danger-quiet" data-clear="achievements"
-                                data-title="Reset badges?" data-body="All your badges will be removed. You can earn them again as you keep studying.">Reset badges</button>
-                    {% endcall %}
-                </div>
+                {% call row('clear_tasks', 'Completed tasks', 'Permanently delete every finished task, plus anything you previously deleted. Archived tasks stay.', 'delete remove clean up tidy') %}
+                    <button type="button" class="sbtn sbtn-danger-quiet" data-clear="completed-tasks"
+                            data-title="Delete completed tasks?" data-body="Finished tasks and previously deleted tasks will be removed for good. Your open tasks aren’t touched.">Delete completed tasks</button>
+                {% endcall %}
 
-                <div class="danger-zone" data-keywords="delete account close remove permanently" data-own-account>
+                {% call row('clear_focus', 'Focus history', 'Remove all past focus sessions. Your totals, streaks and charts will reset.', 'sessions delete remove reset analytics') %}
+                    <button type="button" class="sbtn sbtn-danger-quiet" data-clear="focus-history"
+                            data-title="Clear focus history?" data-body="Every finished or abandoned focus session will be deleted, so your streaks and analytics start from zero. A session in progress is kept.">Clear focus history</button>
+                {% endcall %}
+
+                {% call row('clear_badges', 'Badges', 'Start over with your badges. You can earn every one of them again.', 'achievements reset trophies') %}
+                    <button type="button" class="sbtn sbtn-danger-quiet" data-clear="achievements"
+                            data-title="Reset badges?" data-body="All your badges will be removed. You can earn them again as you keep studying.">Reset badges</button>
+                {% endcall %}
+
+                {% endcall %}
+
+                <div class="s-row danger-zone" data-row="delete_account" data-keywords="delete account close remove permanently" data-own-account>
                     <div>
                         <h3>Delete account</h3>
                         <p>Permanently removes your account, tasks, focus history, calendar events and connections. This can’t be undone.</p>
                     </div>
-                    <button type="button" class="sbtn sbtn-danger" id="deleteAccountBtn">Delete my account</button>
+                    <div class="s-row-control"><button type="button" class="sbtn sbtn-danger" id="deleteAccountBtn">Delete my account</button></div>
                 </div>
             </section>
         </main>
+    </div>
     </div>
 
     <!-- ================= UNSAVED-CHANGES TRAY ================= -->
@@ -528,11 +808,8 @@
     </dialog>
 
 {% include 'partials/page_close.html' %}
-    <script type="application/json" id="settings-data">{{ {"settings": settings_data} | tojson }}</script>
+    <script type="application/json" id="settings-data">{{ {"settings": settings_data, "defaults": defaults} | tojson }}</script>
+    <script src="{{ url_for('static', filename='chime.js') }}"></script>
     <script src="{{ url_for('static', filename='settings.js') }}"></script>
 </body>
 </html>
-
-
-
-

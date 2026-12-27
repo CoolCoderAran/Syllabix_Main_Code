@@ -23,8 +23,8 @@
     var FORM = ["title", "priority", "subject", "due_date", "due_time", "estimated_minutes", "recurrence", "notes"];
     var MOST_ELSEWHERE = 30;                                    // what a search shows from the other views
     var state = {
-        view: store("sp_planner_view") in VIEWS ? store("sp_planner_view") : prefs.demo ? "next7" : "today",      // a guest comes to see a week, also at 11 PM
-        sort: store("sp_planner_sort") in SORTS ? store("sp_planner_sort") : "mcts",
+        view: [prefs.planner_view, store("sp_planner_view"), prefs.demo ? "next7" : "today"].filter(function (v) { return v in VIEWS; })[0],      // a guest comes to see a week, also at 11 PM
+        sort: [prefs.planner_sort, store("sp_planner_sort"), "mcts"].filter(function (s) { return s in SORTS; })[0],
         allRules: [], risk: null,
         filters: { priority: new Set(), course: new Set(), rule: new Set() },
         query: "", typed: "", tag: "", parsed: null, aiParsed: null, aiText: "",

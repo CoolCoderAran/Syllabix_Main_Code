@@ -49,8 +49,9 @@
                 element: "#inspector",
                 popover: {
                     title: "Energy & advice",
-                    description: "Tell Syllabix how much energy you have today, and your day follows. Below it: your deadline " +
-                        "pressure, pacing advice and your focus time, all built from your real tasks, events and focus sessions.",
+                    description: (document.getElementById("energy").hidden ? "Your " :
+                        "Tell Syllabix how much energy you have today, and your day follows. Below it: your ") +
+                        "deadline pressure, pacing advice and your focus time, all built from your real tasks, events and focus sessions.",
                     side: "left", align: "start",
                     doneBtnText: "Keep exploring"
                 },

@@ -1,20 +1,18 @@
-"""User settings: schema, validation, persistence and the /api/settings routes.
+"""User settings: the list of them all, how they are kept, and the /api/settings routes.
 
-Design
-------
-* Account-level values that already had their own columns (display name,
-  email, timezone, default focus/break length, AI tone) stay in those columns.
-* Everything else lives in ``users.preferences`` (JSONB), validated against the
-  ``PREFERENCES`` schema below, so adding a setting means adding one schema
-  entry instead of a migration.
-* The browser never decides what is valid: every key goes through ``_coerce``.
+A new setting takes an entry in ``SETTINGS``, a control in templates/settings.html and the one place in the app where it counts.
+Everything else follows from the entry: what may be saved, what it is at first and goes back to, the limits of its field and
+whether every page gets to know it. Its default is what the app does without it.
+
+Most of them are kept in ``users.preferences`` (JSONB). ``stored`` names the table of those that have a column of their own.
+The browser never decides what is valid: every value goes through ``_coerce``.
 """
 
 import csv
 import io
 import json
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from flask import Blueprint, Response, current_app, g, jsonify, request, session
 from psycopg.errors import UniqueViolation
@@ -23,11 +21,13 @@ from werkzeug.security import check_password_hash, generate_password_hash
 import achievements
 import db
 import email_service
+import newsletter_list
 import password_reset
+import study_hours
 import throttle
 from api import api_error, json_body
 from auth import get_authenticated_user_id, is_guest, require_auth
-from timezones import user_zone, utc_iso, zone
+from timezones import minutes_of_day, parse_day, user_zone, utc_iso, zone
 from validator import email_is_plausible
 
 settings_bp = Blueprint("settings_api", __name__)
@@ -45,96 +45,174 @@ DEFAULT_THEME = "obsidian"
 LEGACY_THEMES = {"nordic": DEFAULT_THEME}
 
 # ---------------------------------------------------------------------------
-# Schema
+# The list
 # ---------------------------------------------------------------------------
 
-# Settings stored in dedicated users columns.
-CORE_FIELDS = {
-    "display_name": {"type": "text", "maxlen": 100, "default": ""},
-    "email": {"type": "email"},
-    "timezone": {"type": "timezone", "default": "UTC"},
-    "default_focus_mins": {"type": "int", "min": 1, "max": 240, "default": 25},
-    "break_mins": {"type": "int", "min": 1, "max": 60, "default": 5},
-    "ai_tone": {
-        "type": "choice",
-        "choices": ("supportive", "balanced", "strict"),
-        "default": "balanced",
-    },
+
+def _choice(*choices, default, **more):
+    return {"type": "choice", "choices": choices, "default": default, **more}
+
+
+def _flag(default):
+    return {"type": "bool", "default": default}
+
+
+def _whole(low, high, default, **more):
+    return {"type": "int", "min": low, "max": high, "default": default, **more}
+
+
+def _time(default, **more):
+    return {"type": "time", "default": default, **more}
+
+
+def _text(maxlen, default="", **more):
+    return {"type": "text", "maxlen": maxlen, "default": default, **more}
+
+
+def _section(section, public=(), **settings):
+    """``public``: what every page gets to know (as JSON, see prefs.js), or True for all of them."""
+    return {key: {"stored": "preferences", **spec, "section": section, "public": public is True or key in public} for key, spec in settings.items()}
+
+
+ACCOUNT = {"stored": "users"}
+PLAN = {"stored": "user_schedule_prefs"}
+SETTINGS = {
+    **_section(
+        "profile", public=("display_name",),
+        display_name=_text(100, **ACCOUNT, restorable=False),
+        email={"type": "email", "default": "", **ACCOUNT, "restorable": False},
+        newsletter_subscribed={**_flag(False), **ACCOUNT, "restorable": False},
+    ),
+    **_section(
+        "general", public=True,
+        start_page=_choice("dashboard", "planner", "calendar", "ai", "focus", "analytics", default="dashboard"),
+        analytics_range=_choice("last", "7d", "30d", "term", "all", default="last"),
+        timezone={"type": "timezone", "default": "UTC", **ACCOUNT, "restorable": False},
+        time_format=_choice("12h", "24h", default="12h"),
+        week_start=_choice("sunday", "monday", default="sunday"),
+        keyboard_shortcuts=_flag(True),
+        message_seconds=_whole(5, 30, 5),
+    ),
+    **_section(
+        "appearance", public=True,
+        theme=_choice(*THEMES, "auto", default=DEFAULT_THEME),
+        night_theme=_choice("obsidian", "glass", "midnight", default="obsidian"),        # when "auto" is dark
+        accent=_choice("theme", "indigo", "blue", "cyan", "purple", "pink", "graphite", default="theme"),
+        typeface=_choice("syllabix", "readable", "device", default="syllabix"),
+        interface_size=_choice("small", "default", "large", "xlarge", default="default"),
+        high_contrast=_flag(False),
+        reduce_motion=_flag(False),
+    ),
+    **_section(
+        "dashboard", public=True,
+        dashboard_show_pending=_flag(True),
+        dashboard_show_focus_today=_flag(True),
+        dashboard_show_streak=_flag(True),
+        dashboard_show_events_today=_flag(True),
+        dashboard_show_completed=_flag(True),
+        dashboard_show_reset=_flag(True),
+        dashboard_show_events=_flag(True),
+        dashboard_show_energy=_flag(True),
+        dashboard_show_pressure=_flag(True),
+        dashboard_show_pacing=_flag(True),
+        dashboard_show_velocity=_flag(True),
+        dashboard_show_next_up=_flag(True),
+        dashboard_show_ai_tip=_flag(True),
+    ),
+    **_section(                         # study_hours.py makes the hours of a day out of the first six
+        "scheduling",
+        work_start=_time("08:00"),
+        work_end=_time("22:00"),
+        work_days={"type": "days", "default": "0,1,2,3,4,5,6", **PLAN},             # Monday = 0
+        day_hours={"type": "hours", "default": {}},                                 # {"5": ["10:00", "18:00"]}: days with hours of their own
+        rest_start=_time("", allow_empty=True),
+        rest_end=_time("", allow_empty=True),
+        peak_start=_time("09:00", **PLAN),
+        peak_end=_time("12:00", **PLAN),
+        block_minutes=_whole(15, 180, 50, **PLAN),
+        buffer_minutes=_whole(10, 120, 15, **PLAN),
+        max_daily_minutes=_whole(30, 960, 240, **PLAN),
+        horizon_days=_whole(1, 60, 14, **PLAN),
+        semester_start_date={"type": "date", "default": "", **PLAN},
+        study_mode=_choice(*db.STUDY_MODES, default="balanced", **ACCOUNT),
+        learn_from_sessions=_flag(True),
+        review_target=_whole(80, 97, 90),
+    ),
+    **_section(
+        "planner", public=True,
+        default_priority=_whole(1, 3, 2),
+        default_task_minutes=_whole(5, 480, 30),
+        default_due_time=_time("23:59"),
+        default_subject=_text(40, "General", allow_empty=False),
+        planner_view=_choice("last", "today", "next7", "active", default="last"),
+        planner_sort=_choice("last", "mcts", "due", "priority", default="last"),
+        late_days=_whole(1, 30, 3),
+    ),
+    **_section(
+        "calendar", public=True,
+        calendar_view=_choice("last", "day", "week", "month", "agenda", default="last"),
+        calendar_weekends=_flag(True),
+        calendar_hours=_choice("compact", "standard", "roomy", default="standard"),
+        event_minutes=_whole(5, 480, 60),
+        calendar_snap=_whole(5, 30, 15),
+        calendar_done_tasks=_flag(True),
+    ),
+    **_section(
+        "focus", public=True,
+        default_focus_mins=_whole(1, 240, 25, **ACCOUNT),
+        break_mins=_whole(1, 60, 5, **ACCOUNT),
+        long_break_mins=_whole(5, 90, 15),
+        long_break_every=_whole(2, 10, 4),
+        focus_timer=_choice("last", "pomodoro", "deepwork", "quickburst", "examcrunch", "countdown", "flowtime", default="last"),
+        deepwork_mins=_whole(1, 240, 90),
+        deepwork_break=_whole(1, 60, 15),
+        quickburst_mins=_whole(1, 240, 15),
+        quickburst_break=_whole(1, 60, 3),
+        examcrunch_mins=_whole(1, 240, 50),
+        examcrunch_break=_whole(1, 60, 10),
+        countdown_mins=_whole(1, 600, 45),
+        extend_mins=_whole(1, 60, 5),
+        auto_start_breaks=_flag(False),
+        auto_start_focus=_flag(False),
+        daily_goal_mins=_whole(10, 720, 120),
+        focus_full_view=_flag(True),
+        focus_checkin=_flag(True),
+        focus_overrun=_flag(True),
+        keep_awake=_flag(False),
+        timer_in_title=_flag(False),
+        focus_sound=_choice("none", "pink", "brown", "rain", "cafe", "fire", "beta", default="none"),
+        focus_sound_volume=_whole(0, 100, 100),
+        sound_enabled=_flag(True),
+        sound_volume=_whole(0, 100, 60),
+        chime_times=_whole(1, 5, 1),
+        notify_timer_end=_flag(False),
+    ),
+    **_section(
+        "ai", public=("ai_follow_ups", "ai_enter_sends"),
+        ai_tone=_choice("supportive", "balanced", "strict", default="balanced", **ACCOUNT),
+        ai_detail=_choice("concise", "balanced", "detailed", default="balanced"),
+        ai_language=_choice("auto", "en", "es", "fr", "de", "it", "pt", "zh", "ja", "ko", "hi", "ar", "ru", "vi", "tl", default="auto"),
+        ai_about=_text(500, multiline=True),
+        ai_sees_tasks=_flag(True),
+        ai_sees_week=_flag(True),
+        ai_sees_focus=_flag(True),
+        ai_follow_ups=_flag(True),
+        ai_enter_sends=_flag(True),
+        ai_keep_days=_choice("forever", "90", "30", "7", default="forever"),
+    ),
 }
 
-# Settings stored in users.preferences (JSONB).
-PREFERENCES = {
-    # Appearance & regional
-    "theme": {"type": "choice", "choices": THEMES, "default": DEFAULT_THEME},
-    "interface_size": {
-        "type": "choice", "choices": ("small", "default", "large"), "default": "default",
-    },
-    "reduce_motion": {"type": "bool", "default": False},
-    "time_format": {"type": "choice", "choices": ("12h", "24h"), "default": "12h"},
-    "week_start": {"type": "choice", "choices": ("sunday", "monday"), "default": "sunday"},
-    # Focus timer
-    "long_break_mins": {"type": "int", "min": 5, "max": 90, "default": 15},
-    "long_break_every": {"type": "int", "min": 2, "max": 10, "default": 4},
-    "auto_start_breaks": {"type": "bool", "default": False},
-    "auto_start_focus": {"type": "bool", "default": False},
-    "daily_goal_mins": {"type": "int", "min": 10, "max": 720, "default": 120},
-    "sound_enabled": {"type": "bool", "default": True},
-    "sound_volume": {"type": "int", "min": 0, "max": 100, "default": 60},
-    "notify_timer_end": {"type": "bool", "default": False},
-    # Planner defaults
-    "default_priority": {"type": "int", "min": 1, "max": 3, "default": 2},
-    "default_task_minutes": {"type": "int", "min": 5, "max": 480, "default": 30},
-    "default_due_time": {"type": "time", "default": "23:59"},
-    "default_subject": {"type": "text", "maxlen": 40, "default": "General", "allow_empty": False},
-    # AI assistant
-    "ai_detail": {
-        "type": "choice", "choices": ("concise", "balanced", "detailed"), "default": "balanced",
-    },
-    "ai_about": {"type": "text", "maxlen": 500, "multiline": True, "default": ""},
-    "work_start": {"type": "time", "default": "08:00"},
-    "work_end": {"type": "time", "default": "22:00"},
-    # Dashboard
-    "dashboard_show_ai_tip": {"type": "bool", "default": True},
-    "dashboard_show_events": {"type": "bool", "default": True},
-}
+# What "Restore defaults" goes back to: nothing for what only the student can know, such as their name.
+RESTORABLE = {key: spec["default"] for key, spec in SETTINGS.items() if spec.get("restorable", True)}
 
-# Which keys each "Reset section to defaults" button restores.
-SECTIONS = {
-    "appearance": [
-        "theme", "interface_size", "reduce_motion", "time_format", "week_start",
-        "dashboard_show_ai_tip", "dashboard_show_events",
-    ],
-    "focus": [
-        "default_focus_mins", "break_mins", "long_break_mins", "long_break_every",
-        "auto_start_breaks", "auto_start_focus", "daily_goal_mins",
-        "sound_enabled", "sound_volume", "notify_timer_end",
-    ],
-    "planner": ["default_priority", "default_task_minutes", "default_due_time", "default_subject"],
-    "ai": ["ai_tone", "ai_detail", "ai_about", "work_start", "work_end"],
-}
-
-# Keys safe to expose to every page (no email, no free-text about-me).
-PUBLIC_KEYS = (
-    "display_name", "timezone", "default_focus_mins", "break_mins",
-    "theme", "interface_size", "reduce_motion", "time_format", "week_start",
-    "long_break_mins", "long_break_every", "auto_start_breaks", "auto_start_focus",
-    "daily_goal_mins", "sound_enabled", "sound_volume", "notify_timer_end",
-    "default_priority", "default_task_minutes", "default_due_time", "default_subject",
-    "dashboard_show_ai_tip", "dashboard_show_events",
-)
-
-
-def _spec(key):
-    return CORE_FIELDS.get(key) or PREFERENCES.get(key)
+# From, to, and how many minutes there have to be in between.
+SPANS = (("work_start", "work_end", 30), ("peak_start", "peak_end", 15), ("rest_start", "rest_end", 15))
+LEAST_HOURS = SPANS[0][2]
 
 
 def defaults():
-    """Default value for every non-account setting."""
-    values = {key: spec["default"] for key, spec in PREFERENCES.items()}
-    for key, spec in CORE_FIELDS.items():
-        if "default" in spec:
-            values[key] = spec["default"]
-    return values
+    """What every setting is at first."""
+    return {key: spec["default"] for key, spec in SETTINGS.items()}
 
 
 # ---------------------------------------------------------------------------
@@ -145,62 +223,98 @@ _TRUE = {"true", "1", "on", "yes"}
 _FALSE = {"false", "0", "off", "no"}
 
 
-def _coerce(key, value):
-    """Return ``(clean_value, error)`` for one setting."""
-    spec = _spec(key)
-    kind = spec["type"]
+def _span_error(start, end, least):
+    minutes = minutes_of_day(end) - minutes_of_day(start)
+    if minutes <= 0:
+        return "Finish time must be after the start time."
+    return f"That has to be at least {least} minutes." if minutes < least else None
 
-    if kind == "bool":
-        if isinstance(value, bool):
-            return value, None
-        if isinstance(value, int) and value in (0, 1):
-            return bool(value), None
-        text = str(value).strip().lower()
-        if text in _TRUE:
-            return True, None
-        if text in _FALSE:
-            return False, None
-        return None, "Choose on or off."
 
-    if kind == "int":
-        if isinstance(value, bool):
-            return None, "Enter a whole number."
-        try:
-            number = float(str(value).strip())
-        except (TypeError, ValueError):
-            return None, "Enter a whole number."
-        if not number.is_integer():                 # nor are nan and inf
-            return None, "Enter a whole number."
-        number = int(number)
-        if not spec["min"] <= number <= spec["max"]:
-            return None, f"Enter a number from {spec['min']} to {spec['max']}."
-        return number, None
+def _coerce_bool(spec, value):
+    if isinstance(value, bool):
+        return value, None
+    if isinstance(value, int) and value in (0, 1):
+        return bool(value), None
+    text = str(value).strip().lower()
+    if text in _TRUE:
+        return True, None
+    if text in _FALSE:
+        return False, None
+    return None, "Choose on or off."
 
-    if kind == "choice":
-        text = str(value).strip().lower()
-        if text not in spec["choices"]:
-            return None, "Pick one of the available options."
+
+def _coerce_int(spec, value):
+    if isinstance(value, bool):
+        return None, "Enter a whole number."
+    try:
+        number = float(str(value).strip())
+    except (TypeError, ValueError):
+        return None, "Enter a whole number."
+    if not number.is_integer():                 # nor are nan and inf
+        return None, "Enter a whole number."
+    number = int(number)
+    if not spec["min"] <= number <= spec["max"]:
+        return None, f"Enter a number from {spec['min']} to {spec['max']}."
+    return number, None
+
+
+def _coerce_choice(spec, value):
+    text = str(value).strip().lower()
+    return (text, None) if text in spec["choices"] else (None, "Pick one of the available options.")
+
+
+def _coerce_time(spec, value):
+    text = str(value or "").strip()
+    if TIME_RE.match(text) or (not text and spec.get("allow_empty")):
         return text, None
+    return None, "Enter a time like 09:30."
 
-    if kind == "time":
-        text = str(value).strip()
-        if not TIME_RE.match(text):
-            return None, "Enter a time like 09:30."
-        return text, None
 
-    if kind == "timezone":
-        text = str(value).strip()
-        if zone(text) is None:
-            return None, "That time zone isn’t known. Try a name like America/New_York."
-        return text, None
+def _coerce_date(spec, value):
+    text = str(value or "").strip()
+    try:
+        return (parse_day(text).isoformat() if text else ""), None
+    except ValueError:
+        return None, "Enter a day like 2027-01-11."
 
-    if kind == "email":
-        text = str(value).strip().lower()
-        if not email_is_plausible(text):
-            return None, "Enter a valid email address."
-        return text, None
 
-    text = CONTROL_CHARS_RE.sub("", str(value if value is not None else ""))        # kind == "text"
+def _coerce_days(spec, value):
+    items = value if isinstance(value, list) else str(value).split(",")
+    try:
+        days = sorted({int(str(item).strip()) for item in items if str(item).strip()})
+    except ValueError:
+        return None, "Pick the days from Monday (0) to Sunday (6)."
+    if any(not 0 <= day <= 6 for day in days):
+        return None, "Pick the days from Monday (0) to Sunday (6)."
+    return (",".join(map(str, days)), None) if days else (None, "Pick at least one day.")
+
+
+def _coerce_hours(spec, value):
+    if not isinstance(value, dict) or any(day not in tuple("0123456") for day in value):
+        return None, "Pick the days from Monday (0) to Sunday (6)."
+    hours = {}
+    for day in sorted(value):
+        span = value[day] if isinstance(value[day], list) and len(value[day]) == 2 else ("", "")
+        times = all(isinstance(time, str) and TIME_RE.match(time) for time in span)
+        error = _span_error(*span, LEAST_HOURS) if times else "Enter a time like 09:30."
+        if error:
+            return None, f"{study_hours.DAY_NAMES[int(day)]}: {error}"
+        hours[day] = list(span)
+    return hours, None
+
+
+def _coerce_timezone(spec, value):
+    text = str(value).strip()
+    return (text, None) if zone(text) else (None, "That time zone isn’t known. Try a name like America/New_York.")
+
+
+def _coerce_email(spec, value):
+    text = str(value).strip().lower()
+    return (text, None) if email_is_plausible(text) else (None, "Enter a valid email address.")
+
+
+def _coerce_text(spec, value):
+    text = CONTROL_CHARS_RE.sub("", str(value if value is not None else ""))
     if not spec.get("multiline"):
         text = " ".join(text.split())
     text = text.strip()
@@ -211,60 +325,70 @@ def _coerce(key, value):
     return text, None
 
 
-def _clean_stored_prefs(raw):
-    """Merge stored JSON with defaults, discarding anything that no longer validates."""
-    if isinstance(raw, str):
-        try:
-            raw = json.loads(raw)
-        except ValueError:
-            raw = {}
-    if not isinstance(raw, dict):
-        raw = {}
+_COERCE = {"bool": _coerce_bool, "int": _coerce_int, "choice": _coerce_choice, "time": _coerce_time, "date": _coerce_date, "days": _coerce_days,
+           "hours": _coerce_hours, "timezone": _coerce_timezone, "email": _coerce_email, "text": _coerce_text}
 
-    if raw.get("theme") in LEGACY_THEMES:
-        raw = {**raw, "theme": LEGACY_THEMES[raw["theme"]]}
 
-    prefs = {}
-    for key, spec in PREFERENCES.items():
-        if key in raw:
-            value, error = _coerce(key, raw[key])
-            prefs[key] = spec["default"] if error else value
+def _coerce(key, value):
+    """Return ``(clean_value, error)`` for one setting."""
+    spec = SETTINGS[key]
+    return _COERCE[spec["type"]](spec, value)
+
+
+def _check_spans(values, changed, wrong):
+    """``{key: error}`` for hours that end before they begin, or that only have one end."""
+    errors = {}
+    for first, last, least in SPANS:
+        if not {first, last} & changed or {first, last} & wrong:
+            continue
+        start, end = values[first], values[last]
+        if start and end:
+            error = _span_error(start, end, least)
         else:
-            prefs[key] = spec["default"]
-    return prefs
+            error = "Enter both times, or neither." if start or end else None
+        if error:
+            errors[last] = error
+    hours = [key for key in ("rest_end", "rest_start", "work_end", "work_start", "day_hours", "work_days") if key in changed]
+    if hours and not errors and not study_hours.widest(values)[2]:
+        errors[hours[0]] = "That leaves no time to study."
+    return errors
 
 
 # ---------------------------------------------------------------------------
 # Persistence
 # ---------------------------------------------------------------------------
 
+_COLUMNS = {key: spec["stored"] for key, spec in SETTINGS.items() if spec["stored"] != "preferences"}
+_READ = "SELECT u.username, u.created_at, u.preferences, {} FROM users u LEFT JOIN user_schedule_prefs p ON p.user_id = u.id WHERE u.id = %s".format(
+    ", ".join(f"{'u' if table == 'users' else 'p'}.{key}" for key, table in _COLUMNS.items()))
+
+
+def _clean_stored_prefs(raw):
+    """Merge stored JSON with defaults, discarding anything that no longer validates."""
+    raw = raw if isinstance(raw, dict) else {}
+    if raw.get("theme") in LEGACY_THEMES:
+        raw = {**raw, "theme": LEGACY_THEMES[raw["theme"]]}
+
+    prefs = {}
+    for key, spec in SETTINGS.items():
+        if key in _COLUMNS:
+            continue
+        value, error = _coerce(key, raw[key]) if key in raw else (spec["default"], None)
+        prefs[key] = spec["default"] if error else value
+    return prefs
+
+
 def get_settings(conn, user_id):
     """Return the complete settings dict for ``user_id`` (or None if missing)."""
-    row = conn.execute(
-        """SELECT username, email, display_name, default_focus_mins, break_mins,
-                  ai_tone, timezone, preferences, created_at
-             FROM users WHERE id = %s""",
-        (user_id,),
-    ).fetchone()
+    row = conn.execute(_READ, (user_id,)).fetchone()
     if row is None:
         return None
-
     settings = _clean_stored_prefs(row["preferences"])
-    settings.update({
-        "username": row["username"],
-        "email": row["email"] or "",
-        "display_name": row["display_name"] or "",
-        "timezone": row["timezone"] or "UTC",
-        "default_focus_mins": row["default_focus_mins"] if row["default_focus_mins"] is not None else 25,
-        "break_mins": row["break_mins"] if row["break_mins"] is not None else 5,
-        "ai_tone": row["ai_tone"] or "balanced",
-        "member_since": utc_iso(row["created_at"]),
-    })
+    for key in _COLUMNS:
+        value = row[key].isoformat() if isinstance(row[key], date) else row[key]
+        settings[key] = SETTINGS[key]["default"] if value is None else value
+    settings.update(username=row["username"], member_since=utc_iso(row["created_at"]))
     return settings
-
-
-def _public(settings):
-    return {key: settings[key] for key in PUBLIC_KEYS if key in settings}
 
 
 def uses_24h(conn, user_id):
@@ -280,41 +404,59 @@ def request_prefs():
     if cached is not None:
         return cached
 
-    prefs = {key: value for key, value in defaults().items() if key in PUBLIC_KEYS}
-    prefs["authenticated"] = prefs["demo"] = False
-
+    settings, authenticated = defaults(), False
     try:
         user_id = get_authenticated_user_id()
-        if user_id is not None:
-            settings = get_settings(db.get_db(), user_id)
-            if settings:
-                prefs = _public(settings)
-                prefs["authenticated"], prefs["demo"] = True, is_guest()
+        found = get_settings(db.get_db(), user_id) if user_id is not None else None
+        if found:
+            settings, authenticated = found, True
     except Exception as exc:  # noqa: BLE001
         if not db.unreachable(exc):             # that is in the log already, once for every request
             current_app.logger.exception("Could not load user preferences for request")
 
+    prefs = {key: settings[key] for key, spec in SETTINGS.items() if spec["public"]}
+    prefs.update(authenticated=authenticated, demo=authenticated and is_guest())
     g._request_prefs = prefs
     return prefs
 
 
 def get_task_defaults(user_id):
     """Planner defaults used when a task payload omits a field."""
-    row = db.get_db().execute("SELECT preferences FROM users WHERE id = %s", (user_id,)).fetchone()
-    prefs = _clean_stored_prefs(row["preferences"])
-    return {key: prefs[key] for key in SECTIONS["planner"]}
+    settings = get_settings(db.get_db(), user_id)
+    return {key: settings[key] for key in ("default_priority", "default_task_minutes", "default_due_time", "default_subject")}
 
 
 def get_ai_profile(conn, user_id):
     """AI-related settings used to build the assistant's instructions."""
-    settings = get_settings(conn, user_id) or {}
+    settings = get_settings(conn, user_id) or defaults()
     return {
-        "tone": settings.get("ai_tone", "balanced"),
-        "detail": settings.get("ai_detail", "balanced"),
-        "about": settings.get("ai_about", ""),
-        "work_start": settings.get("work_start", "08:00"),
-        "work_end": settings.get("work_end", "22:00"),
+        "tone": settings["ai_tone"],
+        "detail": settings["ai_detail"],
+        "language": settings["ai_language"],
+        "sees": {what for what in ("tasks", "week", "focus") if settings[f"ai_sees_{what}"]},
+        "about": settings["ai_about"],
+        "hours": study_hours.in_words(settings, use_24h=True),
+        "most": settings["max_daily_minutes"], "block": settings["block_minutes"], "pause": settings["buffer_minutes"],
     }
+
+
+def store(conn, user_id, values):
+    """Write settings that ``_coerce`` has accepted. The caller commits."""
+    by_table = {}
+    for key, value in values.items():               # so every column name comes from SETTINGS, never from a request
+        by_table.setdefault(SETTINGS[key]["stored"], {})[key] = value
+    if "users" in by_table:
+        account = {key: value or None if key == "display_name" else value for key, value in by_table["users"].items()}
+        conn.execute(f"UPDATE users SET {', '.join(f'{key} = %s' for key in account)} WHERE id = %s", (*account.values(), user_id))
+    if "user_schedule_prefs" in by_table:
+        plan = {key: value or None if key == "semester_start_date" else value for key, value in by_table["user_schedule_prefs"].items()}
+        conn.execute(
+            f"""INSERT INTO user_schedule_prefs (user_id, {', '.join(plan)}) VALUES (%s{', %s' * len(plan)})
+                ON CONFLICT (user_id) DO UPDATE SET {', '.join(f'{key} = EXCLUDED.{key}' for key in plan)}, updated_at = now()""",
+            (user_id, *plan.values()))
+    if "preferences" in by_table:
+        conn.execute("UPDATE users SET preferences = COALESCE(preferences, '{}'::jsonb) || %s::jsonb WHERE id = %s",
+                     (json.dumps(by_table["preferences"]), user_id))
 
 
 def apply_changes(conn, user_id, changes):
@@ -328,73 +470,46 @@ def apply_changes(conn, user_id, changes):
     current = get_settings(conn, user_id)
     if current is None:
         return None, {"_form": "Account not found."}
-    new_email = False                   # (its owner has shown the password: see _proof_for_address)
 
-    errors = {}
-    core_updates = {}
-    pref_updates = {}
-
+    errors, updates = {}, {}
     for key, raw in changes.items():
-        if not isinstance(key, str) or _spec(key) is None:
+        if key not in SETTINGS:
             errors[str(key)] = "Unknown setting."
             continue
         value, error = _coerce(key, raw)
         if error:
             errors[key] = error
-        elif key in CORE_FIELDS:
-            core_updates[key] = value
         else:
-            pref_updates[key] = value
+            updates[key] = value
 
-    if "email" in core_updates and is_guest():      # it would send mail to any address a visitor types
-        errors["email"] = NO_EMAIL_IN_DEMO
-    elif "email" in core_updates:
-        new_email = core_updates["email"] != current["email"].strip().lower()
-        taken = conn.execute(
-            "SELECT 1 FROM users WHERE lower(email) = %s AND id <> %s",
-            (core_updates["email"], user_id),
-        ).fetchone()
+    new_email = False                               # (its owner has shown the password: see _proof_for_address)
+    if is_guest() and {"email", "newsletter_subscribed"} & updates.keys():         # it would send mail to any address a visitor types
+        errors.update({key: NO_EMAIL_IN_DEMO for key in ("email", "newsletter_subscribed") if key in updates})
+    elif "email" in updates:
+        new_email = updates["email"] != current["email"].strip().lower()
+        taken = conn.execute("SELECT 1 FROM users WHERE lower(email) = %s AND id <> %s", (updates["email"], user_id)).fetchone()
         if taken:
             errors["email"] = EMAIL_TAKEN
-
-    merged = {**current, **core_updates, **pref_updates}
-    if "work_start" not in errors and "work_end" not in errors:
-        if merged["work_start"] >= merged["work_end"]:
-            errors["work_end"] = "Finish time must be after the start time."
-
+    errors.update(_check_spans({**current, **updates}, updates.keys(), errors.keys()))
     if errors:
         return None, errors
 
-    if core_updates:
-        # Column names come from the CORE_FIELDS whitelist, never from the request.
-        assignments = ", ".join(f"{column} = %s" for column in core_updates)
-        if new_email:
-            # Nobody has shown yet that they can read mail there. Without this, whoever puts a stranger's address
-            # on their account gets the stranger's Google sign-in merged into it.
-            assignments += ", email_verified = FALSE"
-        values = [
-            (core_updates[column] or None) if column == "display_name" else core_updates[column]
-            for column in core_updates
-        ]
-        try:
-            conn.execute(
-                f"UPDATE users SET {assignments} WHERE id = %s",
-                (*values, user_id),
-            )
-        except UniqueViolation:             # someone else took the address since we looked
-            conn.rollback()
-            return None, {"email": EMAIL_TAKEN}
-        if new_email:
-            password_reset.withdraw(conn, user_id)      # those links went to the old address
-
-    if pref_updates:
-        conn.execute(
-            """UPDATE users
-                  SET preferences = COALESCE(preferences, '{}'::jsonb) || %s::jsonb
-                WHERE id = %s""",
-            (json.dumps(pref_updates), user_id),
-        )
-
+    try:
+        store(conn, user_id, updates)
+    except UniqueViolation:                         # someone else took the address since we looked
+        conn.rollback()
+        return None, {"email": EMAIL_TAKEN}
+    if new_email:
+        # Nobody has shown yet that they can read mail there. Without this, whoever puts a stranger's address
+        # on their account gets the stranger's Google sign-in merged into it.
+        conn.execute("UPDATE users SET email_verified = FALSE WHERE id = %s", (user_id,))
+        password_reset.withdraw(conn, user_id)      # those links went to the old address
+    if "review_target" in updates:
+        import fsrs_scheduler                       # (it asks this module for the target)
+        fsrs_scheduler.retarget(conn, user_id, updates["review_target"] / 100)
+    if "ai_keep_days" in updates:
+        import ai
+        ai.forget_old_chats(conn, user_id)
     conn.commit()
     return get_settings(conn, user_id), {}
 
@@ -470,7 +585,7 @@ def _proof_for_address(user_id, account, changes, password):
 @require_auth
 def write_settings(user_id):
     conn, data = db.get_db(), json_body()
-    account = conn.execute("SELECT email, email_verified, password_hash, password_set FROM users WHERE id = %s", (user_id,)).fetchone()
+    account = conn.execute("SELECT email, email_verified, password_hash, password_set, newsletter_subscribed FROM users WHERE id = %s", (user_id,)).fetchone()
     changes = data.get("changes")
     refusal = _proof_for_address(user_id, account, changes, data.get("password"))
     if refusal:
@@ -481,25 +596,18 @@ def write_settings(user_id):
             "Some settings need attention.", "VALIDATION_FAILED", 400, fields=errors
         )
     answer = {"success": True, "settings": settings}
+    gets_news, wants_news = account["newsletter_subscribed"] and account["email"], settings["newsletter_subscribed"] and settings["email"]
+    if gets_news != wants_news:                     # switched on or off, or it goes to another address from now on
+        if gets_news:
+            newsletter_list.unsubscribe(gets_news)
+        if wants_news:                              # (without a mail: nobody has to have confirmed this address, and a switch is quickly pressed)
+            newsletter_list.subscribe(wants_news, welcome=False)
     if settings["email"] != (account["email"] or ""):
         # The old address is told, with a way back. Only one that had been confirmed: any other may be a stranger's, mistyped.
         if account["email"] and account["email_verified"]:
             email_service.send_address_changed_email(user_id, account["email"], settings["email"])
         answer["confirmation_sent"] = not email_service.verification_wait(user_id) and email_service.send_verification_email(settings["email"])
     return jsonify(answer)
-
-
-@settings_bp.route("/api/settings/reset", methods=["POST"])
-@require_auth
-def reset_settings(user_id):
-    section = str(json_body().get("section", "")).strip().lower()
-    if section not in SECTIONS:
-        return api_error("Unknown settings section.", "INVALID_SECTION", 400)
-
-    base = defaults()
-    changes = {key: base[key] for key in SECTIONS[section]}
-    settings, _errors = apply_changes(db.get_db(), user_id, changes)
-    return jsonify({"success": True, "settings": settings})
 
 
 # ---------------------------------------------------------------------------
@@ -711,16 +819,15 @@ def _rows(conn, sql, params):
 
 
 def _collect_export(conn, user_id):
-    settings = get_settings(conn, user_id) or {}
+    settings = get_settings(conn, user_id)
     return {
         "exported_at": utc_iso(datetime.now(timezone.utc)),
         "note": "All times are in UTC, except when tasks are due: that is in your own time zone.",
         "profile": {
             key: settings.get(key)
-            for key in ("username", "email", "display_name", "timezone", "member_since")
+            for key in ("username", "email", "newsletter_subscribed", "display_name", "timezone", "member_since")
         },
-        "settings": {key: value for key, value in settings.items()
-                     if key in PREFERENCES or key in ("default_focus_mins", "break_mins", "ai_tone")},
+        "settings": {key: settings[key] for key in RESTORABLE},
         "notepad": conn.execute("SELECT focus_notes FROM users WHERE id = %s", (user_id,)).fetchone()["focus_notes"] or "",
         "tasks": _rows(
             conn,
@@ -826,7 +933,3 @@ def export_data(user_id):
         mimetype="text/csv",
         headers={"Content-Disposition": f"attachment; filename=syllabix-export-{stamp}.csv"},
     )
-
-
-
-

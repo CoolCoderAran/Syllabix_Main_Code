@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="{{ user_prefs.theme if user_prefs.authenticated else '' }}">
+<html lang="en" {% include 'partials/look.html' %}>
 <head>
     <meta charset="UTF-8">
     {% include 'partials/head_icons.html' %}

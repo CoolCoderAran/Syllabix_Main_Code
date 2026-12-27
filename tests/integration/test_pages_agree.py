@@ -156,6 +156,45 @@ def test_the_goal_leaves_out_the_days_off(student):
     assert student.get("/api/analytics/summary").get_json()["goal"]["target_minutes"] == 360
 
 
+# --------------------------------------------------------------------------- the study hours
+def test_the_study_hours_of_a_day_are_the_same_for_every_page_and_every_plan(student, use_ai):
+    """Tomorrow there is no study, the day after only from 10 to 6, and from 5 to 6 PM is always free."""
+    hours = {0: [(480, 1020), (1080, 1320)], 1: [], 2: [(600, 1020)], **{n: [(480, 1020), (1080, 1320)] for n in range(3, 7)}}
+    student.set(day_hours={str(day(2).weekday()): ["10:00", "18:00"]}, rest_start="17:00", rest_end="18:00", max_daily_minutes=600, buffer_minutes=10,
+                work_days=[day(n).weekday() for n in range(7) if n != 1])
+    now = NOW.hour * 60 + NOW.minute
+    left_today = sum(end - max(start, now) for start, end in hours[0])
+    student.task("Essay", due_date=day(6).isoformat(), estimated_minutes=2400)
+    student.post("/api/rules", json={"lisp_code": '(defrule x :hard "Not at night." (slot) (< (slot-hour slot) 23))'})
+
+    stats = student.get("/api/calendar/stats").get_json()                                                         # the calendar
+    assert [(w["date"], w["start"], w["end"]) for w in stats["focus_windows"] if w["date"] != day(0).isoformat()] == [(day(2).isoformat(), "10:00 AM", "5:00 PM")]
+    assert abs(stats["focus_free_hours"] - (left_today + 420) / 60) <= 0.1
+
+    plan = student.post("/api/intelligence/rebalance", json={"horizon_days": 7}).get_json()["options"][0]         # Rebalance week
+    assert [d["capacity_minutes"] for d in plan["day_metrics"]][1:] == [sum(end - start for start, end in hours[n]) for n in range(1, 7)]
+    for block in plan["blocks"]:
+        begins, ends = (int(block[key][:2]) * 60 + int(block[key][3:]) for key in ("start_time", "end_time"))
+        assert any(a <= begins and ends <= b for a, b in hours[(datetime.fromisoformat(block["date"]).date() - day(0)).days]), block
+    assert len(plan["blocks"]) > 20
+
+    dashboard = student.page("/dashboard")                                                                        # the dashboard
+    shown = [re.findall(r'<div class="tl-hour"[^>]*><span>(.*?)</span>', re.search(rf'data-day-panel="{day(n).isoformat()}".*?</section>', dashboard)[0])
+             for n in range(3)]
+    assert [(those[0], those[-1]) for those in shown] == [("8 AM", "9 PM"), ("8 AM", "9 PM"), ("10 AM", "4 PM")]
+    pressure = re.search(r'id="pressure".*?</section>', dashboard)[0]
+    free = left_today + 420 + (now - 480)                                                                         # (72 hours: until noon on the fourth day)
+    assert f", {free // 60} h {free % 60} min free" in pressure or f", {free // 60} h free" in pressure
+
+    slots = student.get("/planner/insights/rules").get_json()["slots_checked"]                                    # what the rules are tried on
+    assert slots == sum(1 for n in hours for start, end in hours[n] for m in range(start, end - 49, 60) if n or m >= now)
+
+    fake = use_ai({"message": "Rest.", "suggested_actions": [], "proposed_schedule": [], "proposed_tasks": None})        # Syllabix AI
+    student.post("/api/ai/chat", json={"query": "What now?"})
+    told = fake.calls[-1]["messages"][0]["content"]
+    assert "10:00 – 17:00" in told and "08:00 – 17:00 and 18:00 – 22:00" in told and "no study" in told and "at most 10 h of study a day" in told
+
+
 # --------------------------------------------------------------------------- the clock
 def test_the_24_hour_clock_is_used_wherever_a_time_is_shown(student):
     essay = student.task("Essay", due_date=day(0).isoformat(), due_time="23:30", estimated_minutes=60)

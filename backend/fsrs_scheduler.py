@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
+import settings_store
 from timezones import parse_utc
 
 W = (0.4872, 1.4003, 3.7145, 13.8206, 5.1618, 1.2298, 0.8975, 0.031, 1.6474, 0.1367, 1.0461,
@@ -192,9 +193,24 @@ def list_states(conn, user_id):
     ).fetchall()
 
 
-def enable_unit(conn, user_id, task_id, desired_retention=DEFAULT_RETENTION, now=None):
+def target(conn, user_id):
+    """How much of what they learn the student wants to remember, as a share (a setting, ``review_target``)."""
+    return settings_store.get_settings(conn, user_id)["review_target"] / 100
+
+
+def retarget(conn, user_id, desired_retention):
+    """They want to remember more, or less, than before: what they are learning comes up for review earlier, or later."""
+    for row in conn.execute("SELECT id, stability, last_reviewed_at FROM fsrs_states WHERE user_id = %s FOR UPDATE", (user_id,)).fetchall():
+        reviewed = parse_utc(row["last_reviewed_at"])
+        next_at = reviewed + timedelta(days=interval_days(row["stability"], desired_retention)) if reviewed and row["stability"] else None
+        conn.execute("UPDATE fsrs_states SET desired_retention = %s, next_review_at = COALESCE(%s, next_review_at), updated_at = now() WHERE id = %s",
+                     (desired_retention, next_at, row["id"]))
+
+
+def enable_unit(conn, user_id, task_id, desired_retention=None, now=None):
     """Track a task as a memory unit (idempotent). A new unit is due for its first review now."""
     now = now or datetime.now(timezone.utc)
+    desired_retention = desired_retention or target(conn, user_id)
     conn.execute(
         """INSERT INTO fsrs_states (user_id, task_id, desired_retention, next_review_at)
            VALUES (%s, %s, %s, %s)

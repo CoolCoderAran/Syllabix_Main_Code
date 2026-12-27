@@ -103,6 +103,15 @@ def test_numbers_in_the_policy(text):
     assert email_service.RESTORE_DAYS == 7 and "a link that undoes the change for seven days" in policy
     assert "ends after 24 hours" in policy
     assert settings_store.has_password and "if your account has a password, by entering it" in policy
+    [days] = re.findall(r"keep conversations for only (\d+), (\d+), or (\d+) days after their last message", policy)
+    assert set(settings_store.SETTINGS["ai_keep_days"]["choices"]) == {"forever", *days}
+
+
+def test_the_policy_names_what_can_be_kept_from_syllabix_ai(text):
+    words = {"ai_sees_tasks": "your tasks and deadlines", "ai_sees_week": "how full your week is", "ai_sees_focus": "your focus times"}
+    assert {key for key in settings_store.SETTINGS if key.startswith("ai_sees_")} == set(words)
+    [listed] = re.findall(r"In your settings you choose whether (.*?) are sent\.", text("/privacy"))
+    assert [word for word in words.values() if word not in listed] == []
 
 
 def test_the_terms_agree_with_the_license(text):

@@ -4,7 +4,7 @@
    so Obsidian, Modern, Glass and Midnight all look native.
    =========================================================================== */
 .pl-body { --row-h: 44px; }
-.pl-ws { min-height: 100vh; }
+.pl-ws { min-height: var(--vh100); }
 
 /* ------------------------------------------------------------------ rail: 3 context modules */
 .pl-rail { min-height: 0; display: flex; flex-direction: column; gap: 4px; margin-top: 12px; padding-top: 12px;

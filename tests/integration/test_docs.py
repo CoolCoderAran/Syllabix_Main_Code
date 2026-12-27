@@ -28,7 +28,7 @@ def test_docs_renders_in_every_theme(make_client, theme):
     client = make_client()
     assert client.post("/api/settings", {"changes": {"theme": theme}}).status_code == 200
     body = page(client, "/docs")
-    assert f'<html lang="en" data-theme="{theme}">' in body
+    assert f'<html lang="en" data-theme="{theme}"' in body
     assert re.findall(r'<section class="doc-section" id="(\w+)"', body) == ["add", "rules", "thinking", "data", "keys"]
     assert 'id="docSearch"' in body and 'aria-current="page" title="Quick start' in body
     copies = [html.unescape(text) for text in re.findall(r'data-copy="([^"]*)"', body)]
@@ -47,7 +47,7 @@ def test_every_link_on_docs_leads_somewhere(client):
     for link in links:
         path, _, anchor = link.partition("#")
         target = page(client, path) if path else body
-        assert not anchor or f'id="{anchor}"' in target, link
+        assert not anchor or any(f'{name}="{anchor}"' in target for name in ("id", "data-section", "data-row")), link            # (the last two: settings.js)
 
 
 @pytest.mark.parametrize("path", PAGES)

@@ -2,7 +2,8 @@
  *   SPToast.show("Deleted “Essay”.", { undo: takeItBack })        an Undo button; Ctrl+Z / ⌘Z presses the newest one
  *   SPToast.show("…", { label: "Show", run: fn })                 any other single action
  *   SPToast.error("…", { label: "Try again", run: again })
- * They last 5 seconds (errors 8), and longer while the mouse or the keyboard focus is on them: nobody has to race.
+ * They last 5 seconds (errors 8), or longer if the student has set that, and as long as the mouse or the keyboard focus is on them:
+ * nobody has to race.
  *
  * And on all of these pages: whoever logs out in one tab, or out and in again, has other tabs open that can't do anything any
  * more. The first refusal there says so once, with a button that helps. */
@@ -21,7 +22,7 @@
     function show(text, opts) {
         opts = opts || {};
         var node = document.createElement("div"), words = document.createElement("span"), timer = null, cameFrom = null;
-        var run = opts.undo || opts.run, seconds = opts.seconds || (opts.kind === "error" ? 8 : 5);
+        var run = opts.undo || opts.run, seconds = opts.seconds || (opts.kind === "error" ? 1.6 : 1) * ((window.APP_PREFS || {}).message_seconds || 5);
         node.className = "toast" + (opts.kind ? " " + opts.kind : "");
         words.className = "toast-text";
         words.textContent = text;

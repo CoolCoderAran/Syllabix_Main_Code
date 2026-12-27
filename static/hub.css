@@ -9,6 +9,7 @@
    --text-body, ...) onto the contract so existing pages keep working untouched.
 
    Themes: obsidian (default) | modern | glass | midnight
+   On top of them the student may choose an accent color and more contrast (sections 1E, 1F).
    Contrast: every text/background pairing below is >= 4.5:1 (WCAG AA).
    ========================================================================== */
 
@@ -155,6 +156,28 @@
 }
 
 /* --------------------------------------------------------------------------
+   1E. ACCENTS — the student's own color instead of the theme's. None of them looks like a status (green, yellow, red). The attribute
+   also works on a single element: the samples in the settings are the colors themselves.
+   -------------------------------------------------------------------------- */
+[data-accent="indigo"] { --accent-primary: #818CF8; --accent-hover: #A5B4FC; --accent-text: #A5B4FC; --accent-soft: rgba(129, 140, 248, 0.12); --on-accent: #0B0F2E; }
+[data-theme="modern"][data-accent="indigo"], [data-theme="modern"] [data-accent="indigo"] { --accent-primary: #4F46E5; --accent-hover: #4338CA; --accent-text: #4338CA; --accent-soft: rgba(79, 70, 229, 0.10); --on-accent: #FFFFFF; }
+[data-accent="blue"] { --accent-primary: #60A5FA; --accent-hover: #93C5FD; --accent-text: #93C5FD; --accent-soft: rgba(96, 165, 250, 0.12); --on-accent: #06121F; }
+[data-theme="modern"][data-accent="blue"], [data-theme="modern"] [data-accent="blue"] { --accent-primary: #2563EB; --accent-hover: #1D4ED8; --accent-text: #1D4ED8; --accent-soft: rgba(37, 99, 235, 0.10); --on-accent: #FFFFFF; }
+[data-accent="cyan"] { --accent-primary: #22D3EE; --accent-hover: #67E8F9; --accent-text: #67E8F9; --accent-soft: rgba(34, 211, 238, 0.10); --on-accent: #00131A; }
+[data-theme="modern"][data-accent="cyan"], [data-theme="modern"] [data-accent="cyan"] { --accent-primary: #0E7490; --accent-hover: #155E75; --accent-text: #0E6A85; --accent-soft: rgba(14, 116, 144, 0.10); --on-accent: #FFFFFF; }
+[data-accent="purple"] { --accent-primary: #C084FC; --accent-hover: #D8B4FE; --accent-text: #D8B4FE; --accent-soft: rgba(192, 132, 252, 0.12); --on-accent: #1B0630; }
+[data-theme="modern"][data-accent="purple"], [data-theme="modern"] [data-accent="purple"] { --accent-primary: #7E22CE; --accent-hover: #6B21A8; --accent-text: #7E22CE; --accent-soft: rgba(126, 34, 206, 0.10); --on-accent: #FFFFFF; }
+[data-accent="pink"] { --accent-primary: #F472B6; --accent-hover: #F9A8D4; --accent-text: #F9A8D4; --accent-soft: rgba(244, 114, 182, 0.12); --on-accent: #2B0A1A; }
+[data-theme="modern"][data-accent="pink"], [data-theme="modern"] [data-accent="pink"] { --accent-primary: #BE185D; --accent-hover: #9D174D; --accent-text: #BE185D; --accent-soft: rgba(190, 24, 93, 0.10); --on-accent: #FFFFFF; }
+[data-accent="graphite"] { --accent-primary: #E4E4E7; --accent-hover: #FFFFFF; --accent-text: #E4E4E7; --accent-soft: rgba(255, 255, 255, 0.07); --on-accent: #09090B; }
+[data-theme="modern"][data-accent="graphite"], [data-theme="modern"] [data-accent="graphite"] { --accent-primary: #1E293B; --accent-hover: #0F172A; --accent-text: #1E293B; --accent-soft: rgba(15, 23, 42, 0.08); --on-accent: #FFFFFF; }
+[data-accent]:not([data-accent="theme"]) { --ai-card-bg: var(--accent-soft); --ai-card-border: color-mix(in srgb, var(--accent-primary) 30%, transparent); }
+
+/* 1F. MORE CONTRAST — stronger quiet text and lines */
+[data-high-contrast="true"] { --text-secondary: #E4E4E7; --text-muted: #D4D4D8; --border-hairline: rgba(255, 255, 255, 0.34); --border-strong: rgba(255, 255, 255, 0.6); }
+[data-theme="modern"][data-high-contrast="true"] { --text-secondary: #1E293B; --text-muted: #334155; --border-hairline: #94A3B8; --border-strong: #475569; }
+
+/* --------------------------------------------------------------------------
    2. LEGACY ALIASES — derived from the contract. Do not set colours here.
    (Same element as data-theme, so var() resolves against the active theme.)
    -------------------------------------------------------------------------- */
@@ -189,7 +212,7 @@ body {
     background-color: var(--bg-canvas);
     background-image: var(--canvas-image);
     background-attachment: fixed;
-    min-height: 100vh;
+    min-height: var(--vh100);
     transition: background 0.3s ease, color 0.3s ease;
 }
 ::placeholder { color: var(--text-muted); opacity: 1; }
@@ -259,10 +282,21 @@ input { text-overflow: ellipsis; }        /* a placeholder that doesn't fit ends
 }
 
 /* ==========================================================================
-   USER PREFERENCES (Settings -> Appearance), applied by prefs.js
+   USER PREFERENCES (Settings -> Appearance): attributes of <html>, see partials/look.html
    ========================================================================== */
-html[data-interface-size="small"] body { zoom: 0.92; }
-html[data-interface-size="large"] body { zoom: 1.1; }
+/* The interface size enlarges the whole page. 100vh and 100vw would then be larger than the window, so pages say --vh100 and --vw100.
+   On a narrow phone only as much as leaves 320 pixels of room. */
+:root { --size: 1; --vh100: calc(100vh / var(--size)); --vw100: calc(100vw / var(--size)); }
+html[data-interface-size="small"] { --size: 0.92; }
+html[data-interface-size="large"] { --size: 1.1; }
+html[data-interface-size="xlarge"] { --size: 1.25; }
+@media (max-width: 399px) { html[data-interface-size="xlarge"] { --size: 1.1; } }
+@media (max-width: 351px) { html[data-interface-size="large"], html[data-interface-size="xlarge"] { --size: 1; } }
+body { zoom: var(--size); }
+
+:root { --typeface: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif; }
+html[data-typeface="readable"] { --typeface: 'Atkinson Hyperlegible Next', system-ui, -apple-system, 'Segoe UI', sans-serif; }
+html[data-typeface="device"] { --typeface: system-ui, -apple-system, 'Segoe UI', sans-serif; }
 
 html[data-reduce-motion="true"] *,
 html[data-reduce-motion="true"] *::before,

@@ -538,7 +538,7 @@ def build_summary(conn, user_id, range_key="7d", course=None, now=None):
     work_days = [int(d) for d in str(prefs.get("work_days") or "").split(",") if d.strip()] or range(7)
     week_minutes = sum(s.minutes for s in all_sessions if s.completed and first <= s.ended.date() <= today)
 
-    learned = {k: (seg.multiplier, seg.sample_count) for k, seg in profile.course.items()}
+    learned = {k: (seg.multiplier, seg.sample_count) for k, seg in profile.course.items()} if profile.learned else {}
     energy_data = energy([s for s in sessions if rng.contains(s.ended.date())], now=now.astimezone(timezone.utc),
                          use_24h=settings.get("time_format") == "24h")
 

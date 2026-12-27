@@ -71,10 +71,11 @@ async function api(page, method, url, body) {
   }, { method, url, body });
 }
 
+/** How much wider than the window the page is. (The body counts in pixels of its own: the interface size zooms it.) */
 async function overflowX(page) {
   return page.evaluate(() => {
     const w = window.innerWidth;
-    return Math.max(document.documentElement.scrollWidth, document.body ? document.body.scrollWidth : 0) - w;
+    return Math.round(Math.max(document.documentElement.scrollWidth, document.body ? document.body.scrollWidth * document.body.currentCSSZoom : 0) - w);
   });
 }
 
