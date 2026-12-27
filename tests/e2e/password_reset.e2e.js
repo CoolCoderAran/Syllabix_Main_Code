@@ -36,6 +36,7 @@ setTimeout(() => { console.log("FAIL watchdog: the password reset hung"); proces
     check("typing on takes the message away", true);
     await submit.click();
     await page.getByRole("heading", { name: "Password updated" }).waitFor();
+    check("it says what that means elsewhere", await page.getByText("You’re logged out everywhere else.").isVisible());
     check("no other site is told the address", outside.length > 0 && outside.every(r => !r), JSON.stringify(outside));
     clean("reset password");
 

@@ -2,8 +2,8 @@
 public pages, signup (validation, preserved input, generated usernames, non-blocking mail),
 email verification, login (case-insensitive, legacy accounts, no enumeration), rate limits
 (per account, per IP, spoofed X-Forwarded-For), sessions invalidated by a password change,
-password reset, Google Sign-In (PKCE/state/nonce/audience, the pre-hijack guard), the
-newsletter, and account deletion. Merged from tests/part1_smoke.py and the never-run
+password reset, Google Sign-In (PKCE/state/nonce/audience), whose account it is (ownership.py),
+the newsletter, and account deletion. Merged from tests/part1_smoke.py and the never-run
 backend/auth_email_smoke.py."""
 import base64
 import json
@@ -11,17 +11,24 @@ import re
 import time
 import urllib.parse
 import uuid
+from types import SimpleNamespace
 
+import psycopg
 import pytest
 import requests
 from psycopg_pool import PoolTimeout
 from werkzeug.security import generate_password_hash
 
 import app as appmod
+import auth
+import calendar_engine
 import db
 import email_service
 import password_reset
+import settings_store
 import throttle
+from calendar_providers import apple, microsoft
+from calendar_providers import google as google_calendar
 from support.fakes import FakeResp
 
 PW = "Str0ng-Passw0rd!"
@@ -496,10 +503,10 @@ def test_links_in_mails_never_point_to_the_host_the_request_names(app, monkeypat
 
 
 def test_a_new_address_has_to_be_proven_again(app, sql, mail_configured):
-    """A verified mark that survived the change would vouch for an address the student can't read."""
+    """A verified mark that survived the change would vouch for an address the student can't read. In place of one that was never confirmed
+    it counts at once, afterwards only when its link has been opened (test_email_flows.py)."""
     c = signup(app, unique("first"))
     uid = sql.scalar("SELECT max(id) FROM users")
-    sql("UPDATE users SET email_verified = TRUE WHERE id = %s", uid)
     with db.get_pool().connection() as conn:
         old_link = password_reset.issue(conn, sql.scalar("SELECT email FROM users WHERE id = %s", uid))
     assert app.test_client().get(f"/reset-password/{old_link}").status_code == 200
@@ -507,19 +514,19 @@ def test_a_new_address_has_to_be_proven_again(app, sql, mail_configured):
     def change(email):
         mail_configured.clear()
         r = c.post("/api/settings", json={"changes": {"email": email}, "password": PW}, headers={"X-CSRF-Token": token(c)})
-        assert r.status_code == 200 and r.get_json()["settings"]["email"] == email
-        return sql.scalar("SELECT email_verified FROM users WHERE id = %s", uid)
+        assert r.status_code == 200
+        return sql.one("SELECT email, email_verified, new_email FROM users WHERE id = %s", uid)
     sql("DELETE FROM auth_throttle")
-    second = unique("second")
-    assert change(second) is False
-    assert [m["to"][0].split("@")[0] for m in mail_configured.emails] == ["first", "second"]                 # the old one is told
+    second, third = unique("second"), unique("third")
+    assert change(second) == {"email": second, "email_verified": False, "new_email": None}
+    assert [m["to"] for m in mail_configured.emails] == [[second]]                         # the old one may be a stranger's: it isn't told
     # A reset link proves its address, so one that went to the old address must not vouch for the new one.
     assert app.test_client().get(f"/reset-password/{old_link}").status_code == 400
-    link = link_in(mail_configured.emails[1], "verify-email")
+    link = link_in(mail_configured.emails[0], "verify-email")
     assert app.test_client().get(urllib.parse.urlparse(link).path).status_code == 200
     assert sql.scalar("SELECT email_verified FROM users WHERE id = %s", uid) is True
-    assert change(second) is True and mail_configured.emails == []                         # saved again unchanged
-    assert change(unique("third")) is False and [m["to"] for m in mail_configured.emails] == [[second]]     # one link a minute, as elsewhere
+    assert change(second)["email_verified"] is True and mail_configured.emails == []       # saved again unchanged
+    assert change(third) == {"email": second, "email_verified": True, "new_email": third} and mail_configured.emails == []      # one link a minute, as elsewhere
 
 
 def test_reset_requests_are_rate_limited_per_email_and_per_ip(app, sql):
@@ -595,32 +602,20 @@ def test_google_sign_in_creates_a_verified_passwordless_account(app, google, sql
     assert sql.scalar("SELECT COUNT(*) FROM users WHERE email = %s", email) == 1
 
 
-def test_the_pre_hijack_guard_never_merges_an_unverified_password_account(app, google, sql):
-    email = unique("victim")
-    signup(app, email)
-    cv, _, _, r2 = google(email, "sub-attacker-target")
-    assert r2.headers["Location"].endswith("/login")
-    assert sql.scalar("SELECT google_sub FROM users WHERE email = %s", email) is None and cv.get("/dashboard").status_code == 302
-    msg = cv.get("/login").get_data(as_text=True)
-    assert "hasn’t been verified yet" in msg
-    sql("UPDATE users SET email_verified = TRUE WHERE email = %s", email)
-    _, _, _, r2 = google(email, "sub-victim")
-    assert r2.headers["Location"].endswith("/dashboard") and sql.scalar("SELECT google_sub FROM users WHERE email = %s", email) == "sub-victim"
-    _, _, _, r2 = google(email, "sub-someone-else")
-    assert r2.headers["Location"].endswith("/login")                                    # can't take over a linked email
-
-
-def test_putting_a_strangers_address_on_my_account_does_not_get_me_their_google_sign_in(app, google, sql):
+@pytest.mark.parametrize("confirmed", [True, False], ids=["it-waits", "it-counts-at-once"])
+def test_putting_a_strangers_address_on_my_account_does_not_get_me_their_google_sign_in(app, google, sql, confirmed):
     """The attack: verify my own address, change it to yours, wait until you sign in with Google. You would then
     work in my account, and I would keep the password."""
     attacker = signup(app, unique("attacker"))
     mine = sql.scalar("SELECT max(id) FROM users")
-    sql("UPDATE users SET email_verified = TRUE WHERE id = %s", mine)
+    sql("UPDATE users SET email_verified = %s, verified_by_owner = TRUE WHERE id = %s", confirmed, mine)
     victim = unique("stranger")
     r = attacker.post("/api/settings", json={"changes": {"email": victim}, "password": PW}, headers={"X-CSRF-Token": token(attacker)})
-    assert r.status_code == 200
-    _, _, _, r2 = google(victim, "sub-stranger")
-    assert r2.headers["Location"].endswith("/login")
+    assert r.status_code == 200 and sql.scalar("SELECT email FROM users WHERE id = %s", mine).split("@")[0] == ("attacker" if confirmed else "stranger")
+    c, _, _, r2 = google(victim, f"sub-{uuid.uuid4().hex}")
+    assert r2.headers["Location"].endswith("/dashboard" if confirmed else "/login")          # an account of their own, or the question for the password
+    with c.session_transaction() as s:
+        assert s.get("user_id") != mine
     assert sql.scalar("SELECT google_sub FROM users WHERE id = %s", mine) is None
 
 
@@ -719,6 +714,191 @@ def test_a_google_account_without_a_free_username_is_not_half_created(app, googl
     cc, _, _, r = google(email, f"sub-{uuid.uuid4().hex}")
     assert r.headers["Location"].endswith("/login") and "We couldn’t create your account." in cc.get("/login").get_data(as_text=True)
     assert sql.one("SELECT 1 AS x FROM users WHERE email = %s", email) is None and cc.get("/dashboard").status_code == 302
+
+
+# --------------------------------------------------------------------------- whose account is it? (ownership.py)
+NEW = "Br4nd-New-Passw0rd#"
+
+
+def new_password(app, email):
+    """By the link in the mail, as somebody who reads mail at this address."""
+    with db.get_pool().connection() as conn:
+        link = password_reset.issue(conn, email)
+    r = post(fresh(app), f"/reset-password/{link}", {"password": NEW})
+    assert r.status_code == 200, r.get_data(as_text=True)[:200]
+
+
+def logged_in_as(c):
+    with c.session_transaction() as s:
+        return s.get("user_id") if c.get("/dashboard").status_code == 200 else None
+
+
+@pytest.fixture
+def prepared(app, google, sql, mail_configured):
+    """``prepared(how)``: somebody has set an account up with the address of a student who knows nothing about it, and keeps every way in.
+    -> that ``address``, the ``browser`` they are logged in with, and ``ways_in()``, which tries them all and returns those that work."""
+    def prepare(how):
+        theirs, address, sub = unique("somebody"), unique("student"), f"sub-{uuid.uuid4().hex}"
+        if how == "signed up with it":
+            c = signup(app, address)
+        elif how == "changed to it":                                        # (at once: the one they had was never confirmed)
+            c = signup(app, theirs)
+            r = c.post("/api/settings", json={"changes": {"email": address}, "password": PW}, headers={"X-CSRF-Token": token(c)})
+            assert r.get_json()["settings"]["email"] == address
+        else:                                                               # as it could be before a new address had to wait (settings_store.take_new_address)
+            google(theirs, sub)
+            sql("UPDATE users SET password_hash = %s, password_set = TRUE, email = %s, email_verified = FALSE, verified_by_owner = FALSE WHERE google_sub = %s",
+                generate_password_hash(PW), address, sub)
+            c = fresh(app)
+            assert post(c, "/login", {"email": address, "password": PW}).status_code == 200
+        account = logged_in_as(c)
+        with app.app_context():
+            calendar_engine.create_connection(db.get_db(), account, "google", "primary", access_token="theirs", refresh_token="theirs", can_write=True)
+            link = f"/calendar/feed/{calendar_engine.ensure_feed_token(db.get_db(), account)}.ics"
+
+        def ways_in():
+            sql("DELETE FROM auth_throttle")
+            tried = {"browser": logged_in_as(c) == account,
+                     "password": post(fresh(app), "/login", {"email": address, "password": PW}).status_code == 200,
+                     "Google": logged_in_as(google(theirs, sub)[0]) == account,
+                     "private link": app.test_client().get(link).status_code == 200 or bool(sql("SELECT 1 FROM calendar_feeds WHERE user_id = %s", account)),
+                     "calendar": bool(sql("""SELECT 1 FROM calendar_connections WHERE user_id = %s
+                                               AND COALESCE(refresh_token_enc, credentials_enc) IS NOT NULL""", account))}
+            return {way for way, works in tried.items() if works}
+        return SimpleNamespace(address=address, browser=c, ways_in=ways_in, google=lambda: google(theirs, sub))
+    return prepare
+
+
+@pytest.mark.parametrize("opened", [False, True], ids=["mail-ignored", "mail-opened"])
+@pytest.mark.parametrize("how", ["signed up with it", "changed to it", "logs in with Google, changed to it before"])
+def test_nobody_keeps_a_way_into_an_account_they_have_set_up_with_my_address(app, google, prepared, how, opened):
+    """The attack: make an account with your address, wait until you confirm it and continue with Google, and read along. Your click on the
+    link used to count as if whoever has the password had shown that the address is theirs."""
+    them = prepared(how)
+    address, ways_in = them.address, them.ways_in
+    everything = {"browser", "password", "private link", "calendar"} | ({"Google"} if "Google" in how else set())
+    assert ways_in() == everything
+    me, mine = app.test_client(), f"sub-{uuid.uuid4().hex}"
+    if opened:
+        with app.app_context():
+            link = f"/verify-email/{email_service.make_verification_token(address)}"
+        assert me.get(link).status_code == 200
+    c, _, _, r = google(address, mine)
+    assert r.headers["Location"].endswith("/login") and logged_in_as(c) is None                # not into their account
+    assert "“Forgot password?” gets you a new one." in c.get("/login").get_data(as_text=True)
+    assert ways_in() == everything
+    new_password(app, address)                                                                 # ...and that is all it takes
+    assert ways_in() == set()
+    assert logged_in_as(google(address, mine)[0]) is not None and ways_in() == set()
+
+
+def test_google_opens_an_account_with_a_password_once_that_has_been_entered(app, google, sql):
+    """Whoever has both, the address and the password, loses nothing: not the password, not the other devices."""
+    email, sub = unique("grace"), f"sub-{uuid.uuid4().hex}"
+    laptop = signup(app, email)
+    for opened in (False, True):                                       # that somebody has opened the link in the mail makes no difference
+        sql("UPDATE users SET email_verified = %s WHERE email = %s", opened, email)
+        phone, _, _, r = google(email, sub)
+        assert r.headers["Location"].endswith("/login") and logged_in_as(phone) is None
+        page = phone.get("/login").get_data(as_text=True)
+        assert "There’s already an account with this email." in page and f'value="{email}"' in page
+        assert sql.scalar("SELECT google_sub FROM users WHERE email = %s", email) is None
+    assert post(phone, "/login", {"email": email, "password": "wrong"}).status_code == 401
+    assert sql.scalar("SELECT google_sub FROM users WHERE email = %s", email) is None
+    assert post(phone, "/login", {"email": email, "password": PW}).status_code == 200
+    assert sql.one("SELECT google_sub, email_verified, verified_by_owner, password_set, session_version FROM users WHERE email = %s", email) == {
+        "google_sub": sub, "email_verified": True, "verified_by_owner": True, "password_set": True, "session_version": 0}
+    assert logged_in_as(google(email, sub)[0]) == logged_in_as(phone) == logged_in_as(laptop) is not None
+    assert post(fresh(app), "/login", {"email": email, "password": PW}).status_code == 200
+    c, _, _, r = google(email, "sub-someone-else")
+    assert r.headers["Location"].endswith("/login") and "already linked to a different Google account" in c.get("/login").get_data(as_text=True)
+
+
+def send(url, **body):
+    return lambda them: them.browser.post(url, json=body, headers={"X-CSRF-Token": token(them.browser)})
+
+
+def come_back(url, **session):
+    """From the page of a company where they have just agreed to connect their calendar."""
+    def request(them):
+        with them.browser.session_transaction() as s:
+            s.update(session)
+        return them.browser.get(url, query_string={"code": "c", "state": "abc"})
+    return request
+
+
+UNDER_WAY = {               # what they have sent, and the last step before it is carried out
+    "a new password": (send("/api/settings/password", current_password=PW, new_password=PW + "2", confirm_password=PW + "2"), settings_store, "_wrong_password", None),
+    "a new address": (send("/api/settings", changes={"email": "theirs@example.edu"}, password=PW), settings_store, "_wrong_password", None),
+    "log the others out": (send("/api/settings/sessions/revoke"), auth, "get_authenticated_user_id", None),
+    "a private link": (send("/api/calendar/subscription/enable"), auth, "get_authenticated_user_id", None),
+    "another private link": (send("/api/calendar/subscription/regenerate"), auth, "get_authenticated_user_id", None),
+    "iCloud": (send("/api/calendar/apple/connect", apple_id="theirs@icloud.com", app_password="abcd-efgh-ijkl-mnop"), apple, "discover", [("https://caldav.icloud.com/1/", "Home")]),
+    "Google Calendar": (come_back("/api/calendar/google/callback", google_oauth_state="abc", google_oauth_ts=time.time()), google_calendar, "exchange_code",
+                        {"access_token": "theirs", "refresh_token": "theirs"}),
+    "Outlook": (come_back("/api/calendar/microsoft/callback", ms_oauth={"state": "abc", "verifier": "v", "ts": time.time()}), microsoft, "exchange_code",
+                {"access_token": "theirs", "refresh_token": "theirs"}),
+    "Continue with Google": (lambda them: them.google()[3], psycopg.Cursor, "execute", None),
+}
+
+
+@pytest.mark.parametrize("what", UNDER_WAY)
+def test_a_request_that_was_under_way_does_not_bring_them_back(app, sql, prepared, monkeypatch, at_once, what):
+    """It was let in a moment before the new password, and is carried out a moment after it. Whoever keeps sending such requests has one at
+    the right time. A new password or address of theirs would even have locked the owner out again."""
+    request, module, step, answer = UNDER_WAY[what]
+    them = prepared("logs in with Google, changed to it before" if what == "Continue with Google" else "signed up with it")
+    for name in "MS_CLIENT_ID", "MS_CLIENT_SECRET":
+        monkeypatch.setenv(name, "x")
+    for provider, label in (google_calendar, "primary_calendar_label"), (microsoft, "account_label"):
+        monkeypatch.setattr(provider, label, lambda *_args: "theirs@example.edu")
+    real, begun = getattr(module, step), []
+
+    def and_then_the_owner_comes(*args, **kw):
+        result = real(*args, **kw) if answer is None else answer
+        if not begun and (step != "execute" or "FROM users WHERE google_sub = %s" in str(args[1])):
+            begun.append(True)
+            at_once(lambda: new_password(app, them.address))
+        return result
+    monkeypatch.setattr(module, step, and_then_the_owner_comes)
+    r = request(them)
+    assert begun and (r.status_code, r.headers.get("Location")) in [(401, None), (302, "/login"), (302, "/dashboard")], r.get_data(as_text=True)[:300]
+    assert them.ways_in() == set()
+    assert post(fresh(app), "/login", {"email": them.address, "password": NEW}).status_code == 200
+    assert post(fresh(app), "/login", {"email": them.address, "password": PW + "2"}).status_code == 401
+
+
+@pytest.mark.parametrize("who, known", [("is logged in", True), ("logs in next", True), ("is somebody else", False)])
+def test_it_matters_who_opens_the_link_in_the_mail(app, google, sql, mail_configured, who, known):
+    email = unique("ada")
+    c = signup(app, email)
+    browser = c if who == "is logged in" else app.test_client()
+    page = browser.get(urllib.parse.urlparse(link_in(mail_configured.emails[-1], "verify-email")).path)
+    assert page.status_code == 200 and "Email verified" in page.get_data(as_text=True)
+    if who == "logs in next":                                                              # "Log in to continue" is what the page offers
+        assert f'value="{email}"' in browser.get("/login").get_data(as_text=True)
+        assert post(browser, "/login", {"email": email, "password": PW}).status_code == 200
+    assert sql.one("SELECT email_verified, verified_by_owner FROM users WHERE email = %s", email) == {"email_verified": True, "verified_by_owner": known}
+    _, _, _, r = google(email, f"sub-{uuid.uuid4().hex}")
+    assert r.headers["Location"].endswith("/dashboard" if known else "/login")
+
+
+@pytest.mark.parametrize("but", ["too late", "of another account", "Google opens another one by now"])
+def test_a_password_that_shows_nothing_only_logs_in(app, google, sql, make_user, but):
+    email, other, sub = unique("mia"), unique("noah"), f"sub-{uuid.uuid4().hex}"
+    signup(app, email)
+    signup(app, other)
+    c, _, _, _ = google(email, sub)
+    assert email in c.get("/login").get_data(as_text=True)
+    if but == "too late":
+        with c.session_transaction() as s:
+            s["reads_mail_at"] = {**s["reads_mail_at"], "ts": time.time() - 10 * 60 - 1}
+        assert email not in c.get("/login").get_data(as_text=True)                         # the next one at this computer doesn't see it either
+    elif but == "Google opens another one by now":
+        make_user(google_sub=sub)
+    assert post(c, "/login", {"email": other if but == "of another account" else email, "password": PW}).status_code == 200
+    assert logged_in_as(c) is not None
+    assert sql("SELECT email FROM users WHERE email = ANY(%s) AND (google_sub IS NOT NULL OR verified_by_owner)", [email, other]) == []
 
 
 # --------------------------------------------------------------------------- newsletter

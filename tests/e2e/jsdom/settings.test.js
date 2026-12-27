@@ -1,5 +1,6 @@
 /* The settings page: the real settings.js, theme.js, shell.js and toast.js in jsdom, on the real pages of a student with a password,
- * a Google calendar and a school feed that broke, and of one who logs in with Google. The server only answers when the test says so.
+ * a Google calendar and a school feed that broke, of one who logs in with Google, and of one whose new address waits to be confirmed.
+ * The server only answers when the test says so.
  *   pytest tests/e2e -k jsdom   (needs: npm ci --prefix tests/e2e)        */
 const { JSDOM, VirtualConsole } = require("jsdom");
 const fs = require("fs"), path = require("path");
@@ -10,7 +11,7 @@ let pass = 0, fail = 0;
 const ok = (n, c, x) => { c ? pass++ : fail++; console.log((c ? "PASS " : "FAIL ") + n + (!c && x !== undefined ? "  [" + JSON.stringify(x) + "]" : "")); };
 const { heldPosts, pageClock, until, nextTurn } = require("./wait");
 const read = (name) => fs.readFileSync(OUT + name, "utf8");
-const API = JSON.parse(read("settings_api.json")), PAGES = { password: read("settings_page.html"), google: read("settings_google.html") };
+const API = JSON.parse(read("settings_api.json")), PAGES = { password: read("settings_page.html"), google: read("settings_google.html"), waits: read("settings_waits.html") };
 const SCRIPTS = ["theme-boot.js", "theme.js", "prefs.js", "shell.js", "shortcuts.js", "toast.js", "notify.js", "chime.js", "settings.js"].map(f => fs.readFileSync(S + f, "utf8"));
 
 /** saved: what this student has saved already. at: the address behind #. dark: how the device looks */
@@ -30,7 +31,8 @@ function load(page = "password", { saved = {}, at = "", dark = false } = {}) {
   w.Element.prototype.scrollIntoView = function () {};
   Object.assign(w.HTMLDialogElement.prototype, { showModal() { this.open = true; }, close(value) { this.open = false; if (value !== undefined) this.returnValue = value; this.dispatchEvent(new w.Event("close")); } });      // jsdom has none
   w.__asked = [];
-  heldPosts(w, (url) => { w.__asked.push(url); return url === "/api/settings/usage" ? API.usage : url === "/api/calendar/connections" ? API.connections : url === "/api/notifications/devices" ? { devices: w.__devices || [] } : { error: "unexpected " + url }; });
+  heldPosts(w, (url) => { w.__asked.push(url); return url === "/api/settings/usage" ? API.usage : url === "/api/calendar/connections" ? API.connections : url === "/api/notifications/devices" ? { devices: w.__devices || [] }
+    : url === "/healthz" ? { status: "ok" } : url === "/api/settings" ? { settings: w.__now } : { error: "unexpected " + url }; });
   pageClock(w);
   SCRIPTS.forEach(code => w.eval(code));
   return w;
@@ -109,13 +111,41 @@ const answer = (w, changes) => ({ success: true, settings: { ...API.settings, ..
     ok("a wrong one: the window stays open and says so", box() && $(w, '[data-error-for="email_password"]').textContent === "That’s not your password." && toasts(w).join() === "Setting saved.", toasts(w));
     type(w, field, "right"); submit(w, "#addressForm");
     (await post(w)).answer({ ...API.saved, settings: { ...API.saved.settings, display_name: "Maya R." } }); await settle(w);
-    ok("the right one: saved, and the page shows the new address everywhere", !box() && !unsaved(w) && $(w, "#loggedInAs").textContent === API.saved.settings.email);
+    ok("the right one: saved, and the page shows the new address everywhere", !box() && !unsaved(w) && $(w, "#loggedInAs").textContent === API.saved.settings.email && $(w, "#newAddress").hidden);
     ok("...and says what comes next", toasts(w).pop() === `Your address is ${API.saved.settings.email} now. Open the link we’ve sent there to confirm it.`, toasts(w));
     ok("...without an Undo: the mail is on its way", !$$(w, ".toast:not(.leaving)").pop().querySelector(".toast-action"));
     type(w, "#f-email", "taken@example.com"); $(w, "#saveBtn").click(); (await post(w)).answer(API.asked, 403); await until(box); type(w, field, "right"); submit(w, "#addressForm");
     (await post(w)).answer({ error: "Some settings need attention.", fields: { email: "That email is already used by another account." } }, 400); await settle(w);
     ok("an address somebody else has: it says so at the field", !box() && says(w, "email") === "That email is already used by another account." && unsaved(w), says(w, "email"));
     ok("no script errors", !w.__errors.length, w.__errors);
+  }
+  {
+    const w = load("waits"), { email: old, new_email: next } = API.waits.settings, line = () => !$(w, "#newAddress").hidden && $(w, "#newAddressIs").textContent; await settle(w);
+    ok("a new address that waits: the field has the one that counts, and below it stands what is missing", line() === next && $(w, "#f-email").value === old && $(w, "#loggedInAs").textContent === old && !unsaved(w), [line(), $(w, "#f-email").value]);
+    ok("...as the banner says at the top, with a button to send the link again", $(w, "#spvb .spvb-msg").textContent.includes(`We’ve sent a link to ${next}. Until you open it, ${old} stays your address.`), $(w, "#spvb .spvb-msg").textContent);
+    $(w, "#keepAddress").click(); (await post(w)).cut(); await settle(w);
+    ok("“Keep the old one” without a connection: it still waits", line() === next && !$(w, "#spvb").hidden && toasts(w).length === 1, toasts(w));
+    $(w, "#keepAddress").click(); let sent = await post(w);
+    ok("...it asks for the old address, and no password", JSON.stringify(sent.body) === JSON.stringify({ changes: { email: old } }), sent.body);
+    sent.answer(API.stays); await settle(w);
+    ok("...then nothing waits any more, at the top neither", line() === false && $(w, "#spvb").hidden && toasts(w).pop() === `Your address stays ${old}.`, toasts(w));
+    type(w, "#f-email", next); $(w, "#saveBtn").click(); (await post(w)).answer(API.asked, 403); await until(() => $(w, "#addressDialog").open);
+    ok("the window for the password says that a link is on its way first", /^We’ll send a link to \S+\. Once you’ve opened it/.test($(w, "#addressForm p").textContent) && $(w, "#addressSubmit").textContent === "Send the link", $(w, "#addressForm p").textContent);
+    type(w, "#address-password", "right"); submit(w, "#addressForm"); (await post(w)).answer(API.waits); await settle(w);
+    ok("...and afterwards the page says the same, and still shows the old one", line() === next && $(w, "#f-email").value === old && !unsaved(w) && toasts(w).pop() === `Open the link we’ve sent to ${next}. Then that’s your address.`, [line(), toasts(w)]);
+    type(w, "#f-email", next); $(w, "#saveBtn").click(); (await post(w)).answer({ ...API.waits, confirmation_sent: false }); await settle(w);
+    ok("...also if no mail could go out just now", toasts(w).pop() === `Confirm ${next}, and it’s your address: the top of the next page has a link for that.`, toasts(w));
+    ok("no script errors", !w.__errors.length, w.__errors);
+  }
+  {
+    const w = load("waits"), { email: old, new_email: next } = API.waits.settings, comeBack = async () => { w.document.dispatchEvent(new w.Event("visibilitychange")); await settle(w); await settle(w); }; await settle(w);
+    type(w, "#f-display_name", "Typed"); w.__now = API.waits.settings; await comeBack();
+    ok("somebody who comes back before the link was opened finds the same", !$(w, "#newAddress").hidden && $(w, "#f-email").value === old && w.__asked.includes("/api/settings"), w.__asked);
+    w.__now = { ...API.waits.settings, email: next, new_email: "", time_format: "24h" }; await comeBack();
+    ok("...and afterwards the new address, also at the top", $(w, "#newAddress").hidden && $(w, "#spvb").hidden && $(w, "#f-email").value === next && $(w, "#loggedInAs").textContent === next, $(w, "#f-email").value);
+    ok("...with nothing to save but what was typed here", $(w, "#saveTrayText").textContent === "1 unsaved change" && $(w, "#f-display_name").value === "Typed" && holds(w, "time_format") === "24h", $(w, "#saveTrayText").textContent);
+    w.__asked.length = 0; await comeBack();
+    ok("...from then on nobody asks any more", !w.__asked.includes("/api/settings") && !w.__errors.length, [w.__asked, w.__errors]);
   }
   {
     const w = load("google"); await settle(w);

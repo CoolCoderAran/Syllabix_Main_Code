@@ -75,5 +75,7 @@ def redeem(conn, user_id: int, token: str, password_hash: str) -> bool:
 
 
 def withdraw(conn, user_id: int) -> None:
-    """Every link that is still out there stops working. For whoever has just changed the password or the address."""
+    """Every link that is still out there stops working, also the one to a new address: somebody else may have asked for that. For
+    whoever has just changed the password or the address."""
+    conn.execute("UPDATE users SET new_email = NULL WHERE id = %s", (user_id,))
     conn.execute("UPDATE password_reset_tokens SET used_at = now() WHERE user_id = %s AND used_at IS NULL", (user_id,))

@@ -338,12 +338,13 @@ def send_welcome_and_verification_email(user_email: str, *, newsletter: bool = F
         return False
 
 
-def send_verification_email(email: str) -> bool:
-    """The link that confirms an address, for an account that exists already. Never raises. True if it was queued."""
+def send_verification_email(email: str, *, new: bool = False) -> bool:
+    """The link that confirms an address, for an account that exists already. ``new``: the account has another one until this
+    link is opened. Never raises. True if it was queued."""
     try:
         link = verification_url(email)
-        html, text = _render("verify_address", cta_url=link)
-        return _queue_email("verify", email, "Confirm your email address", html, text, link=link)
+        html, text = _render("verify_address", cta_url=link, new=new)
+        return _queue_email("verify", email, "Confirm your new email address" if new else "Confirm your email address", html, text, link=link)
     except Exception:  # noqa: BLE001
         logger.warning("Could not prepare verification email.", exc_info=True)
         return False

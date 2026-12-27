@@ -131,7 +131,7 @@ def test_the_buttons_that_set_several_at_once_set_something_valid(page, make_cli
 
 def test_the_page_knows_the_values_and_what_to_go_back_to(html):
     data = json.loads(re.search(r'<script type="application/json" id="settings-data">(.*?)</script>', html, re.S).group(1))
-    assert set(data["settings"]) == {*SETTINGS, "username", "member_since"}
+    assert set(data["settings"]) == {*SETTINGS, "username", "member_since", "new_email"}
     assert data["defaults"] == settings_store.RESTORABLE
 
 

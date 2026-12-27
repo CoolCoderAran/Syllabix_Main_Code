@@ -27,7 +27,7 @@ import study_hours
 import throttle
 import voice
 from api import api_error, json_body
-from auth import get_authenticated_user_id, is_guest, require_auth
+from auth import check_again, get_authenticated_user_id, is_guest, require_auth
 from timezones import minutes_of_day, parse_day, user_zone, utc_iso, zone
 from validator import email_is_plausible
 
@@ -411,7 +411,7 @@ def _check_spans(values, changed, wrong):
 # ---------------------------------------------------------------------------
 
 _COLUMNS = {key: spec["stored"] for key, spec in SETTINGS.items() if spec["stored"] != "preferences"}
-_READ = "SELECT u.username, u.created_at, u.preferences, {} FROM users u LEFT JOIN user_schedule_prefs p ON p.user_id = u.id WHERE u.id = %s".format(
+_READ = "SELECT u.username, u.created_at, u.preferences, u.new_email, {} FROM users u LEFT JOIN user_schedule_prefs p ON p.user_id = u.id WHERE u.id = %s".format(
     ", ".join(f"{'u' if table == 'users' else 'p'}.{key}" for key, table in _COLUMNS.items()))
 
 
@@ -439,7 +439,7 @@ def get_settings(conn, user_id):
     for key in _COLUMNS:
         value = row[key].isoformat() if isinstance(row[key], date) else row[key]
         settings[key] = SETTINGS[key]["default"] if value is None else value
-    settings.update(username=row["username"], member_since=utc_iso(row["created_at"]))
+    settings.update(username=row["username"], member_since=utc_iso(row["created_at"]), new_email=row["new_email"] or "")
     return settings
 
 
@@ -515,6 +515,10 @@ def apply_changes(conn, user_id, changes):
     """Validate and save ``changes``.
 
     Returns ``(settings, errors)``. Nothing is written unless every key is valid.
+
+    A new address takes the place of one that has been confirmed only when its link is opened (``take_new_address``); until then
+    it is ``settings["new_email"]``. Asking for the address that the account has already ends that. One that nobody has confirmed
+    makes way at once: it may have been mistyped, and then a stranger reads what goes there. So it does on a server without mail.
     """
     if not isinstance(changes, dict) or not changes:
         return None, {"_form": "No changes were provided."}
@@ -534,7 +538,7 @@ def apply_changes(conn, user_id, changes):
         else:
             updates[key] = value
 
-    new_email = False                               # (its owner has shown the password: see _proof_for_address)
+    new_email, waits = False, None                  # (its owner has shown the password: see _proof_for_address)
     if is_guest() and {"email", "newsletter_subscribed"} & updates.keys():         # it would send mail to any address a visitor types
         errors.update({key: NO_EMAIL_IN_DEMO for key in ("email", "newsletter_subscribed") if key in updates})
     elif "email" in updates:
@@ -542,6 +546,9 @@ def apply_changes(conn, user_id, changes):
         taken = conn.execute("SELECT 1 FROM users WHERE lower(email) = %s AND id <> %s", (updates["email"], user_id)).fetchone()
         if taken:
             errors["email"] = EMAIL_TAKEN
+        confirmed = conn.execute("SELECT email_verified FROM users WHERE id = %s", (user_id,)).fetchone()["email_verified"]
+        if new_email and confirmed and email_service.is_configured():
+            new_email, waits = False, updates.pop("email")
     errors.update(_check_spans({**current, **updates}, updates.keys(), errors.keys()))
     if errors:
         return None, errors
@@ -554,8 +561,11 @@ def apply_changes(conn, user_id, changes):
     if new_email:
         # Nobody has shown yet that they can read mail there. Without this, whoever puts a stranger's address
         # on their account gets the stranger's Google sign-in merged into it.
-        conn.execute("UPDATE users SET email_verified = FALSE WHERE id = %s", (user_id,))
+        conn.execute("UPDATE users SET email_verified = FALSE, verified_by_owner = FALSE WHERE id = %s", (user_id,))
         password_reset.withdraw(conn, user_id)      # those links went to the old address
+    if "email" in changes:
+        conn.execute("UPDATE users SET new_email = %s WHERE id = %s", (waits, user_id))
+        check_again(conn, user_id)
     if "review_target" in updates:
         import fsrs_scheduler                       # (it asks this module for the target)
         fsrs_scheduler.retarget(conn, user_id, updates["review_target"] / 100)
@@ -640,7 +650,7 @@ def _proof_for_address(user_id, account, changes, password):
 @require_auth
 def write_settings(user_id):
     conn, data = db.get_db(), json_body()
-    account = conn.execute("SELECT email, email_verified, password_hash, password_set, newsletter_subscribed FROM users WHERE id = %s", (user_id,)).fetchone()
+    account = conn.execute("SELECT email, password_hash, password_set, newsletter_subscribed FROM users WHERE id = %s", (user_id,)).fetchone()
     changes = data.get("changes")
     refusal = _proof_for_address(user_id, account, changes, data.get("password"))
     if refusal:
@@ -651,18 +661,46 @@ def write_settings(user_id):
             "Some settings need attention.", "VALIDATION_FAILED", 400, fields=errors
         )
     answer = {"success": True, "settings": settings}
-    gets_news, wants_news = account["newsletter_subscribed"] and account["email"], settings["newsletter_subscribed"] and settings["email"]
-    if gets_news != wants_news:                     # switched on or off, or it goes to another address from now on
-        if gets_news:
-            newsletter_list.unsubscribe(gets_news)
-        if wants_news:                              # (without a mail: nobody has to have confirmed this address, and a switch is quickly pressed)
-            newsletter_list.subscribe(wants_news, welcome=False)
-    if settings["email"] != (account["email"] or ""):
-        # The old address is told, with a way back. Only one that had been confirmed: any other may be a stranger's, mistyped.
-        if account["email"] and account["email_verified"]:
-            email_service.send_address_changed_email(user_id, account["email"], settings["email"])
-        answer["confirmation_sent"] = not email_service.verification_wait(user_id) and email_service.send_verification_email(settings["email"])
+    _send_news(account["newsletter_subscribed"] and account["email"], settings["newsletter_subscribed"] and settings["email"])
+    waits = settings["new_email"] if "email" in changes else ""
+    if waits or settings["email"] != (account["email"] or ""):
+        answer["confirmation_sent"] = not email_service.verification_wait(user_id) and email_service.send_verification_email(
+            waits or settings["email"], new=bool(waits))
     return jsonify(answer)
+
+
+def _send_news(so_far, from_now_on):
+    """The newsletter was switched on or off, or goes to another address from now on. (Addresses; False or "" for none.)"""
+    if so_far != from_now_on:
+        if so_far:
+            newsletter_list.unsubscribe(so_far)
+        if from_now_on:                             # (without a mail: nobody has to have confirmed this address, and a switch is quickly pressed)
+            newsletter_list.subscribe(from_now_on, welcome=False)
+
+
+def take_new_address(conn, user_id, email):
+    """The link that went to this address was opened in a browser that is logged in to this account. If the account waits for the address,
+    it is its address from now on, and the old one is told, with a way back. Returns whether that is so, or None if somebody else has the
+    address by now.
+
+    Whoever only reads mail there can't do that. Otherwise somebody could put your address on their account and wait until you use it,
+    and that way back would be theirs."""
+    was = conn.execute("SELECT email, newsletter_subscribed FROM users WHERE id = %s AND new_email = %s FOR NO KEY UPDATE", (user_id, email)).fetchone()
+    if was is None:
+        return False
+    check_again(conn, user_id)
+    try:
+        conn.execute("UPDATE users SET email = %s, email_verified = TRUE, verified_by_owner = TRUE WHERE id = %s", (email, user_id))
+    except UniqueViolation:
+        conn.rollback()
+        conn.execute("UPDATE users SET new_email = NULL WHERE id = %s", (user_id,))
+        conn.commit()
+        return None
+    password_reset.withdraw(conn, user_id)          # those links went to the old address
+    conn.commit()
+    _send_news(was["newsletter_subscribed"] and was["email"], was["newsletter_subscribed"] and email)
+    email_service.send_address_changed_email(user_id, was["email"], email)
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -763,10 +801,9 @@ def change_password(user_id):
         return api_error("Choose a password you haven’t used here.", "PASSWORD_REUSED", 400,
                          fields={"new_password": "Choose a password you haven’t used here."})
 
-    conn.execute(
-        "UPDATE users SET password_hash = %s WHERE id = %s",
-        (generate_password_hash(new_password), user_id),
-    )
+    new_hash = generate_password_hash(new_password)
+    check_again(conn, user_id)
+    conn.execute("UPDATE users SET password_hash = %s WHERE id = %s", (new_hash, user_id))
     password_reset.withdraw(conn, user_id)
     # Sign every other device out; keep this one.
     session["sv"] = _bump_session_version(conn, user_id)
@@ -776,7 +813,9 @@ def change_password(user_id):
 @settings_bp.route("/api/settings/sessions/revoke", methods=["POST"])
 @require_auth
 def revoke_other_sessions(user_id):
-    session["sv"] = _bump_session_version(db.get_db(), user_id)
+    conn = db.get_db()
+    check_again(conn, user_id)
+    session["sv"] = _bump_session_version(conn, user_id)
     return jsonify({"success": True, "message": "All other devices were logged out."})
 
 

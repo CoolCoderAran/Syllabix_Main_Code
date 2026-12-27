@@ -12,6 +12,7 @@ import pytest
 import ai
 import calendar_engine as eng
 import db
+import email_service
 import openai_client
 import syllabus_ingest
 from support.clock import noon_zone
@@ -251,7 +252,8 @@ def write_assistant_fixtures(out, app, sql, make_user, mp):
 
 def write_settings_fixtures(out, app, sql, make_user):
     """The real /settings page of a student with a password, a Google calendar and a school feed that broke; the answers to a new
-    address without a password, with a wrong and with the right one; and the page of a student who logs in with Google."""
+    address without a password, with a wrong and with the right one; the page of a student who logs in with Google; and, from a server
+    that sends mail, the page of a student whose new address waits for its link to be opened."""
     from werkzeug.security import generate_password_hash
     uid, error = make_user("America/New_York", password_hash=generate_password_hash("right"), email_verified=True), "The school’s server didn’t answer."
     with app.app_context():
@@ -271,6 +273,17 @@ def write_settings_fixtures(out, app, sql, make_user):
     move = lambda password: c.post("/api/settings", json={"changes": {"email": f"moved-{uid}@example.com"}, "password": password}, headers=headers)      # noqa: E731
     api["asked"], api["wrong"], api["saved"] = move(None).get_json(), move("nope").get_json(), {**move("right").get_json(), "confirmation_sent": True}
     assert api["asked"]["code"] == "PASSWORD_REQUIRED" and api["wrong"]["code"] == "WRONG_PASSWORD" and api["saved"]["success"] and api["settings"]["theme"] == "obsidian"
+    with pytest.MonkeyPatch.context() as mails:
+        for name, value in {"RESEND_API_KEY": "x", "RESEND_FROM_EMAIL": "Syllabix <hi@example.com>", "APP_BASE_URL": "https://app.example.com"}.items():
+            mails.setenv(name, value)
+        mails.setattr(email_service, "_post_email", lambda payload: None)
+        old = f"old-{uid}@example.com"
+        c = signed_in(app, make_user("America/New_York", email=old, password_hash=generate_password_hash("right"), email_verified=True))
+        move = lambda address, password=None: c.post("/api/settings", json={"changes": {"email": address}, "password": password}, headers=headers).get_json()      # noqa: E731
+        api["waits"] = move(f"new-{uid}@example.com", "right")
+        open(os.path.join(out, "settings_waits.html"), "w").write(c.get("/settings").get_data(as_text=True))
+        api["stays"] = move(old)
+    assert (api["waits"]["settings"]["email"], api["waits"]["confirmation_sent"]) == (old, True) and api["stays"]["settings"]["new_email"] == ""
     json.dump(api, open(os.path.join(out, "settings_api.json"), "w"), default=str)
     google = signed_in(app, make_user("America/New_York", password_set=False, google_sub=f"sub-{uid}"))
     open(os.path.join(out, "settings_google.html"), "w").write(google.get("/settings").get_data(as_text=True))
@@ -324,7 +337,7 @@ def fixtures(app, sql, make_user, tmp_path_factory):
 
 
 @pytest.mark.parametrize("suite, minimum", [("calendar", 218), ("onboarding_tour", 65), ("dashboard_rebalance", 102), ("dashboard_panel", 34), ("planner", 217), ("retention", 28),
-                                            ("assistant", 97), ("settings", 175), ("focus", 163), ("notify", 208), ("install", 58)])
+                                            ("assistant", 97), ("settings", 188), ("focus", 163), ("notify", 208), ("install", 58)])
 def test_jsdom_suite(node, jsdom_node, fixtures, suite, minimum):
     env = dict(jsdom_node, SYLLABIX_JSDOM_FIXTURES=fixtures)
     code, stdout, stderr = run_node(node, os.path.join(E2E, "jsdom", f"{suite}.test.js"), env=env, timeout=180)

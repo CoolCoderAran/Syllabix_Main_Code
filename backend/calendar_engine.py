@@ -113,7 +113,8 @@ def load_connection(conn, user_id, connection_id):
         conn.execute(
             """UPDATE calendar_connections
                   SET access_token_enc = %s, refresh_token_enc = %s, token_expiry = %s,
-                      granted_scope = %s, updated_at = CURRENT_TIMESTAMP WHERE id = %s""",
+                      granted_scope = %s, updated_at = CURRENT_TIMESTAMP
+                WHERE id = %s AND refresh_token_enc IS NOT NULL""",        # log_out may have taken it away since
             (secret_box.encrypt(access), secret_box.encrypt(refresh), expiry, scope or "", connection_id))
         conn.commit()          # a refreshed token must survive even if the rest of the sync fails
 
@@ -202,6 +203,20 @@ def delete_connection(conn, user_id, connection_id):
         conn.execute("DELETE FROM google_calendar_accounts WHERE user_id = %s", (user_id,))
     conn.commit()
     return True
+
+
+def log_out(conn, user_id):
+    """Take the keys of all connected calendars away and end the private link, for they may be somebody else's (ownership.py). The
+    calendars stay and ask to be connected again. Links that are only read from stay as they are: nothing is ever sent there.
+    Returns whether there was anything to end. The caller commits."""
+    ended = conn.execute("DELETE FROM calendar_feeds WHERE user_id = %s", (user_id,)).rowcount
+    ended += conn.execute("DELETE FROM google_calendar_accounts WHERE user_id = %s", (user_id,)).rowcount
+    ended += conn.execute(
+        """UPDATE calendar_connections SET access_token_enc = NULL, refresh_token_enc = NULL, credentials_enc = NULL,
+                  status = 'needs_reauth', last_error = %s, last_error_at = %s, updated_at = CURRENT_TIMESTAMP
+            WHERE user_id = %s AND COALESCE(access_token_enc, refresh_token_enc, credentials_enc) IS NOT NULL""",
+        ("For your safety, this calendar was logged out together with all devices.", _now(), user_id)).rowcount
+    return ended > 0
 
 
 def adopt_legacy_google(conn, user_id):

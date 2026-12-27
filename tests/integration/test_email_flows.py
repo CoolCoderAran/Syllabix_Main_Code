@@ -7,12 +7,16 @@ import logging
 import re
 import threading
 import uuid
+from types import SimpleNamespace
 
 import pytest
 import resend
 from flask import render_template_string, session
 from werkzeug.security import generate_password_hash
 
+import app as appmod
+import calendar_engine
+import db
 import email_service
 import password_reset
 
@@ -276,24 +280,205 @@ def test_the_verify_banner_is_self_contained_and_only_for_unverified_users(app, 
 # --------------------------------------------------------------------------- another address
 @pytest.fixture
 def moved(make_client, configured, mail, sql):
-    """A student with a password and a confirmed address -> their client, with ``to(address)`` and what the mails say."""
+    """A student with a password and a confirmed address -> their client. ``ask(address)`` is what the settings do, ``open(browser)`` opens the
+    link that went there last, and ``to(address)`` is both, by the student who is logged in."""
     c = make_client(password_hash=generate_password_hash(PW), email=unique("old"), email_verified=True)
     c.old = sql.scalar("SELECT email FROM users WHERE id = %s", c.user_id)
-    c.to = lambda address: c.post("/api/settings", json={"changes": {"email": address}, "password": PW})
+    c.ask = lambda address: c.post("/api/settings", json={"changes": {"email": address}, "password": PW})
+    c.path = lambda: next(re.search(r"https://app\.example\.com(/verify-email/[\w\-\.]+)", m["html"]).group(1) for m in reversed(mail.emails) if "/verify-email/" in m["html"])
+    c.open = lambda browser=None: (browser or c.raw).get(c.path())
     c.account = lambda: sql.one("SELECT email, email_verified FROM users WHERE id = %s", c.user_id)
+    c.waits = lambda: sql.scalar("SELECT new_email FROM users WHERE id = %s", c.user_id)
     c.mails = lambda: [(m["to"][0], m["subject"]) for m in mail.emails]
     c.link = lambda: next(re.search(r"https://app\.example\.com(/restore-address/[\w\-\.]+)", m["html"]).group(1) for m in mail.emails if m["to"][0] == c.old)
+
+    def to(address):
+        sql("DELETE FROM auth_throttle")
+        assert c.ask(address).get_json()["confirmation_sent"] is True and "That’s your address now" in c.open().get_data(as_text=True)
+        assert c.account() == {"email": address, "email_verified": True} and c.waits() is None
+    c.to = to
     return c
 
 
-def test_a_new_address_is_asked_to_confirm_and_the_old_one_is_told(moved, app):
+def title(r):
+    return re.search(r'<h1 class="auth-title">(.+?)</h1>', r.get_data(as_text=True)).group(1)
+
+
+def test_a_new_address_waits_until_its_link_is_opened_and_then_the_old_one_is_told(moved, app, mail, sql):
     new = unique("new")
-    r = moved.to(new)
-    assert r.get_json()["confirmation_sent"] is True and moved.account() == {"email": new, "email_verified": False}
-    assert moved.mails() == [(moved.old, "Your Syllabix email address was changed"), (new, "Confirm your email address")]        # no second “Welcome aboard”
-    assert f"We’ve sent a link to {new}." in moved.raw.get("/planner").get_data(as_text=True)
-    again = moved.to(moved.old).get_json()
-    assert again["confirmation_sent"] is False and len(moved.mails()) == 2                       # one a minute, and an unconfirmed one isn't told
+    answer = moved.ask(new).get_json()
+    assert answer["confirmation_sent"] is True and (answer["settings"]["email"], answer["settings"]["new_email"]) == (moved.old, new)
+    assert moved.account() == {"email": moved.old, "email_verified": True} and moved.mails() == [(new, "Confirm your new email address")]
+    assert f"We’ve sent a link to {new}. Until you open it, {moved.old} stays your address." in moved.raw.get("/planner").get_data(as_text=True)
+    post(fresh(app), "/forgot-password", {"email": new})                                         # nobody gets in with it yet
+    assert len(mail.emails) == 1 and post(fresh(app), "/login", {"email": new, "password": PW}).status_code == 401
+    with db.get_pool().connection() as conn:
+        way_in = f"/reset-password/{password_reset.issue(conn, moved.old)}"
+    assert app.test_client().get(way_in).status_code == 200
+    page = moved.open()
+    assert app.test_client().get(way_in).status_code == 400                                       # it went to an address that isn't theirs any more
+    assert page.status_code == 200 and title(page) == "That’s your address now" and new in page.get_data(as_text=True)
+    assert sql.one("SELECT email, email_verified, verified_by_owner, new_email FROM users WHERE id = %s", moved.user_id) == {
+        "email": new, "email_verified": True, "verified_by_owner": True, "new_email": None}
+    assert moved.mails()[1:] == [(moved.old, "Your Syllabix email address was changed")]
+    assert "spvb" not in moved.raw.get("/planner").get_data(as_text=True)
+    assert title(moved.open()) == "Email verified" and len(moved.mails()) == 2                    # opened once more: nothing else happens
+    assert post(fresh(app), "/login", {"email": new, "password": PW}).status_code == 200
+    assert post(fresh(app), "/login", {"email": moved.old, "password": PW}).status_code == 401
+
+
+@pytest.mark.parametrize("confirmed, sends_mail", [(False, True), (True, False)], ids=["never-confirmed", "server-without-mail"])
+def test_an_address_makes_way_at_once_if_it_was_never_confirmed_or_nothing_can_be(make_client, mail, monkeypatch, sql, request, confirmed, sends_mail):
+    """The first may have been mistyped, and then a stranger reads what goes there. In the second case nobody could ever open a link."""
+    request.getfixturevalue("configured" if sends_mail else "unconfigured")
+    c, new = make_client(password_hash=generate_password_hash(PW), email_verified=confirmed), unique("new")
+    r = c.post("/api/settings", json={"changes": {"email": new}, "password": PW}).get_json()
+    assert (r["settings"]["email"], r["settings"]["new_email"], r["confirmation_sent"]) == (new, "", sends_mail)
+    assert sql.one("SELECT email, email_verified, verified_by_owner FROM users WHERE id = %s", c.user_id) == {"email": new, "email_verified": False, "verified_by_owner": False}
+    assert [m["to"][0] for m in mail.emails] == [new] * sends_mail
+    if sends_mail:
+        assert f"We’ve sent a link to {new}. Then you can get back in" in c.raw.get("/planner").get_data(as_text=True)
+
+
+@pytest.mark.parametrize("who", ["nobody", "a guest of the demo", "somebody else"])
+def test_whoever_only_reads_mail_there_changes_nothing(moved, app, login, make_user, start_demo, who):
+    """The owner of an address that somebody has put on their account, mistyped or on purpose."""
+    new = unique("new")
+    moved.ask(new)
+    browser = {"nobody": app.test_client, "a guest of the demo": lambda: start_demo().raw, "somebody else": lambda: login(make_user()).raw}[who]()
+    page = moved.open(browser)
+    assert (page.status_code, title(page)) == ((403, "This is for another account") if who == "somebody else" else (200, "One more step"))
+    assert new in page.get_data(as_text=True) and moved.old not in page.get_data(as_text=True)     # nor do they learn whose account it is
+    assert moved.account() == {"email": moved.old, "email_verified": True} and moved.waits() == new and len(moved.mails()) == 1
+
+
+@pytest.mark.parametrize("by", ["password", "Google", "password, much later"])
+def test_a_login_leads_back_to_the_link_that_asked_for_it(moved, app, sql, monkeypatch, by):
+    new, phone = unique("new"), app.test_client()
+    moved.ask(new)
+    assert title(moved.open(phone)) == "One more step" and 'href="/login"' in moved.open(phone).get_data(as_text=True)
+    if by == "Google":
+        sql("UPDATE users SET google_sub = %s WHERE id = %s", f"google-{new}", moved.user_id)
+        for name in "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET":
+            monkeypatch.setenv(name, "x")
+        phone.get("/auth/google")
+        with phone.session_transaction() as s:
+            state = s["google_signin"]["state"]
+        monkeypatch.setattr(appmod, "_google_claims", lambda *_args: {"email": moved.old, "email_verified": True, "sub": f"google-{new}"})
+        leads_to = phone.get(f"/auth/google/callback?code=c&state={state}").headers["Location"]
+    else:
+        assert f'value="{new}"' not in phone.get("/login").get_data(as_text=True)                  # that isn't what they log in with yet
+        if "later" in by:
+            with phone.session_transaction() as s:
+                s["log_in_for"] = {**s["log_in_for"], "ts": s["log_in_for"]["ts"] - 15 * 60}
+        leads_to = post(phone, "/login", {"email": moved.old, "password": PW}).get_json()["redirect"]
+    assert leads_to == ("/dashboard" if "later" in by else moved.path())
+    assert moved.account()["email"] == moved.old
+    assert title(moved.open(phone)) == "That’s your address now" and moved.account()["email"] == new
+
+
+def test_a_new_address_that_waits_can_be_replaced_and_taken_back(moved, sql):
+    first, second = unique("first"), unique("second")
+    moved.ask(first)
+    link = moved.path()
+    sql("DELETE FROM auth_throttle")
+    moved.ask(second)
+    assert moved.waits() == second and moved.raw.get(link).status_code == 400                     # only the last one counts
+    r = moved.post("/api/settings", json={"changes": {"email": moved.old}})                       # “Keep the old one” needs no password
+    assert r.status_code == 200 and r.get_json()["settings"]["new_email"] == "" and "confirmation_sent" not in r.get_json()
+    page = moved.open()
+    assert (page.status_code, title(page)) == (400, "This link isn’t valid") and moved.account() == {"email": moved.old, "email_verified": True}
+    assert moved.post("/resend-verification").get_json()["verified"] is True and len(moved.mails()) == 2
+
+
+@pytest.mark.parametrize("what", ["a new password", "a new password by mail"])
+def test_whoever_changes_the_password_ends_what_somebody_else_has_asked_for(moved, app, what):
+    """Somebody who knew the password has asked for an address of theirs. Now they are out, but they still have the link: the student must not
+    move the account by opening that."""
+    moved.ask(unique("thief"))
+    new_password, student = "Br4nd-New-Passw0rd!", moved
+    if what == "a new password":
+        assert moved.post("/api/settings/password", json={"current_password": PW, "new_password": new_password, "confirm_password": new_password}).status_code == 200
+    else:
+        with db.get_pool().connection() as conn:
+            link = password_reset.issue(conn, moved.old)
+        assert post(fresh(app), f"/reset-password/{link}", {"password": new_password}).status_code == 200
+        student = SimpleNamespace(raw=fresh(app))
+        assert post(student.raw, "/login", {"email": moved.old, "password": new_password}).status_code == 200
+    assert moved.waits() is None and moved.open(student.raw).status_code == 400 and moved.account()["email"] == moved.old
+
+
+def test_a_link_that_was_just_being_opened_when_the_others_were_logged_out(moved, app, at_once, monkeypatch):
+    """...by the student, who has found somebody else in the account."""
+    moved.ask(unique("thief"))
+    thief, real, begun = moved.other_device(), appmod.get_authenticated_user_id, []
+
+    def and_then_the_student_comes():
+        user_id = real()
+        if not begun:
+            begun.append(True)
+            [r] = at_once(lambda: moved.post("/api/settings/sessions/revoke", json={}))
+            assert r.status_code == 200
+        return user_id
+    monkeypatch.setattr(appmod, "get_authenticated_user_id", and_then_the_student_comes)
+    r = moved.open(thief.raw)
+    assert begun and r.status_code == 302 and r.headers["Location"].endswith("/login") and moved.account()["email"] == moved.old
+
+
+def test_an_address_that_somebody_else_has_by_now(moved, make_user):
+    new = unique("wanted")
+    moved.ask(new)
+    make_user(email=new)
+    page = moved.open()
+    assert (page.status_code, title(page)) == (409, "This address is taken")
+    assert moved.account() == {"email": moved.old, "email_verified": True} and moved.waits() is None and len(moved.mails()) == 1
+    assert "spvb" not in moved.raw.get("/planner").get_data(as_text=True)                          # there is nothing left to wait for
+
+
+def test_a_link_that_is_opened_twice_at_the_same_moment_tells_the_old_address_once(moved, at_once, meet):
+    new = unique("new")
+    moved.ask(new)
+    meet(appmod, "get_authenticated_user_id")
+    pages = at_once(lambda: moved.open(moved.other_device().raw), lambda: moved.open(moved.other_device().raw))
+    assert sorted(map(title, pages)) == ["Email verified", "That’s your address now"] and moved.account()["email"] == new
+    assert moved.mails()[1:] == [(moved.old, "Your Syllabix email address was changed")]
+
+
+def test_the_link_to_a_new_address_can_be_sent_again(moved, sql):
+    new = unique("new")
+    moved.ask(new)
+    assert moved.post("/resend-verification").status_code == 429 and moved.ask(new).get_json()["confirmation_sent"] is False       # one a minute
+    sql("DELETE FROM auth_throttle")
+    assert moved.post("/resend-verification").status_code == 200 and moved.mails() == [(new, "Confirm your new email address")] * 2
+    assert title(moved.open()) == "That’s your address now"
+
+
+def test_the_newsletter_goes_to_the_new_address_when_that_counts(moved, sql):
+    assert moved.post("/api/settings", json={"changes": {"newsletter_subscribed": True}}).status_code == 200
+    new = unique("new")
+
+    def gets_it():
+        return [r["email"] for r in sql("SELECT email FROM newsletter_subscribers WHERE email = ANY(%s)", [moved.old, new])]
+    moved.ask(new)
+    assert gets_it() == [moved.old]
+    moved.open()
+    assert gets_it() == [new]
+
+
+def test_an_address_that_only_waits_on_somebodys_account_is_still_its_owners(moved, app, mail, sql):
+    """The attack: put your address on my account, wait until you use it with "Forgot password", and within the week take the account back with
+    “This wasn’t me”, the link that my old address gets. So your address never gets there."""
+    yours = unique("yours")
+    moved.ask(yours)
+    you = app.test_client()
+    assert title(moved.open(you)) == "One more step"
+    you.get("/login")
+    post(you, "/forgot-password", {"email": yours})
+    assert post(you, "/signup", {"email": yours, "password": "Y0ur-0wn-Passw0rd!"}).status_code == 200
+    with you.session_transaction() as s:
+        assert s["user_id"] != moved.user_id
+    assert not any("/reset-password/" in m["html"] or "/restore-address/" in m["html"] for m in mail.emails)
+    assert title(moved.open()) == "This address is taken" and moved.account()["email"] == moved.old
 
 
 def test_a_mistyped_address_gets_no_way_into_the_account(make_client, configured, mail, sql):
@@ -307,7 +492,6 @@ def test_a_mistyped_address_gets_no_way_into_the_account(make_client, configured
 def test_this_was_not_me(moved, app, sql, mail):
     """The link in the notice: the old address is back, everybody is signed out, and a new password can be chosen at once."""
     moved.to(unique("thief"))
-    sql("DELETE FROM auth_throttle")
     moved.to(unique("thief"))                                                                   # and once more, to cover it up
     post(fresh(app), "/forgot-password", {"email": moved.account()["email"]})
     thiefs_link = last_link(mail, "reset-password")
@@ -321,6 +505,50 @@ def test_this_was_not_me(moved, app, sql, mail):
     assert victim.get(f"/reset-password/{thiefs_link}").status_code == 400
     r = post(victim, r.headers["Location"], {"password": "Br4nd-New-Passw0rd!", "confirm_password": "Br4nd-New-Passw0rd!"})
     assert r.status_code == 200 and post(fresh(app), "/login", {"email": moved.old, "password": "Br4nd-New-Passw0rd!"}).status_code == 200
+
+
+@pytest.mark.parametrize("thorough", [False, True], ids=["thief", "thorough-thief"])
+def test_whoever_had_moved_in_is_out_as_soon_as_the_address_is_back(moved, app, sql, mail, monkeypatch, thorough):
+    """The thief knew the password, or the address couldn't have been changed. Their login with Google and the calendars they had connected
+    used to go on working. A thief who sets a new password by mail as well, as if they owned the account, must not be able to end this link."""
+    for name in "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET":
+        monkeypatch.setenv(name, "x")
+    theirs, uid, password = unique("thief"), moved.user_id, PW
+
+    def google(address=theirs):
+        c = app.test_client()
+        c.get("/auth/google")
+        with c.session_transaction() as s:
+            state = s["google_signin"]["state"]
+        monkeypatch.setattr(appmod, "_google_claims", lambda *_args: {"email": address, "email_verified": True, "sub": f"google-{address}"})
+        c.get(f"/auth/google/callback?code=c&state={state}")
+        with c.session_transaction() as s:
+            return s.get("user_id") == uid
+    moved.to(theirs)
+    if thorough:
+        password = "The-Th1ef-was-here!"
+        post(fresh(app), "/forgot-password", {"email": theirs})
+        assert post(fresh(app), f"/reset-password/{last_link(mail, 'reset-password')}", {"password": password}).status_code == 200
+    with app.app_context():
+        calendar_engine.create_connection(db.get_db(), uid, "google", "primary", access_token="a", refresh_token="r", can_write=True)
+        link = f"/calendar/feed/{calendar_engine.ensure_feed_token(db.get_db(), uid)}.ics"
+
+    def ways_in():
+        sql("DELETE FROM auth_throttle")
+        email = moved.account()["email"]
+        return {"Google": google(), "password": post(fresh(app), "/login", {"email": email, "password": password}).status_code == 200,
+                "private link": app.test_client().get(link).status_code == 200,
+                "calendar": sql.one("SELECT 1 AS x FROM calendar_connections WHERE user_id = %s AND refresh_token_enc IS NOT NULL", uid) is not None}
+    assert all(ways_in().values())
+    victim = app.test_client()
+    assert "every connected calendar" in victim.get(moved.link()).get_data(as_text=True)
+    r = victim.post(moved.link(), data={"csrf_token": token(victim)})
+    assert r.status_code == 302 and moved.account()["email"] == moved.old
+    assert not any(ways_in().values())                                                          # before there is a new password, too
+    assert google(moved.old) and not any(ways_in().values())                                    # the student needn't even choose one
+    assert post(victim, r.headers["Location"], {"password": "Br4nd-New-Passw0rd!"}).status_code == 200
+    assert not any(ways_in().values())
+    assert post(fresh(app), "/login", {"email": moved.old, "password": "Br4nd-New-Passw0rd!"}).status_code == 200
 
 
 def test_that_link_ends_after_a_week_and_opens_nothing_else(moved, app, sql, make_user, monkeypatch):
@@ -366,12 +594,18 @@ def test_the_about_page_contract(anon, app):
     assert "resend_verification" in app.view_functions and "verify_email" in app.view_functions
 
 
-def test_a_mail_that_cannot_be_written_keeps_nobody_from_changing_the_address(moved, monkeypatch, caplog):
+def test_a_mail_that_cannot_be_written_keeps_nobody_from_changing_the_address(moved, monkeypatch, caplog, sql):
     def broken(*_args, **_kw):
         raise RuntimeError("a template with a mistake in it")
-    monkeypatch.setattr(email_service, "_render", broken)
     new = unique("new")
-    assert moved.to(new).status_code == 200 and moved.account() == {"email": new, "email_verified": False}
-    assert moved.mails() == []
+    with monkeypatch.context() as trouble:
+        trouble.setattr(email_service, "_render", broken)
+        r = moved.ask(new)
+        assert r.status_code == 200 and r.get_json()["confirmation_sent"] is False and moved.waits() == new and moved.mails() == []
+    sql("DELETE FROM auth_throttle")
+    assert moved.post("/resend-verification").status_code == 200                                 # it still waits, and there is a button for that
+    monkeypatch.setattr(email_service, "_render", broken)
+    assert title(moved.open()) == "That’s your address now" and moved.account() == {"email": new, "email_verified": True}
+    assert [to for to, _subject in moved.mails()] == [new]
     for what in "Could not prepare the notice about a new address.", "Could not prepare verification email.":
         assert what in log_lines(caplog)
