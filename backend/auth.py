@@ -3,7 +3,7 @@ import hashlib
 import secrets
 from functools import wraps
 
-from flask import flash, g, make_response, redirect, request, session, url_for
+from flask import abort, flash, g, make_response, redirect, request, session, url_for
 
 import db
 from api import api_error, wants_json
@@ -53,6 +53,16 @@ def get_authenticated_user_id():
 
     g._auth_user_id = user_id
     return user_id
+
+
+def check_again(conn, user_id):
+    """Right before something changes that opens the account or reads along: the password, the address, a connected calendar. Since this
+    request began, somebody may have set a new password to be rid of whoever sent it. Then it is answered as if it had come a moment
+    later. Until the end of the transaction the account is locked, so from here on the new password has to wait."""
+    if conn.execute("SELECT 1 FROM users WHERE id = %s AND COALESCE(session_version, 0) = %s FOR NO KEY UPDATE",
+                    (user_id, session.get("sv", 0))).fetchone() is None:
+        conn.rollback()
+        abort(_refuse_or_login_page())
 
 
 def is_guest():

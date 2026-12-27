@@ -13,6 +13,9 @@ import resend
 from flask import render_template_string, session
 from werkzeug.security import generate_password_hash
 
+import app as appmod
+import calendar_engine
+import db
 import email_service
 import password_reset
 
@@ -321,6 +324,52 @@ def test_this_was_not_me(moved, app, sql, mail):
     assert victim.get(f"/reset-password/{thiefs_link}").status_code == 400
     r = post(victim, r.headers["Location"], {"password": "Br4nd-New-Passw0rd!", "confirm_password": "Br4nd-New-Passw0rd!"})
     assert r.status_code == 200 and post(fresh(app), "/login", {"email": moved.old, "password": "Br4nd-New-Passw0rd!"}).status_code == 200
+
+
+@pytest.mark.parametrize("thorough", [False, True], ids=["thief", "thorough-thief"])
+def test_whoever_had_moved_in_is_out_as_soon_as_the_address_is_back(moved, app, sql, mail, monkeypatch, thorough):
+    """The thief knew the password, or the address couldn't have been changed. Their login with Google and the calendars they had connected
+    used to go on working. A thief who sets a new password by mail as well, as if they owned the account, must not be able to end this link."""
+    for name in "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET":
+        monkeypatch.setenv(name, "x")
+    theirs, uid, password = unique("thief"), moved.user_id, PW
+
+    def google(address=theirs):
+        c = app.test_client()
+        c.get("/auth/google")
+        with c.session_transaction() as s:
+            state = s["google_signin"]["state"]
+        monkeypatch.setattr(appmod, "_google_claims", lambda *_args: {"email": address, "email_verified": True, "sub": f"google-{address}"})
+        c.get(f"/auth/google/callback?code=c&state={state}")
+        with c.session_transaction() as s:
+            return s.get("user_id") == uid
+    moved.to(theirs)
+    if thorough:
+        password = "The-Th1ef-was-here!"
+        post(fresh(app), "/forgot-password", {"email": theirs})
+        assert post(fresh(app), f"/reset-password/{last_link(mail, 'reset-password')}", {"password": password}).status_code == 200
+    else:
+        assert moved.raw.get(f"/verify-email/{last_link(mail, 'verify-email')}").status_code == 200
+    with app.app_context():
+        calendar_engine.create_connection(db.get_db(), uid, "google", "primary", access_token="a", refresh_token="r", can_write=True)
+        link = f"/calendar/feed/{calendar_engine.ensure_feed_token(db.get_db(), uid)}.ics"
+
+    def ways_in():
+        sql("DELETE FROM auth_throttle")
+        email = moved.account()["email"]
+        return {"Google": google(), "password": post(fresh(app), "/login", {"email": email, "password": password}).status_code == 200,
+                "private link": app.test_client().get(link).status_code == 200,
+                "calendar": sql.one("SELECT 1 AS x FROM calendar_connections WHERE user_id = %s AND refresh_token_enc IS NOT NULL", uid) is not None}
+    assert all(ways_in().values())
+    victim = app.test_client()
+    assert "every connected calendar" in victim.get(moved.link()).get_data(as_text=True)
+    r = victim.post(moved.link(), data={"csrf_token": token(victim)})
+    assert r.status_code == 302 and moved.account()["email"] == moved.old
+    assert not any(ways_in().values())                                                          # before there is a new password, too
+    assert google(moved.old) and not any(ways_in().values())                                    # the student needn't even choose one
+    assert post(victim, r.headers["Location"], {"password": "Br4nd-New-Passw0rd!"}).status_code == 200
+    assert not any(ways_in().values())
+    assert post(fresh(app), "/login", {"email": moved.old, "password": "Br4nd-New-Passw0rd!"}).status_code == 200
 
 
 def test_that_link_ends_after_a_week_and_opens_nothing_else(moved, app, sql, make_user, monkeypatch):

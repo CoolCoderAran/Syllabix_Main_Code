@@ -1,5 +1,6 @@
 """Removing a calendar, and connecting it again. What came from there goes from Syllabix, what the student made here stays,
-and in the other calendar nothing changes. The pages and the privacy policy say the same."""
+and in the other calendar nothing changes. The pages and the privacy policy say the same. And logging calendars out, when nobody
+knows whose they are (ownership.py): they stay, but nothing moves until they are connected again."""
 from types import SimpleNamespace
 
 import pytest
@@ -192,6 +193,62 @@ def test_an_event_that_is_gone_there_stays_here(world):
     world.connect()
     world.sync()
     assert world.titles() == ["Chess club"] and world.google.items == {} and world.event(event)["sync_status"] == "local"
+
+
+# --------------------------------------------------------------------------- logged out for safety
+@pytest.fixture
+def log_out(world, app):
+    def run():
+        with app.app_context():
+            conn = db.get_db()
+            ended = eng.log_out(conn, world.client.user_id)
+            conn.commit()
+            return ended
+    return run
+
+
+def test_a_calendar_that_was_logged_out_stays_and_gets_nothing_until_it_is_connected_again(world, log_out, sql):
+    world.google.seed(unique_id("lecture"), "Lecture", iso(1, "15:00"), iso(1, "16:00"))
+    world.sync()
+    link = sql.insert("calendar_connections", user_id=world.client.user_id, provider="ics", external_calendar_id="canvas", source_url_enc="v1:x")
+    assert log_out() is True and log_out() is False                                   # there is nothing left to end
+    assert sql.one("SELECT status, source_url_enc FROM calendar_connections WHERE id = %s", link) == {
+        "status": "connected", "source_url_enc": "v1:x"}                              # nothing is ever sent there
+    club, asked = world.made("Chess club"), len(world.google.calls)
+    [google, _link] = world.client.get("/api/calendar/connections").get_json()["connections"]
+    assert google["needs_reauth"] and google["last_error"] == "For your safety, this calendar was logged out together with all devices."
+    assert world.titles() == ["Chess club", "Lecture"] and world.event(club)["sync_status"] == "pending"
+    with world.client.app.app_context():                                               # also if somebody presses "Sync now"
+        assert eng.sync_connection(db.get_db(), world.client.user_id, world.connection)["needs_reauth"]
+    assert len(world.google.calls) == asked and len(world.google.items) == 1            # nobody was even asked
+    world.connect()
+    world.sync()
+    assert world.titles() == ["Chess club", "Lecture"] and len(world.google.items) == 2
+
+
+def test_connecting_it_again_never_goes_on_with_the_old_keys(world, log_out, app, sql):
+    """Google sends a refresh token only the first time somebody agrees. Then the one that is stored stays, so it has to be gone."""
+    log_out()
+    with app.app_context():
+        eng.create_connection(db.get_db(), world.client.user_id, "google", "primary", access_token="somebody else's", can_write=True)
+    assert sql.scalar("SELECT refresh_token_enc FROM calendar_connections WHERE id = %s", world.connection) is None
+
+
+def test_a_login_that_is_just_being_renewed_does_not_bring_the_keys_back(world, log_out, app, sql):
+    """A sync in the background has read them before."""
+    with app.app_context():
+        _row, held = eng.load_connection(db.get_db(), world.client.user_id, world.connection)
+        log_out()
+        held.save_tokens("renewed", "renewed", None, gp.SCOPES)
+    assert sql.one("SELECT access_token_enc, refresh_token_enc FROM calendar_connections WHERE id = %s", world.connection) == {
+        "access_token_enc": None, "refresh_token_enc": None}
+
+
+def test_a_connection_from_before_there_were_several_is_logged_out_as_well(world, log_out, sql):
+    """It would be taken over from the old table the next time the calendar is opened."""
+    world.remove()
+    sql("INSERT INTO google_calendar_accounts (user_id, access_token, refresh_token) VALUES (%s, 'a', 'r')", world.client.user_id)
+    assert log_out() is True and world.client.get("/api/calendar/connections").get_json()["connections"] == []
 
 
 def test_the_pages_say_what_happens(client, anon):

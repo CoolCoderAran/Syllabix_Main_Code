@@ -12,6 +12,7 @@ import pytest
 from itsdangerous import URLSafeTimedSerializer
 from werkzeug.security import check_password_hash, generate_password_hash
 
+import calendar_engine
 import db
 import email_service
 import password_reset
@@ -109,8 +110,29 @@ def test_from_the_forgotten_password_to_a_new_one(app, account, outbox, sql):
 
     done = post(c, path, {"password": NEW, "confirm_password": NEW}, script=False)
     assert done.status_code == 200 and "Password updated" in done.get_data(as_text=True)
+    assert "You’re logged out everywhere else." in done.get_data(as_text=True) and "turned off" not in done.get_data(as_text=True)
     assert signs_in(app, address, NEW) and not signs_in(app, address, OLD)
     assert sql.scalar("SELECT email_verified FROM users WHERE id = %s", uid) is True    # the link proved the address
+
+
+@pytest.mark.parametrize("script", [True, False], ids=["script", "form"])
+@pytest.mark.parametrize("known", [True, False], ids=["the owner's for sure", "nobody knows whose"])
+def test_what_else_a_new_password_ends(app, account, sql, known, script):
+    """As long as nobody has shown that they have both, the address and the account, a stranger may have connected all this
+    (ownership.py). Otherwise it is the student's own and stays. The page says which of the two it was."""
+    uid, address = account(verified_by_owner=known, google_sub=f"sub-{uuid.uuid4().hex}")
+    with app.app_context():
+        conn = db.get_db()
+        calendar_engine.create_connection(conn, uid, "google", "primary", access_token="a", refresh_token="r", can_write=True)
+        link = f"/calendar/feed/{calendar_engine.ensure_feed_token(conn, uid)}.ics"
+    done = post(browser(app), f"/reset-password/{issue(address)}", {"password": NEW}, script=script)
+    said = done.get_json()["message"] if script else done.get_data(as_text=True)
+    assert done.status_code == 200 and "You’re logged out everywhere else." in said
+    assert ("connected calendars and the private calendar link were turned off" in said) is not known
+    assert app.test_client().get(link).status_code == (200 if known else 404)
+    assert sql.one("""SELECT u.google_sub IS NOT NULL AS google, c.refresh_token_enc IS NOT NULL AS keys, c.status, u.verified_by_owner
+                         FROM users u JOIN calendar_connections c ON c.user_id = u.id WHERE u.id = %s""", uid) == {
+        "google": known, "keys": known, "status": "connected" if known else "needs_reauth", "verified_by_owner": True}
 
 
 # --------------------------------------------------------------------------- the same answer for everybody

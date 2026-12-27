@@ -27,7 +27,7 @@ import study_hours
 import throttle
 import voice
 from api import api_error, json_body
-from auth import get_authenticated_user_id, is_guest, require_auth
+from auth import check_again, get_authenticated_user_id, is_guest, require_auth
 from timezones import minutes_of_day, parse_day, user_zone, utc_iso, zone
 from validator import email_is_plausible
 
@@ -554,8 +554,9 @@ def apply_changes(conn, user_id, changes):
     if new_email:
         # Nobody has shown yet that they can read mail there. Without this, whoever puts a stranger's address
         # on their account gets the stranger's Google sign-in merged into it.
-        conn.execute("UPDATE users SET email_verified = FALSE WHERE id = %s", (user_id,))
+        conn.execute("UPDATE users SET email_verified = FALSE, verified_by_owner = FALSE WHERE id = %s", (user_id,))
         password_reset.withdraw(conn, user_id)      # those links went to the old address
+        check_again(conn, user_id)
     if "review_target" in updates:
         import fsrs_scheduler                       # (it asks this module for the target)
         fsrs_scheduler.retarget(conn, user_id, updates["review_target"] / 100)
@@ -763,10 +764,9 @@ def change_password(user_id):
         return api_error("Choose a password you haven’t used here.", "PASSWORD_REUSED", 400,
                          fields={"new_password": "Choose a password you haven’t used here."})
 
-    conn.execute(
-        "UPDATE users SET password_hash = %s WHERE id = %s",
-        (generate_password_hash(new_password), user_id),
-    )
+    new_hash = generate_password_hash(new_password)
+    check_again(conn, user_id)
+    conn.execute("UPDATE users SET password_hash = %s WHERE id = %s", (new_hash, user_id))
     password_reset.withdraw(conn, user_id)
     # Sign every other device out; keep this one.
     session["sv"] = _bump_session_version(conn, user_id)
@@ -776,7 +776,9 @@ def change_password(user_id):
 @settings_bp.route("/api/settings/sessions/revoke", methods=["POST"])
 @require_auth
 def revoke_other_sessions(user_id):
-    session["sv"] = _bump_session_version(db.get_db(), user_id)
+    conn = db.get_db()
+    check_again(conn, user_id)
+    session["sv"] = _bump_session_version(conn, user_id)
     return jsonify({"success": True, "message": "All other devices were logged out."})
 
 

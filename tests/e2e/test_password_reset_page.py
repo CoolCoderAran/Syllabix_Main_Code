@@ -18,5 +18,5 @@ def test_a_student_sets_a_new_password(node, playwright_node, live_server, make_
                                     env=playwright_node, timeout=120)
     passed, failed = checks_from(stdout)
     assert code == 0 and not failed, "\n".join(failed) + "\n" + stderr[-1500:]
-    assert len(passed) >= 11, f"only {len(passed)} checks ran:\n{stdout[-1500:]}"
+    assert len(passed) >= 12, f"only {len(passed)} checks ran:\n{stdout[-1500:]}"
     assert '"GET /reset-password/... HTTP/1.1" 200' in caplog.text and path not in caplog.text    # the server's own log

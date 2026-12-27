@@ -74,7 +74,7 @@ def test_each_migration_file_is_itself_rerunnable(empty_db, version):
                         "last_heartbeat_at", "client_active_seconds", "outcome", "is_sample"}),
     ("achievements", {"category", "track", "tier", "sort_order"}), ("user_achievements", {"seen_at"}),
     ("users", {"onboarding_completed", "study_mode", "has_sample_data", "email_verified", "newsletter_subscribed",
-               "google_sub", "password_set", "session_version", "weekly_reset_week"}),
+               "google_sub", "password_set", "session_version", "weekly_reset_week", "verified_by_owner"}),
     ("user_feedback", {"id", "user_id", "kind", "message", "route", "created_at"}),
     ("password_reset_tokens", {"id", "user_id", "token_hash", "expires_at", "used_at", "created_at"}),
 ])
@@ -427,6 +427,20 @@ def test_uploaded_calendars_that_were_called_broken_are_fine_again(make_user, sq
     _run_migration("0012_calendar_repairs")
     assert sql("SELECT external_calendar_id AS key, status, last_error IS NULL AS fine FROM calendar_connections WHERE user_id = %s ORDER BY id", uid) == [
         {"key": "file", "status": "connected", "fine": True}, {"key": "link", "status": "error", "fine": False}]
+
+
+# --------------------------------------------------------------------------- 0016: whose account is it?
+@pytest.mark.parametrize("account, known", [
+    ({"google_sub": "a", "password_set": False, "email_verified": True}, True),          # made by Google, and there is no other way in
+    ({"google_sub": "b", "password_set": True, "email_verified": True}, False),          # maybe somebody has a password who shouldn't
+    ({"google_sub": "c", "password_set": False, "email_verified": False}, False),        # with an address that Google knows nothing of
+    ({"email_verified": True}, False), ({}, False)], ids=["Google", "Google-and-password", "Google-other-address", "verified", "new"])
+def test_only_accounts_that_nobody_else_can_open_are_their_owners_for_sure(make_user, sql, account, known):
+    uid = make_user(**account)
+    assert sql.scalar("SELECT verified_by_owner FROM users WHERE id = %s", uid) is False
+    _run_migration("0016_verified_by_owner")
+    assert sql.scalar("SELECT verified_by_owner FROM users WHERE id = %s", uid) is known
+    sql("DELETE FROM users WHERE id = %s", uid)
 
 
 def _run_migration(version):

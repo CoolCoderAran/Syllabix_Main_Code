@@ -60,6 +60,7 @@ import onboarding
 import newsletter_list
 import notifications
 import openai_client
+import ownership
 import password_reset
 import planner
 import planner_view
@@ -667,7 +668,7 @@ def login():
         return redirect(_first_page(get_authenticated_user_id()))
 
     if request.method == "GET":
-        return render_template("login.html", google_signin_url=_google_signin_url())
+        return render_template("login.html", google_signin_url=_google_signin_url(), email=ownership.address_shown())
 
     data = sent_fields()
     # The form sends "email". Legacy clients send "username"; both still work.
@@ -707,6 +708,7 @@ def login():
                              "INVALID_CREDENTIALS", 401, **ctx)
 
     throttle.release("login_id", identifier)
+    ownership.password_was_right(conn, row["id"])           # before the new session forgets what this browser has shown
     _start_session(row["id"], row["username"], row["session_version"])
     first_page = _first_page(row["id"])
     return jsonify({"success": True, "redirect": first_page}) if wants_json() else redirect(first_page)
@@ -817,12 +819,16 @@ def _google_claims(code, pending):
     return claims
 
 
+def _no_password():
+    """Nobody knows this value, so password login stays impossible until the person
+    sets a password through the emailed reset link (which flips password_set)."""
+    return generate_password_hash(secrets.token_urlsafe(48))
+
+
 def _create_google_user(conn, *, email, sub, name, tz_name):
     """Insert a verified, passwordless account. Returns (user_id, username) or None."""
     display_name = (name or "").strip()[:50] or _display_name_from_email(email)
-    # Nobody knows this value, so password login stays impossible until the person
-    # sets a password through the emailed reset link (which flips password_set).
-    placeholder_hash = generate_password_hash(secrets.token_urlsafe(48))
+    placeholder_hash = _no_password()
     for attempt in range(6):
         suffix = "" if attempt == 0 else str(secrets.randbelow(9000) + 1000)
         username = _username_candidate(email, suffix)
@@ -830,8 +836,8 @@ def _create_google_user(conn, *, email, sub, name, tz_name):
             row = conn.execute(
                 """INSERT INTO users
                        (username, email, password_hash, display_name, timezone,
-                        email_verified, newsletter_subscribed, google_sub, password_set)
-                   VALUES (%s, %s, %s, %s, %s, TRUE, FALSE, %s, FALSE)
+                        email_verified, verified_by_owner, newsletter_subscribed, google_sub, password_set)
+                   VALUES (%s, %s, %s, %s, %s, TRUE, TRUE, FALSE, %s, FALSE)
                    RETURNING id""",
                 (username, email, placeholder_hash, display_name, tz_name, sub),
             ).fetchone()
@@ -880,39 +886,41 @@ def google_signin_callback():
     user_id = username = None
     session_version = 0
 
-    for _ in range(2):   # second pass only if a concurrent request won the insert race
+    for _ in range(2):   # second pass only if a concurrent request was faster
         row = conn.execute(
-            """SELECT id, username, email, email_verified, google_sub, session_version
+            """SELECT id, username, email, verified_by_owner, google_sub, session_version
                  FROM users WHERE google_sub = %s""", (sub,)).fetchone()
         by_email = False
         if row is None:
             row = conn.execute(
-                """SELECT id, username, email, email_verified, google_sub, session_version
+                """SELECT id, username, email, verified_by_owner, google_sub, session_version
                      FROM users WHERE lower(email) = %s ORDER BY id LIMIT 1""", (email,)).fetchone()
             by_email = row is not None
 
         if row is not None:
             if by_email:
+                if not row["verified_by_owner"]:
+                    # Account pre-hijacking guard: someone may have registered this address with a password they chose,
+                    # and would share the account from now on. A link in a mail that anybody opened is no proof to the contrary.
+                    ownership.remember(email, sub)
+                    return _google_fail("There’s already an account with this email. Enter its password this one time, and after "
+                                        "that Google works too. Don’t know it? “Forgot password?” gets you a new one.")
                 if row["google_sub"] and row["google_sub"] != sub:
                     return _google_fail("That email is already linked to a different Google account.")
-                if not row["email_verified"]:
-                    # Account pre-hijacking guard: someone may have registered this
-                    # address with a password they chose. Never merge silently.
-                    return _google_fail(
-                        "An account for this email already exists but hasn’t been verified yet. "
-                        "Open the verification email we sent (or log in and choose “Resend "
-                        "verification email”), then you can continue with Google."
-                    )
-            # Verified (or already linked to this very Google identity): sign in.
+            # The owner's for sure (or already linked to this very Google identity): sign in. Unless that has changed since we looked,
+            # because somebody is just taking the account over: then look again.
             same_email = (row["email"] or "").strip().lower() == email
-            conn.execute(
+            linked = conn.execute(
                 """UPDATE users
-                      SET google_sub = COALESCE(google_sub, %s),
+                      SET google_sub = %s,
                           email_verified = email_verified OR %s
-                    WHERE id = %s""",
-                (sub, same_email, row["id"]),
-            )
+                    WHERE id = %s AND (google_sub = %s OR google_sub IS NULL AND verified_by_owner AND lower(email) = %s)
+                RETURNING id""",
+                (sub, same_email, row["id"], sub, email),
+            ).fetchone()
             conn.commit()
+            if linked is None:
+                continue
             user_id, username, session_version = row["id"], row["username"], row["session_version"]
             break
 
@@ -951,12 +959,15 @@ def verify_email(token):
 
     conn = db.get_db()
     row = conn.execute(
-        "UPDATE users SET email_verified = TRUE WHERE lower(email) = %s RETURNING id",
-        (email,),
+        """UPDATE users SET email_verified = TRUE, verified_by_owner = verified_by_owner OR id IS NOT DISTINCT FROM %s
+            WHERE lower(email) = %s RETURNING verified_by_owner""",
+        (get_authenticated_user_id(), email),
     ).fetchone()
     conn.commit()
     if row is None:
         return _verify_page("invalid", 400)
+    if not row["verified_by_owner"]:            # opened on another device, or by somebody who has never heard of this account
+        ownership.remember(email)
     return _verify_page("ok")
 
 
@@ -1026,7 +1037,8 @@ def inject_email_state():
 @app.route("/restore-address/<token>", methods=["GET", "POST"])
 def restore_address(token):
     """“This wasn't me”, from the notice that an account has a new address (email_service.send_address_changed_email). It went to
-    the old one, which had been confirmed. Puts that back, signs out every device and leads on to a new password."""
+    the old one, which had been confirmed. Puts that back, signs out every device and leads on to a new password. Whoever changed
+    the address knew the password and may have settled in since, so nothing of all that opens the account any more."""
     status, was = email_service.read_restore_token(token)
     if status != "ok":
         return make_response(render_template("restore_address.html", state=status), 410 if status == "expired" else 400)
@@ -1036,13 +1048,15 @@ def restore_address(token):
     conn = db.get_db()
     try:
         found = conn.execute(
-            """UPDATE users SET email = %s, email_verified = TRUE, session_version = COALESCE(session_version, 0) + 1
-                WHERE id = %s RETURNING id""", (was["email"], was["id"])).fetchone()
+            """UPDATE users SET email = %s, email_verified = TRUE, verified_by_owner = TRUE, password_hash = %s, password_set = FALSE,
+                                session_version = COALESCE(session_version, 0) + 1
+                WHERE id = %s RETURNING id""", (was["email"], _no_password(), was["id"])).fetchone()
     except pg_errors.UniqueViolation:       # by now the address belongs to another account
         found = None
     if found is None:
         conn.rollback()
         return make_response(render_template("restore_address.html", state="invalid"), 400)
+    ownership.shut_out(conn, was["id"])
     password_reset.withdraw(conn, was["id"])            # links that went to the other address
     way_in = password_reset.issue(conn, was["email"])
     conn.commit()
@@ -1141,12 +1155,16 @@ def reset_password(token):
     if not password_reset.redeem(conn, user["id"], token, generate_password_hash(password)):
         conn.rollback()
         return _refuse_reset_link("invalid")
+    calendars_ended = ownership.take_over(conn, user["id"])
     conn.commit()
 
-    message = "Password updated. Log in with your new password."
+    message = "You’re logged out everywhere else. Log in with your new password to continue."
+    if calendars_ended:
+        message += (" For your safety, connected calendars and the private calendar link were turned off, too. "
+                    "You can turn them on again under Calendar.")
     if wants_json():
         return jsonify({"success": True, "message": message})
-    return render_template("reset_password.html", state="done")
+    return render_template("reset_password.html", state="done", notice=message)
 
 
 # ---------------------------------------------------------------------------

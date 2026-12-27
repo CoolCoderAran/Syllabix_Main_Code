@@ -26,7 +26,7 @@ import secret_box
 import task_export
 import throttle
 from api import api_error, json_body, sent_fields, site_url, truthy
-from auth import pkce_pair, require_auth, require_auth_page, same_secret
+from auth import check_again, pkce_pair, require_auth, require_auth_page, same_secret
 from calendar_providers import apple, google, microsoft
 from calendar_providers import ics as ics_module
 from calendar_providers.base import ProviderError, sanitize_error
@@ -177,9 +177,11 @@ def google_callback(user_id):
     # The old code never looked at this. Under Google's granular consent a student can untick
     # "edit", which silently turns every export into a 403. Record it and tell them.
     can_write = google.has_write_scope(scope)
+    account = google.primary_calendar_label(access)
+    check_again(conn, user_id)
     cid = engine.create_connection(
         conn, user_id, "google", "primary", display_name="Google Calendar",
-        account_label=google.primary_calendar_label(access), access_token=access,
+        account_label=account, access_token=access,
         refresh_token=tokens.get("refresh_token"), expires_in=tokens.get("expires_in"),
         scope=scope, can_write=can_write)
     engine.sync_in_background(user_id, [cid])
@@ -256,9 +258,11 @@ def microsoft_callback(user_id):
     if not access:
         return redirect(url_for("calendar_page", outlook_error="missing_access_token"))
     scope = tokens.get("scope", "")
+    account = microsoft.account_label(access)
+    check_again(conn, user_id)
     cid = engine.create_connection(
         conn, user_id, "microsoft", "primary", display_name="Outlook Calendar",
-        account_label=microsoft.account_label(access), access_token=access,
+        account_label=account, access_token=access,
         refresh_token=tokens.get("refresh_token"), expires_in=tokens.get("expires_in"), scope=scope,
         can_write="calendars.readwrite" in scope.lower())
     engine.sync_in_background(user_id, [cid])
@@ -289,6 +293,7 @@ def apple_connect(user_id):
     if not calendars:
         return api_error("We connected to iCloud but found no event calendars.", "APPLE_NO_CALENDARS", 400)
     conn = db.get_db()
+    check_again(conn, user_id)
     ids = [engine.create_connection(conn, user_id, "apple", url, display_name=name, account_label=apple_id,
                                     credentials={"username": apple_id, "password": password}, can_write=True)
            for url, name in calendars]
@@ -370,13 +375,17 @@ def subscription_info(user_id):
 @calendar_hub_bp.route("/subscription/enable", methods=["POST"])
 @require_auth
 def subscription_enable(user_id):
-    return _feed(engine.ensure_feed_token(db.get_db(), user_id))
+    conn = db.get_db()
+    check_again(conn, user_id)
+    return _feed(engine.ensure_feed_token(conn, user_id))
 
 
 @calendar_hub_bp.route("/subscription/regenerate", methods=["POST"])
 @require_auth
 def subscription_regenerate(user_id):
-    return _feed(engine.rotate_feed_token(db.get_db(), user_id),
+    conn = db.get_db()
+    check_again(conn, user_id)
+    return _feed(engine.rotate_feed_token(conn, user_id),
                  message="New private link created. The old one no longer works.")
 
 
