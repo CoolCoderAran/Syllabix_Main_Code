@@ -29,6 +29,9 @@ The commands are for Docker Compose; for Render see the notes in [README.md](REA
       add a task, press “Rebalance week”, pick a level under "Energy today?" and undo it, start a focus session. Say a task into the
       microphone, also on a phone: the tests only have a stand-in for speech recognition. In a private window: "Try Live Demo",
       then "Exit Demo".
+      **The app,** on an Android phone and an iPhone: open the site, scroll down, tap something and stay for half a minute, until the card
+      "Get the Syllabix app" is there. On the Android phone "Download" installs it, on the iPhone "Show me how" has the steps. Open it from the Home
+      Screen and log in, switch on airplane mode and go to another page. It says "No connection", and comes back by itself afterwards.
       **Reminders,** on a computer, an Android phone and an iPhone (there from the Home Screen): press the bell, "Turn on", then "Send a test"
       under Settings → Notifications. Add an event that begins in six minutes, close Syllabix, lock the phone and wait. A tap on what comes
       should open the calendar. The tests have a push service of their own, not Google's or Apple's.

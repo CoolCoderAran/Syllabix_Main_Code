@@ -1,0 +1,20 @@
+{# "Get the Syllabix app": on phones, and only until it is there or somebody closes this. static/install.js shows it, install.css has the look. #}
+{%- from 'partials/brand.html' import mark -%}
+<aside class="install" id="installBanner" aria-labelledby="installName" hidden>
+    {{ mark(44) }}
+    <p class="install-name" id="installName">Get the Syllabix app</p>
+    <button type="button" class="install-close" id="installClose" aria-label="Close"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-x"/></svg></button>
+    <p class="install-what">It opens with one tap, fills the whole screen, and can remind you.</p>
+    <ol class="install-steps" data-steps="iphone" aria-label="How to get it on an iPhone" tabindex="-1" hidden>
+        <li>Tap Share <svg class="ic" aria-hidden="true" focusable="false"><use href="#i-share"/></svg> (in some versions it’s behind the three dots).</li>
+        <li>Scroll down and choose “Add to Home Screen”.</li>
+        <li>Open Syllabix from there and log in.</li>
+    </ol>
+    <ol class="install-steps" data-steps="android" aria-label="How to get it on an Android phone" tabindex="-1" hidden>
+        <li>Open the menu of your browser (the three dots).</li>
+        <li>Choose “Add app to Home screen” or “Install”. Perhaps it’s under “More”.</li>
+        <li>Open Syllabix from there.</li>
+    </ol>
+    <button type="button" class="install-get" id="installGet"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-download"/></svg>Download</button>
+    <button type="button" class="install-get" id="installHow">Show me how</button>
+</aside>

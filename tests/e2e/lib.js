@@ -20,10 +20,12 @@ function check(name, ok, detail) {
   return ok;
 }
 
-async function open(base, viewport, { isMobile = false, javaScriptEnabled = true, args = [], userAgent } = {}) {
-  const browser = await chromium.launch({ args, ...(process.env.E2E_FULL_BROWSER === "1" ? { channel: "chromium" } : {}) });
-  const context = await browser.newContext({ viewport, isMobile, hasTouch: isMobile, javaScriptEnabled, deviceScaleFactor: 1, userAgent,
-                                             timezoneId: "America/New_York", locale: "en-US" });
+/** profile: a browser that remembers, like a student's own. (In the other kind no app can be installed.) */
+async function open(base, viewport, { isMobile = false, javaScriptEnabled = true, args = [], userAgent, profile = false } = {}) {
+  const program = { args, ...(process.env.E2E_FULL_BROWSER === "1" ? { channel: "chromium" } : {}) };
+  const device = { viewport, isMobile, hasTouch: isMobile, javaScriptEnabled, deviceScaleFactor: 1, userAgent, timezoneId: "America/New_York", locale: "en-US" };
+  const browser = profile ? null : await chromium.launch(program);
+  const context = profile ? await chromium.launchPersistentContext("", { ...program, ...device }) : await browser.newContext(device);
   const problems = [];
   await context.route(/^https?:\/\//, async route => {
     const url = route.request().url();
@@ -43,7 +45,7 @@ async function open(base, viewport, { isMobile = false, javaScriptEnabled = true
     const file = path.join(__dirname, ".out", name), failed = fail > failedBefore;
     if (failed) await page.screenshot({ path: file + ".png", fullPage: true }).catch(e => console.log("no picture: " + e));
     if (tracing) await context.tracing.stop(failed ? { path: file + ".zip" } : {});
-    await browser.close();
+    await (browser || context).close();
   }
   return { page, problems, close };
 }

@@ -19,6 +19,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='landing-tailwind.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='hub.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='shell.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='install.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
     <!-- Driver.js (vendored, pinned) + our theme-aware skin -->
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/driver/driver.css') }}">
@@ -295,6 +296,7 @@
             </section>
 
         </main>
+        {% include 'partials/install_banner.html' %}
     </div>
 
     <!-- ===================================================== INSPECTOR -->
@@ -440,6 +442,7 @@
 <script src="{{ url_for('static', filename='shell.js') }}"></script>
 <script src="{{ url_for('static', filename='toast.js') }}"></script>
 <script src="{{ url_for('static', filename='notify.js') }}"></script>
+<script src="{{ url_for('static', filename='install.js') }}"></script>
 <script src="{{ url_for('static', filename='planner_nlp.js') }}"></script>
 <script src="{{ url_for('static', filename='quick_add.js') }}"></script>
 <script src="{{ url_for('static', filename='dashboard.js') }}"></script>

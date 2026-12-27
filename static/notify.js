@@ -78,7 +78,7 @@
             off: { text: "Get your reminders on this device, " + closed, button: "Turn on" },
             blocked: { text: "This browser blocks notifications from Syllabix. To allow them:", steps: unblocking() },
             install: { text: `On an ${APPLE}, notifications need Syllabix on the Home Screen:`,
-                       steps: ["Tap Share (in some versions it’s behind the three dots).", "Choose “Add to Home Screen”.", "Open Syllabix from there, log in, and tap the bell once more."] },
+                       steps: ["Tap Share (in some versions it’s behind the three dots).", "Scroll down and choose “Add to Home Screen”.", "Open Syllabix from there, log in, and tap the bell once more."] },
             old: { text: `Notifications need ${APPLE === "iPad" ? "iPadOS" : "iOS"} 16.4 or newer. You can update it in the Settings of your ${APPLE}, under General.${instead}` },
             unsupported: { text: `This browser has no notifications. Chrome, Edge, Firefox and Safari have them, but not in a private window.${instead}` },
             insecure: { text: `Notifications only work at an address that begins with https.${instead}` },
@@ -283,11 +283,12 @@
     });
     const seen = () => { if (navigator.clearAppBadge) navigator.clearAppBadge().catch(() => null); };        // the number on the app's icon
 
-    /** Once in every browser, and not while a window is open. The bell keeps a dot until it was opened for the first time. */
+    /** Once in every browser, and not while something else is in front. The bell keeps a dot until it was opened for the first time. On an iPhone
+     *  that needs the app first, install.js asks for that. */
     function ask() {
-        const now = state(), workspace = document.getElementById("workspace");
-        if (said || store(MET) || store(ASKED) || !["off", "install"].includes(now) || !PREFS.notify || !/^\/(dashboard|planner)\/?$/.test(location.pathname)) return;
-        if (document.hidden || workspace.hasAttribute("inert") || workspace.dataset.onboarding === "required" || document.querySelector(".tour-root, dialog[open]")) return;
+        const now = state();
+        if (said || store(MET) || store(ASKED) || !(now === "off" || now === "install" && APPLE === "iPad") || !PREFS.notify || !/^\/(dashboard|planner)\/?$/.test(location.pathname)) return;
+        if (document.hidden || window.SPShell.isBusy() || document.querySelector("#installBanner:not([hidden])")) return;
         store(ASKED, "1");
         said = window.SPToast.show("Syllabix can remind you on this device, also while it’s closed.", {
             seconds: STAYS_SECONDS, label: now === "off" ? "Turn on" : "Show me how", run: now === "off" ? begin : () => open(true)

@@ -1,6 +1,6 @@
 /* The part of Syllabix that is awake while no page of it is open: it shows the notifications that backend/reminder_clock.py sends, and
- * opens the right page when one is tapped. (static/notify.js registers it.) It keeps no copies of pages or files and doesn't touch any
- * request of a page, so nobody ever sees something old because of it.
+ * opens the right page when one is tapped. (static/notify.js registers it, and static/install.js in the app.) It keeps no copies of pages or
+ * files, so nobody ever sees something old because of it. Only if a page can't be loaded, it says so itself.
  *
  * The messages are "declarative" ones (https://w3c.github.io/push-api/#declarative-push-message): Safari, since version 18.4, shows them and
  * opens their address by itself, and this script only hears about it. That is good, because with an older one on an iPhone, openWindow may open
@@ -10,7 +10,7 @@
 const SAFARI = /AppleWebKit/.test(self.navigator.userAgent) && !/Chrom/.test(self.navigator.userAgent);       // and every other browser on an iPhone or iPad
 
 self.addEventListener("install", () => self.skipWaiting());
-self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
+self.addEventListener("activate", event => event.waitUntil(Promise.all([self.clients.claim(), ahead()])));
 
 const pages = () => self.clients.matchAll({ type: "window", includeUncontrolled: true });
 const address = page => { const at = new URL(page.url); return at.pathname + at.search; };
@@ -65,6 +65,46 @@ self.addEventListener("message", event => {
     if (wanted && address(event.source) !== wanted.page) event.source.postMessage({ type: "syllabix-open", url: wanted.url });
     wanted = null;
 });
+
+/* ---- a page without a connection. A browser has a button to load it again, but an app on the Home Screen has none, so this page has one. */
+const NO_CONNECTION = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#09090B">
+<title>No connection — Syllabix</title>
+<style>
+body { margin: 0; background: radial-gradient(60% 45% at 50% 20%, rgba(99, 102, 241, 0.22), transparent 70%) #09090b; color: #a1a1aa; font: 15px/1.6 system-ui, sans-serif; }
+main { box-sizing: border-box; min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center; }
+h1 { margin: 0; color: #fafafa; font-size: 28px; line-height: 1.2; letter-spacing: -0.03em; }
+p { margin: 0; max-width: 34ch; }
+button { min-height: 44px; margin-top: 10px; padding: 0 22px; border: 0; border-radius: 10px; background: #fafafa; color: #09090b; font: inherit; font-weight: 600; cursor: pointer; }
+button:focus-visible { outline: 2px solid #818cf8; outline-offset: 3px; }
+</style>
+</head>
+<body>
+<main>
+<h1>No connection</h1>
+<p>Syllabix can’t be reached right now. Check your internet connection. Everything you’ve saved is still there.</p>
+<button type="button" onclick="location.reload()">Try again</button>
+</main>
+<script>addEventListener("online", () => location.reload());</script>
+</body>
+</html>`;
+
+/** The browser may ask for the page while this script is still waking up. (Not Safari, where that is younger than the rest and less proven.) */
+const ahead = () => (!SAFARI && self.registration.navigationPreload ? self.registration.navigationPreload.enable() : null);
+
+self.addEventListener("fetch", event => {
+    if (event.request.mode === "navigate" && event.request.method === "GET") event.respondWith(load(event));        // nothing else goes through here
+});
+
+async function load(event) {
+    try { return await event.preloadResponse || await fetch(event.request); } catch (_) {
+        return new Response(NO_CONNECTION, { status: 503, headers: { "Content-Type": "text/html; charset=utf-8" } });
+    }
+}
 
 /* Now and then a push service gives a browser another address, perhaps weeks after Syllabix was last open. */
 self.addEventListener("pushsubscriptionchange", event => event.waitUntil(renew(event)));

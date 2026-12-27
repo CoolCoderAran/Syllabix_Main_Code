@@ -101,9 +101,10 @@ def write_calendar_fixtures(out, app, sql, make_user, monkeypatch):
 
 
 def write_dashboard_pages(out, app, sql):
-    """The dashboard for a brand-new student, with sample data, and after clearing it."""
+    """The landing page, and the dashboard for a brand-new student, with sample data, and after clearing it."""
     sql("DELETE FROM auth_throttle")
     c = app.test_client()
+    open(os.path.join(out, "home_page.html"), "w").write(c.get("/").get_data(as_text=True))
     c.get("/signup")
 
     def token():
@@ -321,7 +322,7 @@ def fixtures(app, sql, make_user, tmp_path_factory):
 
 
 @pytest.mark.parametrize("suite, minimum", [("calendar", 198), ("onboarding_tour", 65), ("dashboard_rebalance", 85), ("dashboard_panel", 34), ("planner", 211), ("retention", 27),
-                                            ("assistant", 90), ("settings", 171), ("focus", 131), ("notify", 193)])
+                                            ("assistant", 90), ("settings", 171), ("focus", 131), ("notify", 203), ("install", 58)])
 def test_jsdom_suite(node, jsdom_node, fixtures, suite, minimum):
     env = dict(jsdom_node, SYLLABIX_JSDOM_FIXTURES=fixtures)
     code, stdout, stderr = run_node(node, os.path.join(E2E, "jsdom", f"{suite}.test.js"), env=env, timeout=180)

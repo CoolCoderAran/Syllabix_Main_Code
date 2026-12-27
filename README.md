@@ -100,6 +100,18 @@ real containers on half a processor, stops the database, kills the engine and re
 **More processors:** one process for each, for example `WEB_CONCURRENCY=4` and `WEB_CPUS=4`, and about 100 MB for each. PostgreSQL has to allow
 `WEB_CONCURRENCY` x (`DB_POOL_SIZE` + 4) connections, twice that during a deploy.
 
+## The app
+
+Phones and computers can install Syllabix like an app: with an icon, a window of its own and reminders ([`static/site.webmanifest`](static/site.webmanifest)).
+**Nothing has to be set up** but `https`. It is in no app store and waits for nobody's review: with the next page they open, everybody has the newest version.
+
+- On phones a card offers it, on the landing page, the dashboard and in the Planner, until somebody closes it ([`static/install.js`](static/install.js)). On
+  Android its button installs the app. Chrome says when it is ready for that: after a tap and about half a minute on the site. No website can do it on an
+  iPhone, so there the button shows how.
+- Without a connection the app says so and tries again ([`static/service-worker.js`](static/service-worker.js)). It keeps no copies, so nobody mistakes an
+  old plan for today's.
+- Leave the `id` in the manifest as it is. With another one, everybody who has the app would get a second one beside it.
+
 ## Reminders
 
 **Nothing has to be set up** but `APP_BASE_URL`: the address that students open, with `https`. Browsers show notifications of no other site, and that is where

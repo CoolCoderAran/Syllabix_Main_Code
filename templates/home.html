@@ -18,10 +18,12 @@
     <!-- Compiled Tailwind (build.sh): no runtime CDN, no flash of unstyled content -->
     <link rel="stylesheet" href="{{ url_for('static', filename='landing-tailwind.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='landing-home.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='install.css') }}">
 
     <!-- Order matters: our components must register before Alpine boots -->
     <script defer src="{{ url_for('static', filename='site.js') }}"></script>
     <script defer src="{{ url_for('static', filename='landing-home.js') }}"></script>
+    <script defer src="{{ url_for('static', filename='install.js') }}"></script>
     <script defer src="{{ url_for('static', filename='vendor/alpine/alpine.min.js') }}"></script>
 </head>
 <body class="bg-ink font-sans text-mute antialiased">
@@ -455,6 +457,7 @@
     </main>
 
     {% include 'partials/site_footer.html' %}
+    {% include 'partials/install_banner.html' %}
 
 </body>
 </html>
