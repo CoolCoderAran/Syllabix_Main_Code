@@ -90,7 +90,7 @@
     var plain = window.fetch, said = false;
     if (plain) window.fetch = function () {
         return plain.apply(window, arguments).then(function (res) {
-            if (!said && res.headers && res.headers.get("X-Page-Outdated")) {
+            if (!said && (res.headers && res.headers.get("X-Page-Outdated") || res.redirected && /\/login$/.test(res.url))) {
                 said = true;
                 show("You’ve logged out or in again since you opened this page. Reload it to go on.", {
                     kind: "error", seconds: Infinity, label: "Reload", run: function () { window.location.reload(); } });

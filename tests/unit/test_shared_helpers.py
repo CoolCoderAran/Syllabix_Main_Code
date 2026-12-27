@@ -98,3 +98,12 @@ def test_a_refusal_says_when_to_come_back():
         answer, status, headers = throttle.refusal(90)
         assert status == 429 and headers == {"Retry-After": "90"}
         assert answer.get_json() == {"error": "Too many attempts. Please try again in 2 minutes.", "code": "RATE_LIMITED", "retry_after": 90}
+
+
+@pytest.mark.parametrize("title, name, former, now", [
+    ("Study: Essay", "History essay", "Essay", "Study: History essay"), ("Study: Essay (2/3)", "Paper", "Essay", "Study: Paper (2/3)"), ("Review: Essay", "Paper", "Essay", "Review: Paper"),
+    ("Study: Essay plan", "Paper", "Essay", "Study: Essay plan"), ("Essay", "Paper", "Essay", "Essay"), ("Library", "Paper", "Essay", "Library"),       # their own words
+    ("Study: Essay (1/2)", "Paper", "Essay (1/2)", "Study: Paper"), ("Study: 2+2=4? (a|b)", "Sums", "2+2=4? (a|b)", "Study: Sums"),                     # (nothing in a name is a pattern)
+    ("Study: Essay (2/3)", "Paper", None, "Study: Paper (2/3)"), ("Study: Set (1/2)", "Set (1/2)", None, "Study: Set (1/2)"), ("Study: Essay", r"\1 \g<0>", "Essay", r"Study: \1 \g<0>")])
+def test_a_study_block_is_called_after_its_task(title, name, former, now):
+    assert scheduling_data.called_after(title, name, former) == now

@@ -15,19 +15,20 @@ const [PLANNED, ASKED] = API.threads.threads;                       // the newes
 const SCRIPTS = ["theme-boot.js", "theme.js", "prefs.js", "shell.js", "toast.js", "notify.js"].map(f => fs.readFileSync(S + f, "utf8"))
   .concat(fs.readFileSync(S + "ai.js", "utf8") + "\n" + fs.readFileSync(S + "intelligence.js", "utf8"));        // (they share their top level)
 
-function load(page = "known", { hash = "", clock24 = false, prefs = {} } = {}) {
+/** away: addresses that answer with an error page */
+function load(page = "known", { hash = "", clock24 = false, prefs = {}, away = [] } = {}) {
   const errors = [], vc = new VirtualConsole();
   vc.on("jsdomError", e => errors.push(e.message)); vc.on("error", e => errors.push(String(e)));
   const html = PAGES[page].replace(/<script src="[^"]*"><\/script>/g, "").replace('"time_format": "12h"', `"time_format": "${clock24 ? "24h" : "12h"}"`)
     .replace(/(<script type="application\/json" id="app-prefs">)(.*?)(<\/script>)/s, (_all, a, json, z) => a + JSON.stringify({ ...JSON.parse(json), ...prefs }) + z);
   const w = new JSDOM(html, { runScripts: "dangerously", url: "http://localhost/ai" + hash, pretendToBeVisual: true, virtualConsole: vc }).window;
-  w.__errors = errors;
+  w.__errors = errors; w.__away = away;
   w.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
   w.Element.prototype.scrollIntoView = function () { w.__scrolledTo = this.id; };
   w.confirm = (text) => { w.__confirmed = text; return true; };
   w.TextDecoder = TextDecoder;
   w.server = { threads: page === "known" ? copy(API.threads) : { threads: [] }, messages: copy(API.messages) };
-  heldPosts(w, (url) => url === "/api/ai/threads" ? copy(w.server.threads) : /\/messages$/.test(url) ? copy(w.server.messages[url.split("/")[4]])
+  heldPosts(w, (url) => w.__away.includes(url) ? 502 : url === "/api/ai/threads" ? copy(w.server.threads) : /\/messages$/.test(url) ? copy(w.server.messages[url.split("/")[4]])
     : url === "/api/intelligence/preferences" ? API.preferences : url === "/api/intelligence/calendars" ? { calendars: [{ id: 5, name: "Canvas", provider: "ics", is_hidden: false }] }
       : url === "/api/intelligence/revisions" ? API.revisions : { error: "unexpected " + url });
   const plain = w.fetch;                                            // questions are answered piece by piece, see ask()
@@ -181,6 +182,19 @@ const ENGINE = /MCTS|iteration|Monte Carlo|slot-|task-|\bref\b|Lisp|OPENAI|API|\
     (await question(w)).refuse({ error: "Conversation not found.", code: "THREAD_NOT_FOUND" }, 404);
     const again = await question(w);
     ok("deleted on another device meanwhile: asked again in a new conversation", again.body.thread_id === null && again.body.query === "Still there?" && bubbles(w).join() === "Still there?" && $(w, "#proposalActions").hidden, bubbles(w));
+  }
+
+  {
+    const w = load("known", { away: ["/api/ai/threads"] }); await settle(w);
+    ok("the conversations don't load: that is said, and the list isn't an empty box", /^Your conversations didn’t load\./.test(toasts(w)[0]) && $$(w, "#threadSelect option").map(o => o.textContent).join() === "New conversation" && chosen(w) === "New conversation", [toasts(w), $(w, "#threadSelect").innerHTML]);
+    w.document.dispatchEvent(new w.Event("visibilitychange")); await settle(w); await settle(w);
+    ok("...which is said once, not whenever the student comes back", toasts(w).length === 1, toasts(w));
+    w.__away = []; w.document.dispatchEvent(new w.Event("visibilitychange")); await settle(w); await settle(w);
+    ok("...and they are there as soon as they can be", $$(w, "#threadSelect option").length === 3 && toasts(w).length === 1, $(w, "#threadSelect").innerHTML);
+    const other = load(); await settle(other); other.server.threads.threads = other.server.threads.threads.filter(t => t.id !== PLANNED.id); other.document.dispatchEvent(new other.Event("visibilitychange")); await settle(other);
+    { const now = other.Date.now(), before = other.document.querySelectorAll("#chatMessages .message").length; other.Date.now = () => now + 24 * 3600000; other.server.threads.threads.push({ id: 78, title: "Begun on the phone" }); other.document.dispatchEvent(new other.Event("visibilitychange")); await settle(other); await settle(other);
+      ok("a new day throws nothing away that is on this page", !other.__errors.length && other.document.querySelectorAll("#chatMessages .message").length === before && /Begun on the phone/.test($(other, "#threadSelect").textContent), other.__errors); }
+    ok("a conversation that was deleted on another device leaves no empty box either", chosen(other) === "New conversation" && !other.__errors.length, [$(other, "#threadSelect").innerHTML, other.__errors]);
   }
 
   /* ===== long messages ===== */

@@ -15,7 +15,7 @@ import db
 import milestones
 import settings_store
 import streaks
-from api import api_error, sent_fields, whole_number
+from api import api_error, sent_fields, truthy, whole_number
 from auth import require_auth, require_auth_json, require_auth_page
 from timezones import day_bounds, parse_utc, to_local, user_zone, utc_iso, utc_text, week_start
 
@@ -566,12 +566,16 @@ def get_focus_notes(user_id):
 @focus_bp.route("/focus/notes", methods=["POST"])
 @require_auth
 def save_focus_notes(user_id):
-    note = str(sent_fields().get("note", ""))
+    sent, conn = sent_fields(), db.get_db()
+    note = str(sent.get("note", ""))
+    if truthy(sent.get("add")):                 # a page that doesn't know what is there already
+        stored = conn.execute("SELECT focus_notes FROM users WHERE id = %s FOR UPDATE", (user_id,)).fetchone()["focus_notes"]
+        note = stored if stored and stored.endswith(note) else "\n".join(filter(None, (stored, note)))           # (sent twice: once is enough)
     refusal = _note_refusal(note)
     if refusal:
+        conn.rollback()
         return refusal
 
-    conn = db.get_db()
     conn.execute(
         "UPDATE users SET focus_notes = %s WHERE id = %s",
         (note, user_id),

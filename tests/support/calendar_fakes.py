@@ -6,10 +6,13 @@ engine and PostgreSQL rows are exercised without a network. ``FakeICloud`` used 
 (tests/mc1_apple.py and a byte-for-byte copy in tests/mc1_apple_stub.py); there is one now.
 """
 import re
+from base64 import b64decode
 from datetime import datetime, timezone
 from itertools import count
 from urllib.parse import parse_qs, unquote, urlparse
 from uuid import uuid4
+
+import requests
 
 from support.fakes import FakeResp
 
@@ -315,8 +318,8 @@ class FakeICloud:
     def request(self, method, url, data=None, headers=None, auth=None, allow_redirects=True, **kw):
         headers = headers or {}
         self.calls.append((method, url))
-        assert auth[0] == self.apple_id, auth
-        if auth[1] != self.password:
+        login = requests.Request(method, url, auth=auth).prepare().headers["Authorization"]         # as it goes over the line
+        if b64decode(login.removeprefix("Basic ")).decode() != f"{self.apple_id}:{self.password}":
             return FakeResp(401, None, content=b"")
         path = unquote(urlparse(url).path)
         body = (data.decode() if isinstance(data, bytes) else data) or ""

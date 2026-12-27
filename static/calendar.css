@@ -29,6 +29,7 @@
 
 /* ---------------------------------------------------------------- topbar */
 .cal-topbar { gap: 10px 14px; flex-wrap: wrap; height: auto; min-height: 64px; }
+.cal-topbar .topbar-actions { margin-left: auto; }          /* also in a line of their own, beside the open panel */
 .cal-nav { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 340px; }
 .cal-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }          /* on a wide screen the days shown are the headline */
 .cal-range { font-size: clamp(16px, 1.5vw, 21px); font-weight: 700; letter-spacing: -0.02em; color: var(--text-primary); margin-left: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 9ch; }
@@ -184,8 +185,8 @@ button.wk-dayhead:hover { background: var(--bg-elevated); }
 .stat-big { font-size: 34px; font-weight: 700; letter-spacing: -0.035em; line-height: 1; color: var(--text-primary); }
 .stat-big small { font-size: 15px; font-weight: 600; color: var(--text-muted); letter-spacing: 0; }
 .cmp { display: flex; flex-direction: column; gap: 6px; }
-.cmp-row { display: grid; grid-template-columns: 62px 1fr 44px; align-items: center; gap: 10px; font-size: 12px; color: var(--text-secondary); }
-.cmp-row .val { text-align: right; font-variant-numeric: tabular-nums; color: var(--text-primary); font-weight: 600; }
+.cmp-row { display: grid; grid-template-columns: 62px 1fr 74px; align-items: center; gap: 10px; font-size: 12px; color: var(--text-secondary); }
+.cmp-row .val { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--text-primary); font-weight: 600; }
 .win-list, .hist-list { display: flex; flex-direction: column; }
 .win-list li, .hist-list li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border-hairline); font-size: 12.5px; }
 .win-btn { display: flex; align-items: center; gap: 10px; width: 100%; padding: 0; background: transparent; border: 0; text-align: left; color: var(--text-primary); font-size: 12.5px; }
@@ -250,6 +251,7 @@ textarea.f-input { resize: vertical; min-height: 64px; }
     .ag-day { grid-template-columns: 72px minmax(0, 1fr); gap: 12px; }
     .ag-time { width: 84px; }
 }
+@media (max-width: 360px) { .cal-topbar { column-gap: 8px; } }        /* or "Calendar" loses its last letter */
 @media (max-width: 640px) {
     .mo-cell { padding: 4px 2px; } .mo-chip { padding: 2px 3px; } .mo-chip .t, .mo-more span { display: none; }        /* what it is says more than when, and there is no room for both */
     .ag-item { flex-wrap: wrap; gap: 2px 10px; }        /* the time above the title, which then has room for more than two letters */

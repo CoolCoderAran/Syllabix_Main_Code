@@ -5,6 +5,7 @@ risk forecast; and Rescue my week (three Pareto plans, prerequisite-safe, applie
 through the revision log, undoable, stale-safe, private, rate-limited)."""
 import re
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -62,6 +63,23 @@ def test_the_profile_learns_per_course_multipliers_and_resists_an_outlier(calibr
               sql("SELECT scope_type, scope_key FROM user_velocity_profiles WHERE user_id = %s", calibrated.user_id)}
     assert {("global", "*"), ("course", "calc"), ("course", "history")} <= scopes
     assert sql.scalar("SELECT COUNT(*) FROM user_energy_curves WHERE user_id = %s", calibrated.user_id) == 24
+
+
+def test_the_profile_moves_with_the_student_and_with_the_name_of_a_course(calibrated, app, sql):
+    """It was only made anew after the next focus session: until then a course with a new name was one that nobody knew, and the best
+    hours were those of the time zone from before."""
+    def profile(tz):
+        with app.app_context():
+            found = telemetry_engine.get_profile(db.get_db(), calibrated.user_id, tz=ZoneInfo(tz))
+            db.get_db().commit()
+            return found
+    assert profile("UTC").energy_samples[9] >= 6 and profile("UTC").energy_samples[10] == 0
+    assert profile("Africa/Lagos").energy_samples[10] >= 6 and profile("Africa/Lagos").energy_samples[9] == 0             # an hour ahead all year
+    sql("UPDATE planner_tasks SET subject = 'Calculus' WHERE user_id = %s AND subject = 'Calc'", calibrated.user_id)
+    now = profile("Africa/Lagos").course
+    assert "calc" not in now and now["calculus"].multiplier > 1.2
+    details = calibrated.get(f"/planner/task/{calibrated.open_calc}/details").get_json()["calibration"]
+    assert details["basis"] == "course" and details["minutes"] > 70
 
 
 def test_rebalance_plans_the_calibrated_duration_until_the_student_overrides_it(calibrated, make_client):
@@ -173,6 +191,16 @@ def test_an_overloaded_week_is_at_risk_cached_and_recomputed_on_change(client, s
     compact = client.get("/api/risk/summary?compact=1").get_json()
     assert set(compact) == {"summary", "top_risks", "next_spike", "top_bottleneck", "required_daily_pace"}
     assert len(compact["top_risks"]) <= 3
+
+
+def test_the_forecast_calls_a_task_what_it_is_called_now(client):
+    """The line about the week in the Planner went on with the old name until the hour was over."""
+    tasks = [client.post("/planner/add", json={"title": title, "priority": 1, "estimated_minutes": 480, "due_date": soon(1)}).get_json()["task"]["id"]
+             for title in ("Problem sat", "Essay")]
+    said = lambda: {risk["title"] for risk in client.get("/api/risk/summary?compact=1").get_json()["top_risks"]}                              # noqa: E731
+    assert said() == {"Problem sat", "Essay"}
+    client.post(f"/planner/update/{tasks[0]}", json={"title": "Problem set"})
+    assert said() == {"Problem set", "Essay"}
 
 
 def test_the_forecast_counts_the_study_blocks_already_planned_on_the_students_own_days(make_client, seed):

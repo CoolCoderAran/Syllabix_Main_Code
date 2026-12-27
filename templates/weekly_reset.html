@@ -45,7 +45,7 @@
             {% for day in back.days %}
             <li class="{{ 'is-active' if day.active }}"><span class="rs-dot">{% if day.active %}{{ icon('check', 'ic ic-sm') }}{% endif %}</span>
                 <span aria-hidden="true">{{ day.date.strftime('%a') }}</span>
-                <span class="sr-only">{{ day.date.strftime('%A') }}{% if day.minutes %}: {{ day.minutes }} minutes of focus{% elif day.active %}: something done{% endif %}</span></li>
+                <span class="sr-only">{{ day.date.strftime('%A') }}{% if day.minutes %}: {{ day.minutes | duration }} of focus{% elif day.active %}: something done{% endif %}</span></li>
             {% endfor %}
         </ol>
         {% if back.titles %}

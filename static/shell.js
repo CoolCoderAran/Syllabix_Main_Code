@@ -3,6 +3,7 @@
  *   window.SPShell.openInspector(by)     by: the id of the element that gets the focus back when it is closed again
  *   window.SPShell.closeInspector()  .isInspectorOpen()  .closeRail()
  *   window.SPShell.isBusy()              the welcome steps, the tour, a window or a drawer is in front: no message that nobody has asked for now
+ *   window.SPShell.keepFresh(renew, onNewDay)      renew() fetches what the page shows once more, whenever that may be out of date
  * A panel is closed until the student opens it (DESIGN_RULES.md, rule 8). With data-inspector-key on #workspace it then stays the way
  * they leave it on a wide screen, where it has a column of its own. Without one (the Planner) it belongs to a single task.
  * document "shell:inspector" {open, was, byStudent} follows every change. */
@@ -84,8 +85,35 @@
         isBusy: function () {
             return ws.hasAttribute("inert") || $(".ws-main", ws).hasAttribute("inert") || ws.getAttribute("data-onboarding") === "required" ||
                 document.body.classList.contains("driver-active") || !!$("dialog[open]");
-        }
+        },
+        keepFresh: keepFresh
     };
+
+    /* What a page shows may be out of date: something was changed on another device or in another tab, or the day is over. So renew() fetches it
+     * again when the student comes back to the page or has a connection again, and every few minutes while it is open. A new day changes nearly
+     * everything on a page: then it is loaded anew, unless they are in the middle of something. (Where little depends on the day, onNewDay() does less.) */
+    var FRESH_FOR = 5 * 60000, SOON = 5000;
+    function today() { return window.SPText.date(new Date(Date.now()), window.SPText.zone(window.APP_PREFS.timezone)); }
+    function isTyping() { return $$("input, textarea").some(function (field) { return /^text/.test(field.type) && field.value !== field.defaultValue; }); }
+    function keepFresh(renew, onNewDay) {
+        var day = today(), asking = false, wait = SOON, next = setTimeout(again, FRESH_FOR);
+        /* A phone that wakes up has its page before it has a connection. So first of all: is the server there? If not, it is asked again soon,
+         * and then more and more rarely. */
+        function again() {
+            if (document.hidden || asking) return;
+            asking = true;
+            clearTimeout(next);
+            fetch("/healthz").then(function (res) { return res.ok; }, function () { return false; }).then(function (there) {
+                asking = false;
+                next = setTimeout(again, there ? FRESH_FOR : wait);
+                wait = there ? SOON : Math.min(2 * wait, FRESH_FOR);
+                if (!there || document.hidden) return;
+                if (today() === day || window.SPShell.isBusy() || isTyping()) renew(); else (onNewDay || function () { window.location.reload(); })();
+            });
+        }
+        document.addEventListener("visibilitychange", again);
+        window.addEventListener("online", again);
+    }
 
     /* theme pill */
     var themeBtn = $("#themeBtn"), menu = $("#themeMenu"), nameEl = $("#themeName");

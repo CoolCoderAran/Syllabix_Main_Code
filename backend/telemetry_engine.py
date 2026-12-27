@@ -27,7 +27,7 @@ percentile of daily focus minutes over the last 28 days with any focus (needs 5 
 
 Pure functions (``build_profile``, ``calibrate``) take plain data and are fully unit-tested; the
 ``get_profile`` helper persists results in ``user_velocity_profiles`` / ``user_energy_curves``
-and recomputes only when the underlying focus data changed (fingerprint).
+and recomputes only when the underlying focus data or the student's time zone changed (fingerprint).
 """
 from __future__ import annotations
 
@@ -263,18 +263,19 @@ def to_rule_profile(profile: Profile):
 # ---------------------------------------------------------------------------
 
 
-def _fingerprint(conn, user_id):
+def _fingerprint(conn, user_id, tz):
+    """Changes with everything that load_inputs reads."""
     s = conn.execute(
         """SELECT COUNT(*) AS n, COALESCE(MAX(id), 0) AS max_id, MAX(completed_at) AS last
              FROM focus_sessions WHERE user_id = %s AND status <> 'active'""",
         (user_id,),
     ).fetchone()
     t = conn.execute(
-        """SELECT COUNT(*) AS n, COALESCE(SUM(estimated_minutes), 0) AS est
+        """SELECT md5(string_agg(concat_ws('|', id, estimated_minutes, subject), ',' ORDER BY id)) AS done
              FROM planner_tasks WHERE user_id = %s AND completed = 1 AND is_deleted = 0""",
         (user_id,),
     ).fetchone()
-    raw = f"{s['n']}|{s['max_id']}|{s['last']}|{t['n']}|{t['est']}|v1"
+    raw = f"{s['n']}|{s['max_id']}|{s['last']}|{t['done']}|{tz}|v2"
     return hashlib.sha256(raw.encode()).hexdigest()[:32]
 
 
@@ -379,7 +380,7 @@ def get_profile(conn, user_id, tz=timezone.utc, refresh=False):
 
 def _measured(conn, user_id, tz, refresh):
     """What their focus sessions say, recomputed (and persisted) only when those have changed."""
-    fp = _fingerprint(conn, user_id)
+    fp = _fingerprint(conn, user_id, tz)
     vel = conn.execute(
         "SELECT scope_type, scope_key, multiplier, sample_count, log_std, fingerprint FROM user_velocity_profiles "
         "WHERE user_id = %s", (user_id,),

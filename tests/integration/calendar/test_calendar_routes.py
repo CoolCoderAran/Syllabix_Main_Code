@@ -309,12 +309,12 @@ class TestCalendarRoutes:
             "WHERE id = %s", w.uid)
         st = w.jget("/api/calendar/stats").get_json()
         assert datetime.fromisoformat(st["week"]["start"]).weekday() == 0
-        assert st["week"]["scheduled_hours"] == 5.0 and st["week"]["last_week_hours"] == 2.0 and st["week"]["events"] == 3
+        assert st["week"]["scheduled_minutes"] == 300 and st["week"]["last_week_minutes"] == 120 and st["week"]["events"] == 3
         assert st["week"]["delta_pct"] == 150
-        assert st["busiest_day"] and st["busiest_day"]["weekday"] == "Wednesday" and st["busiest_day"]["hours"] == 4.0
+        assert st["busiest_day"] and st["busiest_day"]["weekday"] == "Wednesday" and st["busiest_day"]["minutes"] == 240
         assert st["overlap_conflicts"] == 1
         assert isinstance(st["focus_windows"], list) and all(x["minutes"] >= 45 for x in st["focus_windows"])
-        assert st["focus_free_hours"] >= 0 and "scheduled_hours" in st["next_72h"]
+        assert st["focus_free_minutes"] >= 0 and "scheduled_minutes" in st["next_72h"]
         assert st["sync"]["state"] in ("healthy", "attention", "none") and isinstance(st["sync"]["history"], list)
         sql("UPDATE users SET preferences = jsonb_set(COALESCE(preferences, '{}'::jsonb), '{week_start}', '\"sunday\"') "
             "WHERE id = %s", w.uid)
@@ -322,7 +322,7 @@ class TestCalendarRoutes:
         sql("UPDATE users SET preferences = jsonb_set(COALESCE(preferences, '{}'::jsonb), '{week_start}', '\"monday\"') "
             "WHERE id = %s", w.uid)
         sql("UPDATE calendar_connections SET is_visible = FALSE WHERE user_id = %s", w.uid)
-        assert w.jget("/api/calendar/stats").get_json()["week"]["scheduled_hours"] == 5.0      # local events unaffected
+        assert w.jget("/api/calendar/stats").get_json()["week"]["scheduled_minutes"] == 300      # local events unaffected
         history = w.jget("/api/calendar/stats").get_json()["sync"]["history"]
         assert isinstance(history, list) and all("error" in x for x in history)
 
@@ -367,8 +367,8 @@ def test_an_event_over_midnight_counts_on_both_sides(app, make_user, sql):
     event("Camp", (4, 17), (6, 20))                             # Tuesday 7 h, Wednesday 24 h, Thursday 20 h
     with app.app_context():
         stats = calendar_stats.compute(db.get_db(), uid, monday)
-    assert (stats["week"]["scheduled_hours"], stats["week"]["last_week_hours"], stats["week"]["events"], stats["week"]["last_week_events"]) == (57.0, 36.0, 2, 1)
-    assert (stats["busiest_day"]["weekday"], stats["busiest_day"]["hours"]) == ("Wednesday", 24.0)
+    assert (stats["week"]["scheduled_minutes"], stats["week"]["last_week_minutes"], stats["week"]["events"], stats["week"]["last_week_events"]) == (57 * 60, 36 * 60, 2, 1)
+    assert (stats["busiest_day"]["weekday"], stats["busiest_day"]["minutes"]) == ("Wednesday", 24 * 60)
 
 
 def test_free_windows_are_in_order_and_inside_the_day(app, make_user, sql):

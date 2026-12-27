@@ -132,7 +132,7 @@
                 <div>
                     <p class="eyebrow">Weekly Reset · about a minute</p>
                     <h2 id="resetTitle">{{ reset.headline }}</h2>
-                    {% if reset.left %}<p>{{ reset.left }} task{{ '' if reset.left == 1 else 's' }} from before this week {{ 'is' if reset.left == 1 else 'are' }} still open. Move or archive {{ 'it' if reset.left == 1 else 'them' }} in one go.</p>{% endif %}
+                    <p id="resetLeft"{% if not reset.left %} hidden{% endif %}>{{ reset.left }} task{{ '' if reset.left == 1 else 's' }} from before this week {{ 'is' if reset.left == 1 else 'are' }} still open. Move or archive {{ 'it' if reset.left == 1 else 'them' }} in one go.</p>
                 </div>
                 <form method="POST" action="/weekly-reset">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

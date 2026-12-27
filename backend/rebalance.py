@@ -202,4 +202,4 @@ def _title(block):
     if block.get("kind") == "review":
         return str(block["title"])[:255]
     suffix = f" ({block['chunk_index']}/{block['chunk_count']})" if block.get("chunk_count", 1) > 1 else ""
-    return f"Study: {block['title']}{suffix}"[:255]
+    return f"Study: {block['title']}{suffix}"[:255]             # (scheduling_data.called_after reads this)

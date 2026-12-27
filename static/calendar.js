@@ -18,11 +18,11 @@
     var $ = function (s, r) { return (r || document).querySelector(s); };
     var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
 
-    var TZ = ws.getAttribute("data-tz") || "UTC";
-    var WEEK_START = ws.getAttribute("data-week-start") === "monday" ? 1 : 0;
-    var H24 = ws.getAttribute("data-time-format") === "24h";
-    var PREFS = window.APP_PREFS || {};                         // Settings → Calendar, and what a new task starts with
     var TEXT = window.SPText;                                   // durations and times, the same on every page (prefs.js)
+    var TZ = TEXT.zone(ws.getAttribute("data-tz")).timeZone;
+    var WEEK_START = ws.getAttribute("data-week-start") === "monday" ? 1 : 0;
+    var PREFS = window.APP_PREFS || {};                         // Settings → Calendar, and what a new task starts with
+    var H24 = PREFS.time_format === "24h";
     var HOUR_PX = { compact: 44, roomy: 72 }[PREFS.calendar_hours] || 56;
     document.body.style.setProperty("--hour-px", HOUR_PX + "px");
     var MIN_SNAP = PREFS.calendar_snap || 15;
@@ -74,7 +74,7 @@
     function monthFirst(key) { var k = keyParts(key); return k[0] + "-" + pad(k[1]) + "-01"; }
     function todayKey() { return keyOf(Date.now()); }
     function utcDateLabel(key, opts) { var k = keyParts(key); return new Date(Date.UTC(k[0], k[1] - 1, k[2])).toLocaleDateString("en-US", Object.assign({ timeZone: "UTC" }, opts)); }
-    function timeLabel(ms) { return new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit", hour12: !H24 }).format(new Date(ms)); }
+    function timeLabel(ms) { return TEXT.time(new Date(ms), { timeZone: TZ }); }
     function shortDay(ms) { return utcDateLabel(keyOf(ms), { weekday: "short" }); }
     function hourLabel(h) { return H24 ? pad(h) + ":00" : ((h % 12) || 12) + (h < 12 ? " AM" : " PM"); }
     function hhmm(ms) { var p = parts(ms); return pad(p.h) + ":" + pad(p.mi); }
@@ -82,9 +82,9 @@
         if (!iso) return "never";
         var s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
         if (s < 60) return "just now";
-        if (s < 3600) return Math.floor(s / 60) + "m ago";
-        if (s < 86400) return Math.floor(s / 3600) + "h ago";
-        return Math.floor(s / 86400) + "d ago";
+        if (s < 3600) return Math.floor(s / 60) + " min ago";
+        if (s < 86400) return Math.floor(s / 3600) + " h ago";
+        return TEXT.count(Math.floor(s / 86400), "day") + " ago";
     }
 
     /* ----------------------------------------------------------- overlap lanes */
@@ -183,8 +183,9 @@
     }
     function providerClass(ev) { return ev.sample ? "p-sample" : "p-" + ev.provider; }
     function connectionFor(ev) { return state.connections.filter(function (c) { return c.id === ev.connectionId; })[0]; }
+    function isWanted(task) { return !task.done || PREFS.calendar_done_tasks !== false; }
     function isVisible(ev) {
-        if (ev.kind === "task") return filters.tasks && (!ev.done || PREFS.calendar_done_tasks !== false);
+        if (ev.kind === "task") return filters.tasks && isWanted(ev);
         if (ev.sample) return filters.sample;
         if (ev.connectionId) { var c = connectionFor(ev); return c ? c.visible : true; }
         return filters.local;
@@ -225,7 +226,8 @@
     function classes(ev) { return providerClass(ev) + (ev.kind === "task" ? " is-task" : "") + (ev.sample ? " is-sample" : "") + (ev.done ? " is-done" : ""); }
     function identity(ev) { return ' data-id="' + ev.id + '" data-kind="' + ev.kind + '" aria-label="' + esc(evLabel(ev)) + '"'; }
     function chip(ev, key) {
-        var time = ev.allDay || ev.startKey < key ? "" : timeLabel(ev.due || ev.start).replace(":00", "").replace(" ", "").toLowerCase();
+        var time = ev.allDay || ev.startKey < key ? "" : timeLabel(ev.due || ev.start);
+        if (!H24) time = time.replace(":00", "").replace(" ", "").toLowerCase();            // 5pm
         return '<button type="button" class="mo-chip ' + classes(ev) + '"' + identity(ev) + ">" + (time ? '<span class="t">' + esc(time) + "</span>" : "") + '<span class="n">' + esc(ev.title) + "</span></button>";
     }
 
@@ -364,7 +366,7 @@
         var token = ++state.token, r = rangeKeys();
         var res = await api("GET", "/api/calendar/feed?start=" + encodeURIComponent(new Date(dayStartMs(addDays(r.from, -1))).toISOString()) + "&end=" + encodeURIComponent(new Date(dayStartMs(addDays(r.to, 1))).toISOString()));
         if (token !== state.token) return;                       // a newer navigation superseded this one
-        if (!res.ok) { alertBar("error", "We couldn’t load your calendar. " + esc(res.data.error || ""), "load"); return; }
+        if (!res.ok) { alertBar("error", "We couldn’t load your calendar. " + esc(res.data.error || ""), "load", { label: "Try again", again: true }); return; }
         clearAlert("load");
         loaded = (res.data.feed || []).map(normalise);
         state.loaded = true;
@@ -373,7 +375,8 @@
     }
     async function loadConnections() {
         var res = await api("GET", "/api/calendar/connections");
-        if (!res.ok) return;
+        if (!res.ok) { if (!alerts.load) alertBar("error", "Your connected calendars didn’t load. " + esc(res.data.error || ""), "connections", { label: "Try again", again: true }); renderRail(); return; }
+        clearAlert("connections");
         state.connections = res.data.connections || []; state.providers = res.data.providers || []; state.refreshing = !!res.data.refreshing;
         renderRail(); renderConnectPanel(); renderAlerts();
         if (state.refreshing) setTimeout(function () { refreshAll(true); }, 4500);
@@ -414,11 +417,11 @@
     function renderRail() {
         var list = $("#calList");
         var counts = { local: 0, sample: 0, task: 0 }, r = rangeKeys(), from = dayStartMs(r.from), to = dayStartMs(r.to);
-        state.events.forEach(function (e) { if (e.start >= to || e.end <= from) return; if (e.kind === "task") counts.task++; else if (e.sample) counts.sample++; else if (!e.connectionId) counts.local++; });
+        state.events.forEach(function (e) { if (e.start >= to || e.end <= from) return; if (e.kind === "task") counts.task += isWanted(e); else if (e.sample) counts.sample++; else if (!e.connectionId) counts.local++; });
         function sw(on, label, attrs) { return '<button type="button" class="cal-switch" role="switch" aria-checked="' + on + '" aria-label="' + esc(label) + '" ' + attrs + "></button>"; }
         var rows = [];
         rows.push('<li class="cal-row p-local"><span class="dot"></span><span class="cal-row-main rail-label"><span class="cal-row-name">Syllabix</span><span class="cal-row-sub">' + counts.local + " in view</span></span>" + sw(filters.local, "Show Syllabix events", 'data-filter="local"') + "</li>");
-        rows.push('<li class="cal-row p-detached"><span class="dot"></span><span class="cal-row-main rail-label"><span class="cal-row-name">Tasks</span><span class="cal-row-sub">' + counts.task + " due in view</span></span>" + sw(filters.tasks, "Show task deadlines", 'data-filter="tasks"') + "</li>");
+        rows.push('<li class="cal-row p-detached"><span class="dot"></span><span class="cal-row-main rail-label"><span class="cal-row-name">Tasks</span><span class="cal-row-sub">' + counts.task + " in view</span></span>" + sw(filters.tasks, "Show task deadlines", 'data-filter="tasks"') + "</li>");
         if (counts.sample) rows.push('<li class="cal-row p-sample"><span class="dot"></span><span class="cal-row-main rail-label"><span class="cal-row-name">Sample data</span><span class="cal-row-sub">' + counts.sample + " in view</span></span>" + sw(filters.sample, "Show sample events", 'data-filter="sample"') + "</li>");
         state.connections.forEach(function (c) {
             var sub, cls = "";
@@ -464,19 +467,21 @@
     function renderStats() {
         var s = state.stats, el = $("#inspStats");
         if (!s) return;
-        var w = s.week, max = Math.max(w.scheduled_hours, w.last_week_hours, 1);
+        var w = s.week, max = Math.max(w.scheduled_minutes, w.last_week_minutes, 1), long = TEXT.duration;
+        /* "1 h 15 min", with small units */
+        function figure(minutes) { return long(minutes).split(" ").map(function (part, i) { return i % 2 ? "<small> " + part + " </small>" : part; }).join(""); }
         var delta = w.delta_pct == null ? "" : '<span class="trend ' + (w.delta_pct >= 0 ? "is-up" : "is-down") + '">' + (w.delta_pct > 0 ? "+" : "") + w.delta_pct + '% <span class="sr-only">versus last week</span></span>';
         var p = s.next_72h.pressure;
         el.innerHTML =
-            '<section class="insp-section" data-stat="week"><div class="insp-title"><h3>Scheduled this week</h3>' + delta + '</div><div class="stat-row"><span class="stat-big">' + w.scheduled_hours + '<small> h</small></span><span class="muted">' + w.events + " event" + (w.events === 1 ? "" : "s") + "</span></div>" +
-            '<div class="cmp"><div class="cmp-row"><span>This week</span><span class="meter"><span style="width:' + (w.scheduled_hours / max * 100).toFixed(0) + '%"></span></span><span class="val">' + w.scheduled_hours + ' h</span></div><div class="cmp-row"><span>Last week</span><span class="meter"><span style="width:' + (w.last_week_hours / max * 100).toFixed(0) + '%;opacity:.55"></span></span><span class="val">' + w.last_week_hours + " h</span></div></div></section>" +
+            '<section class="insp-section" data-stat="week"><div class="insp-title"><h3>Scheduled this week</h3>' + delta + '</div><div class="stat-row"><span class="stat-big">' + figure(w.scheduled_minutes) + '</span><span class="muted">' + TEXT.count(w.events, "event") + "</span></div>" +
+            '<div class="cmp"><div class="cmp-row"><span>This week</span><span class="meter"><span style="width:' + (w.scheduled_minutes / max * 100).toFixed(0) + '%"></span></span><span class="val">' + long(w.scheduled_minutes) + '</span></div><div class="cmp-row"><span>Last week</span><span class="meter"><span style="width:' + (w.last_week_minutes / max * 100).toFixed(0) + '%;opacity:.55"></span></span><span class="val">' + long(w.last_week_minutes) + "</span></div></div></section>" +
             '<section class="insp-section" data-stat="shape"><div class="insp-title"><h3>This week’s shape</h3></div>' +
-            '<p class="insp-note">' + (s.busiest_day ? "Busiest: <strong>" + esc(s.busiest_day.weekday) + "</strong> with " + s.busiest_day.hours + " h scheduled." : "Nothing scheduled yet this week.") + "</p>" +
+            '<p class="insp-note">' + (s.busiest_day ? "Busiest: <strong>" + esc(s.busiest_day.weekday) + "</strong> with " + long(s.busiest_day.minutes) + " scheduled." : "Nothing scheduled yet this week.") + "</p>" +
             '<div class="insp-title"><span class="insp-note">Overlapping events</span><span class="chip ' + (s.overlap_conflicts ? "chip-tight" : "chip-light") + '" data-stat="overlaps">' + (s.overlap_conflicts ? s.overlap_conflicts + " to resolve" : "None") + "</span></div></section>" +
-            '<section class="insp-section" data-stat="focus"><div class="insp-title"><h3>Free focus windows</h3><span class="muted">' + s.focus_free_hours + " h free</span></div>" +
-            (s.focus_windows.length ? '<ul class="win-list">' + s.focus_windows.map(function (f, i) { return '<li><button type="button" class="win-btn" data-window="' + i + '" title="Block this time"><span class="win-when">' + esc(f.weekday) + " " + esc(f.start) + " – " + esc(f.end) + '</span><span class="win-len">' + TEXT.duration(f.minutes) + "</span></button></li>"; }).join("") + "</ul>" : '<p class="insp-note">No open gaps of 45 minutes or more in the next 3 days.</p>') + "</section>" +
-            '<section class="insp-section" data-stat="load"><div class="insp-title"><h3>Next 72 hours</h3>' + (p ? '<span class="chip chip-' + p.level + '">' + esc(p.label) + "</span>" : "") + '</div><div class="stat-row"><span class="stat-big">' + s.next_72h.scheduled_hours + '<small> h</small></span><span class="muted">' + s.next_72h.events + " scheduled</span></div>" +
-            (p ? '<div class="meter meter-' + p.level + '" role="img" aria-label="' + p.pct + ' percent of free time committed"><span style="width:' + Math.min(p.pct, 100) + '%"></span></div><p class="insp-note">' + p.task_count + " deadline" + (p.task_count === 1 ? "" : "s") + " · " + p.work_hours + " h of work vs " + p.capacity_hours + " h free</p>" : "") + "</section>";
+            '<section class="insp-section" data-stat="focus"><div class="insp-title"><h3>Free focus windows</h3><span class="muted">' + long(s.focus_free_minutes) + " free</span></div>" +
+            (s.focus_windows.length ? '<ul class="win-list">' + s.focus_windows.map(function (f, i) { return '<li><button type="button" class="win-btn" data-window="' + i + '" title="Block this time"><span class="win-when">' + esc(f.weekday) + " " + esc(f.start) + " – " + esc(f.end) + '</span><span class="win-len">' + long(f.minutes) + "</span></button></li>"; }).join("") + "</ul>" : '<p class="insp-note">No open gaps of 45 minutes or more in the next 3 days.</p>') + "</section>" +
+            '<section class="insp-section" data-stat="load"><div class="insp-title"><h3>Next 72 hours</h3>' + (p ? '<span class="chip chip-' + p.level + '">' + esc(p.label) + "</span>" : "") + '</div><div class="stat-row"><span class="stat-big">' + figure(s.next_72h.scheduled_minutes) + '</span><span class="muted">' + s.next_72h.events + " scheduled</span></div>" +
+            (p ? '<div class="meter meter-' + p.level + '" role="img" aria-label="' + p.pct + ' percent of free time committed"><span style="width:' + Math.min(p.pct, 100) + '%"></span></div><p class="insp-note">' + TEXT.count(p.task_count, "deadline") + " · " + long(p.work_minutes) + " of work, " + long(p.capacity_minutes) + " free</p>" : "") + "</section>";
     }
 
     function renderSyncHealth() {
@@ -667,7 +672,7 @@
         var res = await saved;
         changes.splice(changes.indexOf(show), 1);
         if (res.ok) loaded = show(loaded);
-        else if (!res.skipped) window.SPToast.error(failed + ": " + (res.data.error || "the server answered with error " + res.status + "."));
+        else if (!res.skipped) window.SPToast.error(failed + ": " + (res.data.error || "please try again."));
         showEvents(true);
         loadEvents(true); loadStats();                                       // (an answer that is under way doesn't know of this)
         return res;
@@ -862,9 +867,8 @@
         var d = drag; drag = null; if (d.ghost) d.ghost.remove();
         var day = d.col.getAttribute("data-day"), a = Math.min(d.from, d.to), b = d.moved ? Math.max(d.from, d.to) : a + EVENT_MIN;
         if (b <= a) b = a + MIN_SNAP;
-        var k = keyParts(day), cap = Math.min(b, 1439);
-        var startMs = zonedToMs(k[0], k[1], k[2], Math.floor(a / 60), a % 60), endMs = zonedToMs(k[0], k[1], k[2], Math.floor(cap / 60), cap % 60);
-        openEditor({ date: day, start: startMs, end: Math.max(endMs, startMs + MIN_SNAP * 60000), at: true });
+        var k = keyParts(day);                                   // (the end may be after midnight)
+        openEditor({ date: day, start: zonedToMs(k[0], k[1], k[2], Math.floor(a / 60), a % 60), end: zonedToMs(k[0], k[1], k[2], Math.floor(b / 60), b % 60), at: true });
     });
 
     /* Drag an event to another time. It only lands where nothing else is. Deadlines, whole days and read-only calendars stay put.
@@ -956,7 +960,9 @@
             var id = +v.getAttribute("data-conn-visible"), c = state.connections.filter(function (x) { return x.id === id; })[0]; if (!c) return;
             c.visible = !c.visible; renderRail(); renderView(true);
             var res = await api("PATCH", "/api/calendar/connections/" + id, { visible: c.visible });
-            if (!res.ok) { c.visible = !c.visible; renderRail(); renderView(true); } else loadStats();
+            if (res.ok) { loadStats(); return; }
+            window.SPToast.error("Couldn’t " + (c.visible ? "show" : "hide") + " “" + c.name + "”: " + (res.data.error || "please try again."));
+            c.visible = !c.visible; renderRail(); renderView(true);
             return;
         }
         var rc = e.target.closest("[data-connect]"); if (rc) { openConnect(rc.getAttribute("data-connect")); return; }
@@ -974,9 +980,12 @@
         }
         var act = e.target.closest("[data-action]"); if (!act) return;
         var a = act.getAttribute("data-action");
-        if (a === "enable-feed") { var r1 = await api("POST", "/api/calendar/subscription/enable", {}); if (r1.ok) { state.sub = r1.data; renderConnectPanel(); } }
-        if (a === "regen-feed") { var r2 = await api("POST", "/api/calendar/subscription/regenerate", {}); if (r2.ok) { state.sub = r2.data; renderConnectPanel(); } }
-        if (a === "disable-feed") { var r3 = await api("POST", "/api/calendar/subscription/disable", {}); if (r3.ok) { state.sub = { enabled: false }; renderConnectPanel(); } }
+        var link = { "enable-feed": "enable", "regen-feed": "regenerate", "disable-feed": "disable" }[a];
+        if (link) {
+            var res = await api("POST", "/api/calendar/subscription/" + link, {});
+            if (res.ok) { state.sub = res.data; renderConnectPanel(); }
+            else window.SPToast.error((link === "disable" ? "Couldn’t turn the link off: " : "Couldn’t create the link: ") + (res.data.error || "please try again."));
+        }
         if (a === "copy-feed") {
             var input = $("#feedUrl");
             try { await navigator.clipboard.writeText(input.value); } catch (err) { input.select(); if (document.execCommand) document.execCommand("copy"); }
@@ -1005,8 +1014,9 @@
         if (e.target.id !== "targetSelect") return;
         var value = e.target.value ? parseInt(e.target.value, 10) : null;
         var res = await api("POST", "/api/calendar/default-target", { connection_id: value });
-        if (res.ok) { state.connections = res.data.connections; renderRail(); renderConnectPanel(); }
-        else alertBar("error", esc(res.data.error || "Couldn’t change that."), "target");
+        if (res.ok) { state.connections = res.data.connections; renderRail(); }
+        else window.SPToast.error("Couldn’t change where new events go: " + (res.data.error || "please try again."));
+        renderConnectPanel();
     });
     $("#calAlerts").addEventListener("click", function (e) {
         var d = e.target.closest("[data-alert-dismiss]"); if (d) { clearAlert(d.getAttribute("data-alert-dismiss")); return; }
@@ -1014,6 +1024,7 @@
         var entry = ($("#calAlerts")._map || []).filter(function (x) { return x[0] === a.getAttribute("data-alert-action"); })[0]; if (!entry) return;
         var act = entry[1].action;
         if (act.connect) openConnect(act.connect);
+        else if (act.again) refreshAll(true);
         else if (act.sync) api("POST", "/api/calendar/connections/" + act.sync + "/sync", {}).then(function () { refreshAll(true); });
     });
 
@@ -1053,10 +1064,11 @@
     })();
 
     renderView();
-    var loaded = Promise.all([refreshAll(false), loadSubscription()]);
+    var ready = Promise.all([refreshAll(false), loadSubscription()]);
+    window.SPShell.keepFresh(function () { refreshAll(true); });
     if (toCalendars) {
         window.SPShell.openInspector();
-        loaded.then(function () { $("#inspConnect").scrollIntoView({ block: "start" }); });
+        ready.then(function () { $("#inspConnect").scrollIntoView({ block: "start" }); });
     }
     setInterval(tickRail, 30000);
 

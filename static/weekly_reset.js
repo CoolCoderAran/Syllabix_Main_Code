@@ -23,6 +23,7 @@
             if (held) (box.querySelector(".rs-open button") || box).focus({ preventScroll: true });
         } catch (e) { /* no connection: what is shown is right anyway */ }
     }
+    window.SPShell.keepFresh(refresh);
 
     box.addEventListener("submit", async function (e) {
         var button = e.submitter;

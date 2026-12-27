@@ -87,6 +87,16 @@ def moment_label(moment, today, use_24h=False):
     return f"{day}{',' if day[-1].isdigit() else ''} {clock(moment, use_24h)}"
 
 
+def any_time(due):
+    """Is it only the day that counts? 11:59 PM is what no time means."""
+    return (due.hour, due.minute) == (23, 59)
+
+
+def due_label(due, today, use_24h=False):
+    """The same for a deadline. If only the day counts, it is just ``Today``, ``Fri`` or ``Jan 15``."""
+    return day_label(due.date(), today) if any_time(due) else moment_label(due, today, use_24h)
+
+
 def week_start(day, starts_on="sunday"):
     """The first day of the week that ``day`` is in."""
     return day - timedelta(days=(day.weekday() + (starts_on != "monday")) % 7)

@@ -295,7 +295,11 @@
                             this.message = 'This page expired. Refresh and try again.';
                             return;
                         }
-                        if (!res.ok) { throw new Error('HTTP ' + res.status); }
+                        if (!res.ok) {
+                            this.state = 'error';
+                            this.message = 'That didn\u2019t work. Please try again in a few minutes.';
+                            return;
+                        }
 
                         // The route flashes a message and redirects to "/#updates";
                         // the redirected page renders it inside #updates.

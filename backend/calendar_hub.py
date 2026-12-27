@@ -273,7 +273,8 @@ def microsoft_callback(user_id):
 @require_auth
 def apple_connect(user_id):
     data = json_body()
-    apple_id, password = str(data.get("apple_id", "")).strip(), str(data.get("app_password", "")).strip()
+    apple_id = str(data.get("apple_id", "")).strip()
+    password = re.sub(r"[\u2010-\u2015\u2212]", "-", str(data.get("app_password", "")).strip())           # a phone's keyboard makes dashes pretty
     if "@" not in apple_id or len(apple_id) > 254 or not (8 <= len(password) <= 64):
         return api_error("Enter the email of your Apple Account and an app-specific password (it looks like xxxx-xxxx-xxxx-xxxx).",
                          "VALIDATION_ERROR", 400)

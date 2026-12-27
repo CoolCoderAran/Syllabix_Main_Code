@@ -23,7 +23,7 @@
 <section class="an-rail rail-label" aria-label="Analytics filters">
     <div class="an-rail-block">
         <p class="an-rail-h" id="anRangeLabel">Time range</p>
-        <div class="an-range" role="radiogroup" aria-labelledby="anRangeLabel" data-range-group>
+        <div class="an-range" role="radiogroup" aria-labelledby="anRangeLabel">
             <button type="button" class="an-range-btn" role="radio" data-range="7d" aria-checked="true">7D</button>
             <button type="button" class="an-range-btn" role="radio" data-range="30d" aria-checked="false">30D</button>
             <button type="button" class="an-range-btn" role="radio" data-range="term" aria-checked="false">Term</button>
@@ -54,7 +54,7 @@
     <div class="an-center">
         <!-- Narrow screens / collapsed rail: the same filters inline -->
         <div class="an-filterbar" role="group" aria-label="Filters">
-            <div class="an-range" role="radiogroup" aria-label="Time range" data-range-group>
+            <div class="an-range" role="radiogroup" aria-label="Time range">
                 <button type="button" class="an-range-btn" role="radio" data-range="7d" aria-checked="true">7D</button>
                 <button type="button" class="an-range-btn" role="radio" data-range="30d" aria-checked="false">30D</button>
                 <button type="button" class="an-range-btn" role="radio" data-range="term" aria-checked="false">Term</button>
@@ -73,23 +73,23 @@
         </div>
 
         <section class="an-kpis" aria-label="Key numbers">
-            <article class="an-kpi" data-kpi="focus">
+            <article class="an-kpi">
                 <p class="an-kpi-label"><svg class="ic" aria-hidden="true"><use href="#i-timer"/></svg>Focus time</p>
                 <p class="an-kpi-value" id="kpiFocus">—</p>
                 <p class="an-kpi-sub" id="kpiFocusSub">&nbsp;</p>
             </article>
-            <article class="an-kpi" data-kpi="streak">
+            <article class="an-kpi">
                 <p class="an-kpi-label"><svg class="ic" aria-hidden="true"><use href="#i-flame"/></svg>Streak</p>
                 <p class="an-kpi-value" id="kpiStreak">—</p>
                 <p class="an-kpi-sub" id="kpiStreakSub">&nbsp;</p>
                 <span class="an-grace" id="kpiGrace" hidden><svg class="ic" aria-hidden="true"><use href="#i-shield-check"/></svg><span></span></span>
             </article>
-            <article class="an-kpi" data-kpi="ontime">
+            <article class="an-kpi">
                 <p class="an-kpi-label"><svg class="ic" aria-hidden="true"><use href="#i-calendar-check"/></svg>Done on time</p>
                 <p class="an-kpi-value" id="kpiOnTime">—</p>
                 <p class="an-kpi-sub" id="kpiOnTimeSub">&nbsp;</p>
             </article>
-            <article class="an-kpi" data-kpi="accuracy">
+            <article class="an-kpi">
                 <p class="an-kpi-label"><svg class="ic" aria-hidden="true"><use href="#i-gauge"/></svg>Estimate accuracy</p>
                 <p class="an-kpi-value" id="kpiAccuracy">—</p>
                 <p class="an-kpi-sub" id="kpiAccuracySub">&nbsp;</p>

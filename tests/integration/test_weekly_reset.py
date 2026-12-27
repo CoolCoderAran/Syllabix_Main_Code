@@ -58,7 +58,7 @@ def test_it_counts_the_week_that_is_over_on_the_students_own_days(student, seed)
     text = text_of(student)
     assert "Done 3 tasks and 1 subtask of bigger ones" in text and "Focus 1 h 45 min 1 h more than the week before" in text
     assert "Days you studied 4 of 7" in text and "A good rhythm." in text
-    assert "Tue Tuesday: 75 minutes of focus" in text and "Sat Saturday: something done" in text and "Mon Monday Tue" in text
+    assert "Tue Tuesday: 1 h 15 min of focus" in text and "Sat Saturday: something done" in text and "Mon Monday Tue" in text
     assert re.search(r"Last minute .*Essay .*First minute", text) and "Week before" not in text and "Outline" not in text
     assert "Nothing left over" in text and not BLAME.search(text)
 
@@ -68,6 +68,13 @@ def test_less_than_the_week_before_is_not_worth_a_word(student, seed):
         seed.focus_session(student.user_id, status="completed", completed_at=utc(3, day, 12), started_at=utc(3, day, 12), duration_minutes=minutes)
     text = text_of(student)
     assert "Focus 20 min Days" in text and "week before" not in text and "Every bit counts." in text
+
+
+@pytest.mark.parametrize("minutes, words", [(1, "1 min"), (95, "1 h 35 min")])
+def test_a_screen_reader_hears_how_long_it_was(student, seed, minutes, words):
+    """It said "1 minutes of focus"."""
+    seed.focus_session(student.user_id, duration_minutes=minutes, completed_at=utc(3, 9, 15), started_at=utc(3, 9, 13))
+    assert f": {words} of focus</span>" in student.raw.get("/weekly-reset").get_data(as_text=True)
 
 
 def test_a_quiet_week_is_a_quiet_week(student, seed):
@@ -187,7 +194,10 @@ def test_an_archived_task_can_be_found_restored_and_exported(student, open_tasks
     uid, task = student.user_id, open_tasks["tue"]
     step = seed.task(uid, "Step", parent_id=task)
     earlier = seed.task(uid, "Archived before", parent_id=task, is_deleted=1, archived_at="2027-01-01 00:00:00+00")
+    block = seed.event(uid, "Study: Problem set", "2031-03-18 20:00:00", "2031-03-18 21:00:00", source="ai", planner_task_id=step)
     act(student, archive=[task])
+    assert sql.scalar("SELECT is_deleted FROM events WHERE id = %s", block) == 1
+    sql("UPDATE events SET deleted_at = %s WHERE id = %s", NOW.astimezone(timezone.utc).replace(tzinfo=None), block)            # (the calendar has the real clock)
     assert [t["title"] for t in student.get("/planner/view").get_json()["archived"]] == ["Problem set", "Archived before"]
     assert {t["title"]: t["status"] for t in student.get("/planner/export?format=json").get_json()["tasks"]}["Problem set"] == "archived"
     kept = {t["title"]: t["archived_at"] for t in student.get("/settings/export?format=json").get_json()["tasks"]}
@@ -197,6 +207,7 @@ def test_an_archived_task_can_be_found_restored_and_exported(student, open_tasks
     assert (r.status_code, r.get_json()) == (200, {"success": True, "restored": 2})
     assert sql("SELECT id, is_deleted FROM planner_tasks WHERE id = ANY(%s) ORDER BY id", [task, step, earlier]) == [
         {"id": task, "is_deleted": 0}, {"id": step, "is_deleted": 0}, {"id": earlier, "is_deleted": 1}]
+    assert sql.scalar("SELECT is_deleted FROM events WHERE id = %s", block) == 0                 # its time is still to come
     assert student.post(f"/planner/restore/{task}").status_code == 404
 
 
@@ -230,7 +241,12 @@ def test_the_dashboard_offers_it_once_a_week_and_only_if_there_is_something_to_s
     page = today.html()
     assert 'id="resetCard"' in page and "Last week: a quiet one" in page and "2 tasks from before this week are still open. Move or archive them in one go." in page
     sql("DELETE FROM planner_tasks WHERE user_id = %s AND is_sample", today.user_id)
-    assert "1 task from before this week is still open. Move or archive it in one go." in today.html()
+    assert '<p id="resetLeft">1 task from before this week is still open. Move or archive it in one go.' in today.html()
+    in_that_week = weekly_reset.last_week(today.today, "sunday")[0] + timedelta(days=2)
+    poem = seed.task(today.user_id, "Poem", completed=1, completed_at=f"{in_that_week}T12:00:00Z")
+    sql("UPDATE planner_tasks SET completed = 1 WHERE user_id = %s AND id <> %s", today.user_id, poem)
+    assert 'id="resetCard"' in today.html() and '<p id="resetLeft" hidden>' in today.html()                 # something to look back at, nothing left over
+    sql("UPDATE planner_tasks SET completed = 0 WHERE user_id = %s AND id <> %s", today.user_id, poem)
     assert today.post("/weekly-reset", json={"done": True}).get_json() == {"success": True}      # "Skip this week"
     assert 'id="resetCard"' not in today.html()
     week = sql.scalar("SELECT weekly_reset_week FROM users WHERE id = %s", today.user_id)

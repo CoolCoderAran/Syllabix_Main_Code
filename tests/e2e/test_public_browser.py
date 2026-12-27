@@ -12,5 +12,5 @@ def test_the_pages_that_everybody_can_open(node, playwright_node, live_server, s
     code, stdout, stderr = run_node(node, os.path.join(E2E, "public.e2e.js"), [live_server], env=playwright_node)
     passed, failed = checks_from(stdout)
     assert code == 0 and not failed, "\n".join(failed) + "\n" + stderr[-1500:]
-    assert len(passed) >= 149, f"only {len(passed)} checks ran:\n{stdout[-1500:]}"
+    assert len(passed) >= 152, f"only {len(passed)} checks ran:\n{stdout[-1500:]}"
     assert sql.scalar("SELECT count(*) FROM newsletter_subscribers WHERE email LIKE 'public-%%@e2e.test'") == 3

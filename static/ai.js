@@ -97,18 +97,20 @@ function setWaiting(waiting) {
 // Conversations
 // ------------------------------------------------------------------
 
-/** The list of conversations, newest first. The one on the page stays the one on the page. */
-async function loadThreads() {
-    const select = document.getElementById("threadSelect");
+/** The list of conversations, newest first. The one on the page stays the one on the page. quietly: nobody has asked for it now. */
+async function loadThreads(quietly) {
+    const select = document.getElementById("threadSelect"), fresh = new Option("New conversation", "");
     let threads = [];
     try {
         threads = (await getJson("/api/ai/threads")).threads;
     } catch (e) {
-        window.SPToast.error(`Your conversations didn’t load. ${e.message}`);
+        if (!select.length) select.append(fresh);
+        if (!quietly) window.SPToast.error(`Your conversations didn’t load. ${e.message}`);
         return threads;
     }
-    select.replaceChildren(new Option("New conversation", ""), ...threads.map(t => new Option(t.title, t.id)));
+    select.replaceChildren(fresh, ...threads.map(t => new Option(t.title, t.id)));
     select.value = currentThreadId ?? "";
+    if (select.selectedIndex < 0) select.value = "";                    // it was deleted on another device: what is written next begins a new one
     return threads;
 }
 
@@ -523,5 +525,7 @@ document.addEventListener("DOMContentLoaded", () => {
     renderProposals({});
     const select = document.getElementById("threadSelect");
     select.addEventListener("change", () => loadThreadMessages(select.value ? Number(select.value) : null));
+    const renew = () => loadThreads(true);
+    window.SPShell.keepFresh(renew, renew);
     loading = loadThreads().then(threads => view ? null : showThread(threads.length ? threads[0].id : null));        // (unless one was chosen meanwhile)
 });

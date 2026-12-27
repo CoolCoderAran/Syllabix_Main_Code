@@ -12,6 +12,7 @@ const ok = (n, c, x) => { c ? pass++ : fail++; console.log((c ? "PASS " : "FAIL 
 const { heldPosts, pageClock, until, nextTurn } = require("./wait");
 const PAGE = fs.readFileSync(OUT + "dom_clear.html", "utf8").replace(/<script src="[^"]*"><\/script>/g, "");
 const SCRIPTS = ["theme-boot.js", "theme.js", "prefs.js", "shell.js", "toast.js", "notify.js"].map(f => fs.readFileSync(S + f, "utf8"));
+const HERE = Intl.DateTimeFormat().resolvedOptions().timeZone;               // (most tests are about a student at home)
 const KEY = "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4";
 
 const CHROME = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
@@ -30,7 +31,7 @@ function load({ at = "/dashboard", known = {}, prefs = {}, agent = CHROME, touch
   vc.on("jsdomError", e => /navigation/i.test(e.message) ? went.push(1) : errors.push(e.message)); vc.on("error", e => errors.push(String(e)));
   const bell = JSON.stringify({ key: KEY, on: false, student: 7, newest: 0, unread: 0, ...known }).replace(/"/g, "&quot;");
   const page = html(PAGE.replace(/data-bell="[^"]*"/, () => `data-bell="${bell}"`)
-    .replace(/(<script type="application\/json" id="app-prefs">)(.*?)(<\/script>)/s, (_all, a, json, z) => a + JSON.stringify({ ...JSON.parse(json), ...prefs }) + z));
+    .replace(/(<script type="application\/json" id="app-prefs">)(.*?)(<\/script>)/s, (_all, a, json, z) => a + JSON.stringify({ ...JSON.parse(json), timezone: HERE, ...prefs }) + z));
   const w = new JSDOM(page, { runScripts: "outside-only", url: "http://localhost" + at, pretendToBeVisual: true, virtualConsole: vc }).window, order = [];
   Object.assign(w, { __errors: errors, __went: went, __order: order, __shown: [], __built: [], __worker: {} });
   w.matchMedia = q => ({ matches: q.includes("standalone") ? installed : q.includes("min-width"), addEventListener() {}, removeEventListener() {} });
@@ -212,6 +213,21 @@ const today = () => new Date().toDateString();
     const when = items.map(a => a.querySelector("small").textContent);
     ok("when it was, in a few words", when[0] === "Just now" && when[1] === "5 min ago" && /^Yesterday, 11:00 PM$/.test(when[2]) && /^Mon, Jan 5, \d+:00 [AP]M$/.test(when[3]), when);
     ok("each kind has its icon", items.map(a => a.querySelector("use").getAttribute("href")).join() === "#i-clock,#i-calendar-days,#i-bell,#i-refresh-cw");
+    const tokyo = load({ prefs: { timezone: "Asia/Tokyo", time_format: "24h" } }); tokyo.__bell = { unread: 0, notices: [notice(1, { created_at: "2026-01-05T15:30:00Z", seen: true }), notice(2, { created_at: at(0), seen: true })] }; await settle(tokyo); $(tokyo, "#bellBtn").click(); await settle(tokyo);
+    ok("...by the student's own clock and calendar, wherever this device is", $(tokyo, ".bell-item small").textContent === "Tue, Jan 6, 00:30", $(tokyo, ".bell-item small").textContent);
+    {
+      const here = process.env.TZ; process.env.TZ = "America/New_York";               // on November 1, 2026, a day has 25 hours there
+      const longest = load({ prefs: { timezone: "America/New_York" } }), noon = Date.parse("2026-11-02T17:00:00Z"); longest.Date.now = () => noon; longest.eval("{ const Real = Date; Date = class extends Real { constructor(...a) { super(...(a.length ? a : [Real.now()])); } }; }");
+      longest.__bell = { unread: 0, notices: [notice(1, { created_at: "2026-11-01T14:00:00Z", seen: true }), notice(2, { created_at: "2026-10-31T14:00:00Z", seen: true })] }; await settle(longest); $(longest, "#bellBtn").click(); await settle(longest);
+      const says = $$(longest, ".bell-item small").map(e => e.textContent); if (here === undefined) delete process.env.TZ; else process.env.TZ = here;
+      ok("...also when the clocks go back", says.join(" | ") === "Yesterday, 9:00 AM | Sat, Oct 31, 10:00 AM", says);
+    }
+    const unknown = load({ prefs: { timezone: "Europe/Nowhere" } }); unknown.__bell = { unread: 0, notices: [notice(1, { created_at: at(61 * 60000), seen: true })] }; await settle(unknown); $(unknown, "#bellBtn").click(); await settle(unknown);
+    ok("...or by this device's, if the browser is too old to know theirs", /\d+:\d\d [AP]M$/.test($(unknown, ".bell-item small").textContent) && !unknown.__errors.length, unknown.__errors);
+    const nothing = load(); nothing.__bell = 502; await settle(nothing); $(nothing, "#bellBtn").click(); await settle(nothing);
+    ok("a list that can't be loaded doesn't load for ever", $(nothing, ".bell-empty").textContent === "Your reminders can’t be shown right now.", $(nothing, "#bellBody").textContent);
+    nothing.__bell = { unread: 0, notices: [] }; nothing.document.dispatchEvent(new nothing.Event("visibilitychange")); await settle(nothing);
+    ok("...and is there as soon as it can be", /^Nothing yet\./.test($(nothing, ".bell-empty").textContent), $(nothing, "#bellBody").textContent);
     const hour = load(); hour.__bell = { unread: 0, notices: [notice(1, { created_at: at(61 * 60000), seen: true })] }; await settle(hour); $(hour, "#bellBtn").click(); await settle(hour);
     ok("...an hour ago is a time", new Date(Date.now() - 61 * 60000).getDate() !== new Date().getDate() || /^\d+:\d\d [AP]M$/.test($(hour, ".bell-item small").textContent), $(hour, ".bell-item small").textContent);
     $(w, "#bellPanel").dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));

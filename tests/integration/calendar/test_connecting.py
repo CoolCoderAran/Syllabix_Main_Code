@@ -12,7 +12,7 @@ import requests
 import calendar_engine as eng
 import db
 from calendar_providers import base, google, ics, microsoft
-from support.calendar_fakes import vcal, vevent
+from support.calendar_fakes import FakeICloud, vcal, vevent
 from support.clock import days_ahead
 from support.fakes import FakeResp
 
@@ -187,6 +187,22 @@ def test_icloud_that_is_busy_empty_or_asked_too_often(client, monkeypatch):
     assert "ada@icloud.com" not in client.post("/api/calendar/apple/connect", json=body).get_data(as_text=True)
     answers = [connect(lambda *_args: []) for _ in range(8)]
     assert answers[-1] == (429, "RATE_LIMITED")
+
+
+@pytest.mark.parametrize("typed", ["abcd–efgh–ijkl–mnop", "abcd—efgh‑ijkl−mnop", " abcd-efgh-ijkl-mnop\u00a0"])
+def test_dashes_that_a_phone_has_made_pretty_are_dashes(client, monkeypatch, typed):
+    """A password with a character that isn't in Latin-1 ended in an error page of the server."""
+    icloud = FakeICloud("ada@icloud.com", "abcd-efgh-ijkl-mnop")
+    monkeypatch.setattr(base.http, "request", icloud.request)
+    assert client.post("/api/calendar/apple/connect", json={"apple_id": "ada@icloud.com", "app_password": typed}).status_code == 201
+
+
+@pytest.mark.parametrize("who, password", [("ada@icloud.com", "пароль-пароль"), ("zoë@例え.jp", "abcd-efgh-ijkl-mnop")])
+def test_a_password_in_any_alphabet_is_simply_wrong(client, monkeypatch, who, password):
+    icloud = FakeICloud("ada@icloud.com", "abcd-efgh-ijkl-mnop")
+    monkeypatch.setattr(base.http, "request", icloud.request)
+    r = client.post("/api/calendar/apple/connect", json={"apple_id": who, "app_password": password})
+    assert (r.status_code, r.get_json()["code"]) == (401, "APPLE_AUTH") and "app-specific" in r.get_json()["error"]
 
 
 # --------------------------------------------------------------------------- the routes around a connection

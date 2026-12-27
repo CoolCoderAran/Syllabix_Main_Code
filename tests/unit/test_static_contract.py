@@ -234,6 +234,18 @@ def test_everything_but_the_typeface_comes_from_our_own_server():
     assert loaded > 100 and {host for _path, host in outside} == {"fonts.googleapis.com", "fonts.gstatic.com"}, sorted(outside)
 
 
+def test_nobody_reads_the_number_of_an_error():
+    """ "Request failed (HTTP 502)." says nothing to a student. The server has words for what goes wrong; without them it is "please try again"."""
+    for script in sorted(f for f in os.listdir(os.path.join(ROOT, "static")) if f.endswith(".js")):
+        assert not re.search(r"""["'`][^"'`\n]*(?:HTTP|error|failed)[ (]+(?:["'`]\s*\+|\$\{)\s*\w+\.status""", read(f"static/{script}")), script
+
+
+def test_midnight_is_00_in_every_browser():
+    """``hour12: false`` makes it 24:00 in some of them. ``hourCycle: "h23"`` says what is meant."""
+    for script in sorted(f for f in os.listdir(os.path.join(ROOT, "static")) if f.endswith(".js")):
+        assert not re.search(r"hour12:(?!\s*true\b)", read(f"static/{script}")), script
+
+
 def test_nobody_counts_versions_by_hand():
     """url_for writes what is in the file into its address (backend/static_files.py)."""
     for path in files_of("templates", ".html"):

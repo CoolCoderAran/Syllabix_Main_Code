@@ -22,7 +22,7 @@ import overdue as late_tasks
 import study_hours
 import trust
 from scheduling_data import STUDY_BLOCK_SOURCES, task_deadline
-from timezones import clock, day_label, hour_label, minutes_of_day, to_local, utc_text
+from timezones import any_time, clock, day_label, hour_label, minutes_of_day, to_local, utc_text
 
 HOUR_PX = 60            # height of one timeline hour
 MIN_EVENT_PX = 26       # keep very short events clickable/legible
@@ -40,7 +40,7 @@ def _due_label(due, today, use_24h):
         return "No date"
     if due.date() < today:
         return f"Was due {late_tasks.was_due(due.date(), today)}"
-    return f"{day_label(due.date(), today)} · {clock(due, use_24h)}"
+    return day_label(due.date(), today) + ("" if any_time(due) else f" · {clock(due, use_24h)}")
 
 
 def _task_view(task, tz, today, use_24h):
@@ -244,9 +244,8 @@ def build(conn, user_id, tz, now, settings, active_tasks):
             })
         above = [*whole[d], *({"id": e["id"], "title": e["title"], "note": e["when"]} for e in early)]
         tasks = sorted(by_day[d], key=lambda v: (v["due_at"], v["priority"]))
-        est = sum(v["estimated_minutes"] for v in tasks)
-        if i == 0:
-            est += sum(v["estimated_minutes"] for v in overdue)
+        to_do = [*overdue, *tasks] if i == 0 else tasks
+        work = sum(v["estimated_minutes"] for v in to_do)
         capacity = free_minutes(d, 0, DAY_MIN)
         week.append({
             "date": d.isoformat(),
@@ -259,10 +258,10 @@ def build(conn, user_id, tz, now, settings, active_tasks):
             "events": event_views,
             "all_day": above,
             "timeline": timeline,
-            "task_count": len(tasks) + (len(overdue) if i == 0 else 0),
+            "task_count": len(to_do),
             "event_count": len(evs) + len(above),
-            "est_minutes": est,
-            "load_pct": min(round(est / capacity * 100), 100) if capacity else (100 if est else 0),
+            "est_minutes": sum(v["estimated_minutes"] for v in tasks),          # of what is due on this day
+            "load_pct": min(round(work / capacity * 100), 100) if capacity else (100 if work else 0),
         })
 
     # ---- 72-hour deadline pressure ---------------------------------------------

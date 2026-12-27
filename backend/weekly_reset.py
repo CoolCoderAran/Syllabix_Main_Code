@@ -21,11 +21,11 @@ import planner
 from api import json_body, truthy, wants_json, whole_number
 from auth import require_auth, require_auth_page
 from planner_nlp import next_occurrence
-from revisions import RevisionRecorder
-from scheduling_data import STUDY_BLOCK_SOURCES, task_deadline
+from revisions import RevisionRecorder, coming_blocks, take_out
+from scheduling_data import task_deadline
 from settings_store import get_settings
 from streaks import grace_streak
-from timezones import clock, count, day_bounds, duration, plausible, to_local, user_zone, utc_text, week_start
+from timezones import clock, count, day_bounds, duration, plausible, to_local, user_zone, week_start
 
 weekly_reset_bp = Blueprint("weekly_reset", __name__)
 
@@ -158,15 +158,12 @@ def move(conn, user_id, tasks, now):
 def archive(conn, user_id, tasks, now):
     """Put ``tasks`` with their steps out of sight, and take their coming study blocks out of the calendar."""
     ids = planner._family(conn, user_id, [t["id"] for t in tasks])
-    blocks = [r["id"] for r in conn.execute(
-        """SELECT id FROM events WHERE user_id = %s AND is_deleted = 0 AND source = ANY(%s) AND planner_task_id = ANY(%s)
-              AND start_time >= %s FOR UPDATE""", (user_id, list(STUDY_BLOCK_SOURCES), ids, utc_text(now))).fetchall()]
+    blocks = coming_blocks(conn, user_id, ids, now)
     recorder = RevisionRecorder(conn, user_id, "weekly_reset")
     before = {"task": recorder.capture("task", ids), "event": recorder.capture("event", blocks)}
     conn.execute("""UPDATE planner_tasks SET is_deleted = 1, archived_at = %s, updated_at = CURRENT_TIMESTAMP
                      WHERE user_id = %s AND id = ANY(%s)""", (now, user_id, ids))
-    conn.execute("UPDATE events SET is_deleted = 1, updated_at = CURRENT_TIMESTAMP WHERE user_id = %s AND id = ANY(%s)", (user_id, blocks))
-    needs_push = calendar_engine.after_local_change(conn, user_id, blocks, "delete")
+    needs_push = take_out(conn, user_id, blocks)
     for kind, snapshots in before.items():
         for entity_id, snapshot in snapshots.items():
             recorder.updated(kind, entity_id, snapshot)

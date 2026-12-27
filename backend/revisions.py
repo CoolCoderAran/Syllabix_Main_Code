@@ -35,7 +35,7 @@ from datetime import date, datetime, timezone
 from psycopg.types.json import Jsonb
 
 import calendar_engine
-from scheduling_data import STUDY_BLOCK_SOURCES
+from scheduling_data import STUDY_BLOCK_SOURCES, called_after
 from timezones import utc_text
 
 TASK_FIELDS = (
@@ -190,6 +190,66 @@ def revive_events(conn, user_id, event_ids):
 
 
 # ---------------------------------------------------------------------------
+# What becomes of the study blocks when a task changes. Each of these returns True if a connected
+# calendar has to hear of it: the caller commits and then calls calendar_engine.schedule_push.
+# ---------------------------------------------------------------------------
+
+def rename_blocks(conn, user_id, former):
+    """Study blocks are called after their task. ``former``: {id: what it was called} of the tasks that may have a new name."""
+    if not former:
+        return False
+    rows = conn.execute(
+        """SELECT e.id, e.title, e.is_deleted, e.planner_task_id AS task, t.title AS name FROM events e JOIN planner_tasks t ON t.id = e.planner_task_id
+            WHERE e.user_id = %s AND e.planner_task_id = ANY(%s) AND e.source = ANY(%s)
+            ORDER BY e.id FOR UPDATE OF e""", (user_id, list(former), list(STUDY_BLOCK_SOURCES))).fetchall()
+    new = {row["id"]: title for row in rows if (title := called_after(row["title"], row["name"], former[row["task"]])) != row["title"]}
+    if not new:
+        return False
+    conn.execute("""UPDATE events SET title = new.title, updated_at = CURRENT_TIMESTAMP
+                      FROM unnest(%s::int[], %s::text[]) AS new(id, title) WHERE events.id = new.id""", (list(new), list(new.values())))
+    return calendar_engine.after_local_change(conn, user_id, [row["id"] for row in rows if row["id"] in new and not row["is_deleted"]], "update")
+
+
+def coming_blocks(conn, user_id, task_ids, now=None):
+    """The ids of the study blocks of these tasks that haven't begun yet. The rows are locked."""
+    return [row["id"] for row in conn.execute(
+        """SELECT id FROM events
+            WHERE user_id = %s AND is_deleted = 0 AND source = ANY(%s)
+              AND planner_task_id = ANY(%s) AND start_time >= %s
+            ORDER BY id FOR UPDATE""",
+        (user_id, list(STUDY_BLOCK_SOURCES), list(task_ids), utc_text(now or datetime.now(timezone.utc)))).fetchall()]
+
+
+def take_out(conn, user_id, event_ids):
+    """Take these events out of the calendar."""
+    conn.execute("UPDATE events SET is_deleted = 1, deleted_at = %s, updated_at = CURRENT_TIMESTAMP WHERE user_id = %s AND id = ANY(%s)",
+                 (utc_text(datetime.now(timezone.utc)), user_id, event_ids))
+    return calendar_engine.after_local_change(conn, user_id, event_ids, "delete")
+
+
+def free_time(conn, user_id, task_ids):
+    """A task that is done or deleted needs no study time any more. What has begun stays: it is what the student did."""
+    blocks = coming_blocks(conn, user_id, task_ids)
+    return bool(blocks) and take_out(conn, user_id, blocks)
+
+
+def plan_again(conn, user_id, gone):
+    """The opposite. ``gone``: {task id: when it was ticked or deleted, UTC}. The blocks that went with it come back, unless they are over
+    by now, but none that the student had deleted before."""
+    blocks = [row["id"] for row in conn.execute(
+        """SELECT e.id FROM events e JOIN unnest(%s::int[], %s::timestamp[]) AS task(id, gone) ON task.id = e.planner_task_id
+            WHERE e.user_id = %s AND e.is_deleted = 1 AND e.source = ANY(%s)
+              AND e.deleted_at >= date_trunc('second', task.gone) AND e.end_time >= %s
+            ORDER BY e.id FOR UPDATE OF e""",
+        (list(gone), list(gone.values()), user_id, list(STUDY_BLOCK_SOURCES), utc_text(datetime.now(timezone.utc)))).fetchall()]
+    if not blocks:
+        return False
+    revive_events(conn, user_id, blocks)
+    conn.execute("UPDATE events SET is_deleted = 0, updated_at = CURRENT_TIMESTAMP WHERE user_id = %s AND id = ANY(%s)", (user_id, blocks))
+    return calendar_engine.after_local_change(conn, user_id, blocks, "update")
+
+
+# ---------------------------------------------------------------------------
 # Undo / restore
 # ---------------------------------------------------------------------------
 
@@ -216,28 +276,36 @@ def list_revisions(conn, user_id, limit=20):
     return to_jsonable(revs)
 
 
-def _items(conn, user_id, revision_id):
-    """The items with their snapshots loaded. A link to a task that no longer exists at all (it was
-    cleared with the sample data, say) is dropped: it can't be written back, and isn't a conflict.
-    A field that is tracked only since the snapshot was taken was empty then."""
+def _items(conn, revision_id):
+    """The items with their snapshots loaded. A field that is tracked only since the snapshot was taken was empty then."""
     items = [dict(r) for r in conn.execute(
         "SELECT * FROM ai_revision_items WHERE revision_id = %s ORDER BY id", (revision_id,)
     ).fetchall()]
-    links = []
     for item in items:
         for side in ("before", "after"):
             item[side] = item[f"{side}_snapshot"]
             if item[side]:
                 item[side] = {**dict.fromkeys(_TABLES[item["entity_type"]][1]), **item[side]}
-            if item[side] and item[side].get(_TASK_LINK[item["entity_type"]]) is not None:
-                links.append((item[side], _TASK_LINK[item["entity_type"]]))
-    exist = {r["id"] for r in conn.execute(
-        "SELECT id FROM planner_tasks WHERE user_id = %s AND id = ANY(%s)",
-        (user_id, [snap[link] for snap, link in links])).fetchall()}
-    for snap, link in links:
-        if snap[link] not in exist:
-            snap[link] = None
     return items
+
+
+def _as_tasks_are_now(conn, user_id, snaps, own):
+    """What has become of the tasks since is no edit of the ``snaps`` (entity type, snapshot) that belong to them, and is never taken back
+    with them. A link to a task that no longer exists at all (it was cleared with the sample data, say) is dropped, a study block has the
+    name that its task has now, and what is done or deleted has none ahead, unless the task is one of the revision's ``own``."""
+    linked = [(snap, _TASK_LINK[kind]) for kind, snap in snaps if snap and snap.get(_TASK_LINK[kind]) is not None]
+    tasks = {r["id"]: r for r in conn.execute(
+        "SELECT id, title, completed = 1 OR is_deleted = 1 AS over FROM planner_tasks WHERE user_id = %s AND id = ANY(%s)",
+        (user_id, [snap[link] for snap, link in linked])).fetchall()}
+    now = utc_text(datetime.now(timezone.utc))
+    for snap, link in linked:
+        task = tasks.get(snap[link])
+        if task is None:
+            snap[link] = None
+        elif snap.get("source") in STUDY_BLOCK_SOURCES:
+            snap["title"] = called_after(snap["title"], task["title"])
+            if task["over"] and task["id"] not in own and snap["start_time"] >= now:
+                snap["is_deleted"] = 1
 
 
 def _label(snap):
@@ -257,9 +325,12 @@ def plan_revert(conn, user_id, revision_id, direction="undo"):
         raise LookupError("Revision not found")
 
     wanted_state = "applied" if direction == "undo" else "reverted"
-    items = [item for item in _items(conn, user_id, revision_id) if item["state"] == wanted_state]
+    items = [item for item in _items(conn, revision_id) if item["state"] == wanted_state]
     live = {kind: snapshots(conn, kind, [item["entity_id"] for item in items if item["entity_type"] == kind], user_id)
             for kind in _TABLES}
+    _as_tasks_are_now(conn, user_id, [*((item["entity_type"], item[side]) for item in items for side in ("before", "after")),
+                                      *((kind, snap) for kind, found in live.items() for snap in found.values())],
+                      own={item["entity_id"] for item in items if item["entity_type"] == "task"})
     steps, conflicts = [], []
     for item in items:
         before, after = item["before"], item["after"]
@@ -361,6 +432,7 @@ def revert(conn, user_id, revision_id, direction="undo", resolutions=None):
     steps, overwritten = ([x for x in some if x["item_id"] not in kept] for some in (steps, conflicts))
     writes = [s for s in steps if not s.get("noop")] + overwritten
     needs_push = _write_targets(conn, user_id, writes)
+    needs_push = rename_blocks(conn, user_id, {s["entity_id"]: s["current"]["title"] for s in writes if s["entity_type"] == "task" and s["current"]}) or needs_push
     for state, item_ids in ((done_state, [s["item_id"] for s in steps + overwritten]), ("kept_manual", kept)):
         conn.execute("UPDATE ai_revision_items SET state = %s WHERE id = ANY(%s)", (state, item_ids))
     events = {s["entity_id"] for s in steps + overwritten if s["entity_type"] == "event"}
@@ -400,19 +472,9 @@ def _cascade_study_blocks(conn, user_id, revision_id, task_ids, state):
     """Soft-delete the future study blocks of tasks this revert removed, recording each as an
     is_cascade item left in ``state`` so the opposite revert revives it.
     Returns (event_ids, needs_push)."""
-    now_utc = utc_text(datetime.now(timezone.utc))
-    rows = conn.execute(
-        """SELECT id FROM events
-            WHERE user_id = %s AND is_deleted = 0 AND source = ANY(%s)
-              AND planner_task_id = ANY(%s) AND start_time >= %s
-            ORDER BY id FOR UPDATE""",
-        (user_id, list(STUDY_BLOCK_SOURCES), list(task_ids), now_utc),
-    ).fetchall()
-    ids = [row["id"] for row in rows]
+    ids = coming_blocks(conn, user_id, task_ids)
     live = snapshots(conn, "event", ids, user_id)
-    conn.execute("UPDATE events SET is_deleted = 1, updated_at = CURRENT_TIMESTAMP WHERE user_id = %s AND id = ANY(%s)",
-                 (user_id, ids))
-    needs_push = calendar_engine.after_local_change(conn, user_id, ids, "delete")
+    needs_push = take_out(conn, user_id, ids)
     gone = snapshots(conn, "event", ids, user_id)
     # The snapshot for the state we are leaving the items in is the deleted one: undo leaves
     # items 'reverted' (= before), restore leaves them 'applied' (= after).

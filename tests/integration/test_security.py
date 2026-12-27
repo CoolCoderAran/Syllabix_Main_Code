@@ -106,7 +106,8 @@ def test_the_only_csrf_exempt_writes_have_a_credential_of_their_own(app, sql, ma
     with app.app_context():
         tokens = {"unsubscribe": email_service.make_unsubscribe_token(email), "reminders/stop": email_service.make_stop_token(uid)}
     for path, token in tokens.items():
-        for forged in "forged-token", token[:-1] + ("A" if token[-1] != "A" else "B"), *(other for other in tokens.values() if other != token):
+        another = token[:-9] + ("A" if token[-9] != "A" else "B") + token[-8:]         # (of the last letter, only some of the bits count)
+        for forged in "forged-token", another, *(other for other in tokens.values() if other != token):
             assert c.post(f"/{path}/{forged}").status_code == 400
         assert c.post(f"/{path}/{token}").status_code == 200
     assert sql.one("SELECT newsletter_subscribed AS news, preferences->>'notify_mail' AS mail FROM users WHERE id = %s", uid) == {"news": False, "mail": "never"}
@@ -491,6 +492,24 @@ def test_security_headers_on_every_response(client, path):
     assert "frame-ancestors 'none'" in r.headers["Content-Security-Policy"]
     assert r.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
     assert "Strict-Transport-Security" not in r.headers                                      # http://localhost must keep working
+
+
+@pytest.mark.parametrize("path", ["/dashboard", "/planner", "/settings", "/docs", "/privacy", "/planner/view", "/api/settings", "/no-such-page"])
+def test_no_browser_keeps_what_belongs_to_a_student(client, path):
+    """After logging out on a shared computer, the Back button showed the page with all tasks once more."""
+    assert client.raw.get(path).headers["Cache-Control"] == "no-store"
+
+
+def test_what_has_a_word_of_its_own_keeps_it(client):
+    assert client.raw.get("/calendar/export.ics").headers["Cache-Control"] == "private, max-age=300"
+
+
+@pytest.mark.parametrize("path, kept", [("/login", False), ("/signup", False), ("/forgot-password", False), ("/reset-password/x", False),
+                                        ("/", True), ("/about", True), ("/privacy", True), ("/terms", True)])
+def test_no_browser_keeps_a_page_with_a_password_in_it(anon, path, kept):
+    """After logging in, the Back button showed the login page as it was: the password still in its field. (What has nothing personal
+    on it may be kept, so that going back there is quick.)"""
+    assert anon.get(path).headers.get("Cache-Control") == (None if kept else "no-store")
 
 
 @pytest.mark.parametrize("where, secure", [({"RENDER": "true"}, True), ({"FLASK_ENV": "production"}, True), ({"FLASK_ENV": "development"}, False)],

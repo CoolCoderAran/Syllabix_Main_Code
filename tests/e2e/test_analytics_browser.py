@@ -27,4 +27,4 @@ def test_analytics_has_no_hole_and_leads_on(node, playwright_node, live_server, 
     code, stdout, stderr = run_node(node, os.path.join(E2E, "analytics.e2e.js"), [live_server, PASSWORD, emails["empty"], emails["busy"]], env=playwright_node, timeout=130)
     passed, failed = checks_from(stdout)
     assert code == 0 and not failed, "\n".join(failed) + "\n" + stderr[-1500:]
-    assert len(passed) >= 20, f"only {len(passed)} checks ran:\n{stdout[-1500:]}"
+    assert len(passed) >= 24, f"only {len(passed)} checks ran:\n{stdout[-1500:]}"

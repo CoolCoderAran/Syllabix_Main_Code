@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 from datetime import date, datetime, time, timedelta, timezone
 
 import settings_store
@@ -125,6 +126,17 @@ def study_blocks_since(conn, user_id, since_utc):
             ORDER BY start_time, id""",
         (user_id, list(STUDY_BLOCK_SOURCES), since_utc),
     ).fetchall()]
+
+
+def called_after(title, name, former=None):
+    """The title of a study block whose task is called ``name`` now: "Study: Essay (1/2)" becomes "Study: History essay (1/2)". One that the
+    student or Syllabix AI has chosen stays. ``former``: what the task was called until now, if that is known."""
+    before = ".*?" if former is None else re.escape(former[:248])              # (with "Study: " before it, a title has no room for more)
+    for known in (re.escape(name), before):
+        found = re.fullmatch(rf"(Study: |Review: )(?:{known})( \(\d+/\d+\))?", title)
+        if found:
+            return f"{found[1]}{name}{found[2] or ''}"[:255]
+    return title
 
 
 def blocks_fingerprint(blocks):

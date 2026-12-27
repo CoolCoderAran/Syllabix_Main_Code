@@ -493,6 +493,14 @@ const undoOf = (action, ids, created = []) => ({ action, task_ids: ids, created_
     ok("rescue: no script errors", !w.__errors.length, w.__errors);
   }
 
+  /* ===== back after a while ===== */
+  {
+    const w = load(); await settle(w);
+    w.server.tasks.push({ ...copy(task(w, IDS.plain)), id: 9101, title: "Added on the phone" });
+    w.document.dispatchEvent(new w.Event("visibilitychange")); await settle(w);
+    ok("what was added on another device is there when the student comes back", !!row(w, "Added on the phone") && !w.__errors.length, w.__errors);
+  }
+
   /* ===== one calm line for what is late ===== */
   {
     const w = load({ view: "today" }); await settle(w);
@@ -502,6 +510,19 @@ const undoOf = (action, ids, created = []) => ({ action, task_ids: ids, created_
     await until(() => !banner().hidden);
     ok("a full week: one calm line, no alarm", title() === "This week is fuller than it fits" && !!act("Rescue my week") && !act("Look through them") && !banner().querySelector("[class*=danger], .is-high"), title());
     ok("...the numbers are there on request", !banner().querySelector("details").open && banner().querySelector("li").textContent === API.risk.summary.headline);
+    { const risk = API.risk, hours = (n) => new Date(Date.now() + n * 3600000).toISOString(), at = (title, due, level = "high") => ({ title, due, level, probability: 1 });
+      const all = () => [title(), ...[...banner().querySelectorAll("li")].map(l => l.textContent)].join(" | ");
+      const says = async (summary, top_risks) => { const was = all(); API.risk = { ...risk, next_spike: null, top_bottleneck: null, top_risks, summary: { ...risk.summary, spike_days: 0, bottlenecks: 0, rescue_recommended: true, ...summary } }; w.document.dispatchEvent(new w.Event("visibilitychange")); await until(() => all() !== was); return all(); };
+      const one = await says({ at_risk: 1, late: 1, headline: "1 deadline is over" }, [at("Worksheet", hours(-1)), at("Essay", hours(90), "low")]);
+      ok("one worksheet that was due an hour ago doesn't make a full week", /^“Worksheet” was due (today|yesterday)$/.test(one), one);
+      ok("...there is still a way to find time for it", !!act("Rescue my week"));
+      const two = await says({ at_risk: 2, late: 2, headline: "2 deadlines are over" }, [at("Worksheet", hours(-1)), at("Poem", hours(-2))]);
+      ok("...two are named", /^2 tasks are a little late \| “Worksheet” was due \w+ \| “Poem” was due \w+$/.test(two), two);
+      const both = await says({ at_risk: 2, late: 1, headline: "1 deadline at risk; 1 deadline is over" }, [at("Worksheet", hours(-1)), at("Essay", hours(20))]);
+      const heavy = await says({ at_risk: 1, late: 1, spike_days: 2, headline: "1 deadline is over; 2 days over your limit" }, [at("Worksheet", hours(-1))]);
+      ok("...so is one with days above the limit", /^This week is fuller than it fits \| 1 deadline is over; 2 days over your limit \| “Worksheet”/.test(heavy), heavy);
+      ok("...with a deadline ahead that can't be kept, the week is too full", /^This week is fuller than it fits \| 1 deadline at risk; 1 deadline is over \| “Worksheet” was due/.test(both), both);
+      API.risk = risk; w.document.dispatchEvent(new w.Event("visibilitychange")); await until(() => title() === "This week is fuller than it fits"); }
     const workDue = () => { const m = /^(?:(\d+) h ?)?(?:(\d+) min)? of work due/.exec($(w, "#plViewMeta").textContent) || []; return +(m[1] || 0) * 60 + +(m[2] || 0); };
     const count0 = count(w, "today"), work0 = workDue(), late = (id, t, n, more) => ({ ...copy(task(w, IDS.plain)), id, title: t, due_date: ago(n), is_overdue: true, ...more });
     w.server.tasks.push(late(8001, "Old poem", 9), late(8002, "Older poem", 40), late(8003, "Planned poem", 9, { next_block: copy(task(w, IDS.essay).next_block) }), late(8004, "Fresh poem", 1));

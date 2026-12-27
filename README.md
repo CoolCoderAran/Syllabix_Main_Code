@@ -183,6 +183,7 @@ A milestone holds the account's number and the time, nothing that was typed. Acc
 ## Security
 
 - Every query is bound to the logged-in student, every change needs a CSRF token, and sessions end everywhere when a password changes.
+- Browsers keep no page of a student: on a shared computer the Back button shows nothing after logging out, and no typed password.
 - Password reset links work once and for 30 minutes; the database only has their hashes, and the logs leave them out.
 - Stored calendar logins are encrypted. Calendar links can't reach the server's own network.
 - The engine listens on loopback only. The container runs without root, without capabilities and with a read-only file system.

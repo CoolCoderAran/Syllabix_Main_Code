@@ -18,7 +18,6 @@ import notifications
 import reminder_clock
 import reminders
 import web_push
-from settings_store import SETTINGS
 from support.push import PushService
 
 TZ = "America/New_York"

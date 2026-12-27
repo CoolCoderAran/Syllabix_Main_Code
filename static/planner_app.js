@@ -161,7 +161,7 @@
     }
     var CHANGEABLE = FORM.concat(["is_overdue", "sort_order", "remind"]);
     function refused(what, res, opts) {
-        window.SPToast.error(what + ": " + (res.data.error || "the server answered with error " + res.status + "."), opts);
+        window.SPToast.error(what + ": " + (res.data.error || "please try again."), opts);
     }
     function settled() { refresh(true); loadRuleInsights(); }
 
@@ -1383,15 +1383,18 @@
        numbers are there for whoever wants them. It is only drawn again when it changes, so it stays open or focused. */
     var bannerShows = "";
     function renderBanner() {
-        var r = state.risk || {}, s = r.summary || {}, waiting = waitingTasks(), n = waiting.length, lines = [];
-        if (s.rescue_recommended || s.bottlenecks) lines.push(s.headline);
-        (r.top_risks || []).filter(function (x) { return x.level !== "low"; }).slice(0, 2).forEach(function (x) {
+        var r = state.risk || {}, s = r.summary || {}, waiting = waitingTasks(), n = waiting.length;
+        var risks = (r.top_risks || []).filter(function (x) { return x.level !== "low"; }).slice(0, 2).map(function (x) {
             var day = fmtDay(x.due.slice(0, 10), true).replace(/^(Today|Tomorrow|Yesterday)$/, function (d) { return d.toLowerCase(); });       // (the server writes these in the student's zone)
-            lines.push(quoted(x.title) + (new Date(x.due) < new Date() ? " was due " + day : " is due " + day + ": " + Math.round(x.probability * 100) + "% risk that the time won’t be enough"));
+            return quoted(x.title) + (new Date(x.due) < new Date() ? " was due " + day : " is due " + day + ": " + Math.round(x.probability * 100) + "% risk that the time won’t be enough");
         });
+        var onlyLate = s.at_risk && s.at_risk === s.late && !s.spike_days;           // then there is room enough in the week
+        var lines = !onlyLate && (s.rescue_recommended || s.bottlenecks) ? [s.headline] : [];
+        if (!onlyLate || n || s.late > 1) lines = lines.concat(risks);
         if (r.next_spike) lines.push(fmtDay(r.next_spike.date, true) + " has " + fmtMinutes(r.next_spike.planned_minutes) + " of study. Your daily limit is " + fmtMinutes(data.max_daily_minutes) + ".");
         if (r.top_bottleneck && r.top_bottleneck.severity === "alert") lines.push(r.top_bottleneck.message);
         var title = n > 1 ? n + " tasks from earlier are waiting" : n ? quoted(waiting[0].title) + " is waiting from earlier"
+            : onlyLate ? (s.late > 1 ? s.late + " tasks are a little late" : risks[0])
             : s.rescue_recommended ? "This week is fuller than it fits" : s.bottlenecks ? "One task holds up others" : "";
         var shows = JSON.stringify([title, lines, state.showWaiting]);
         if (shows === bannerShows) return;
@@ -1511,6 +1514,7 @@
     if (requested && byId(requested)) openInspector(requested);
     loadRuleInsights();
     loadRisk(true);
+    window.SPShell.keepFresh(function () { refresh(true); });
     var came = new URLSearchParams(location.search);
     if (came.has("rescue")) {                                       // "Rescue my week" on the dashboard
         history.replaceState(null, "", "/planner");

@@ -86,6 +86,10 @@
         clock: clock,
         time: formatTime,
         date: function (date, options) { return date.toLocaleDateString("en-US", options); },
+        /** For the two above, {timeZone}: this one, or the device's if the browser is too old to know it. */
+        zone: function (name) {
+            try { new Intl.DateTimeFormat("en-US", { timeZone: name }); return { timeZone: name }; } catch (e) { return {}; }
+        },
         /** "1 task", "3 tasks" (as timezones.count) */
         count: function (n, what) { return n.toLocaleString("en-US") + " " + what + (n === 1 ? "" : "s"); },
         number: function (n) { return Number(n).toLocaleString("en-US"); }

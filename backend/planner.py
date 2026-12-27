@@ -6,8 +6,10 @@ from itsdangerous import BadData, URLSafeSerializer
 from psycopg import sql
 
 import achievements
+import calendar_engine
 import milestones
 import planner_nlp
+import revisions
 import settings_store
 from api import api_error, json_body, truthy, wants_json, whole_number
 from auth import require_auth
@@ -153,26 +155,38 @@ def _subtasks(conn, user_id, condition="TRUE", params=()):
     return children
 
 
+def _tick(conn, user_id, task_ids, done):
+    """Tick (or untick) exactly these tasks. Returns the ids of those that changed, and whether a connected calendar has to hear of
+    it (see _commit): what is done needs no study time any more."""
+    changed = {r["id"]: r["completed_at"] for r in conn.execute(
+        """WITH was AS (SELECT id, completed_at FROM planner_tasks
+                         WHERE user_id = %s AND id = ANY(%s) AND is_deleted = 0 AND completed IS DISTINCT FROM %s FOR NO KEY UPDATE)
+           UPDATE planner_tasks t SET completed = %s, completed_at = %s, updated_at = CURRENT_TIMESTAMP
+             FROM was WHERE t.id = was.id RETURNING t.id, was.completed_at""",
+        (user_id, list(task_ids), int(done), int(done), utc_text(datetime.now(timezone.utc)) if done else None)).fetchall()}
+    return list(changed), revisions.free_time(conn, user_id, changed) if done else revisions.plan_again(conn, user_id, changed)
+
+
 def set_completed(conn, user_id, task_ids, done=True):
-    """Tick (or untick) tasks and everything below them, and return the ids of those that changed. What was done before
-    keeps its time."""
-    completed_at = utc_text(datetime.now(timezone.utc)) if done else None
-    return [r["id"] for r in conn.execute(
-        """UPDATE planner_tasks
-           SET completed = %s, completed_at = %s, updated_at = CURRENT_TIMESTAMP
-           WHERE user_id = %s AND id = ANY(%s) AND completed IS DISTINCT FROM %s RETURNING id""",
-        (int(done), completed_at, user_id, _family(conn, user_id, task_ids), int(done)),
-    ).fetchall()]
+    """The same for tasks and everything below them. What was done before keeps its time."""
+    return _tick(conn, user_id, _family(conn, user_id, task_ids), done)
 
 
 def _delete(conn, user_id, task_ids):
-    """Delete tasks and everything below them, and return their ids."""
+    """Delete tasks and everything below them. Returns their ids, and whether a connected calendar has to hear of it."""
     family = _family(conn, user_id, task_ids)
-    conn.execute(
-        "UPDATE planner_tasks SET is_deleted = 1, updated_at = CURRENT_TIMESTAMP WHERE user_id = %s AND id = ANY(%s)",
-        (user_id, family),
+    conn.execute(           # (when it was says to undo_action which study blocks went with them)
+        "UPDATE planner_tasks SET is_deleted = 1, updated_at = %s WHERE user_id = %s AND id = ANY(%s)",
+        (datetime.now(timezone.utc).replace(tzinfo=None), user_id, family),
     )
-    return family
+    return family, revisions.free_time(conn, user_id, family)
+
+
+def _commit(conn, user_id, needs_push):
+    """Commit, and send the study blocks that have changed to the connected calendar, if there is one."""
+    conn.commit()
+    if needs_push:
+        calendar_engine.schedule_push(user_id)
 
 
 def _undo(action, task_ids, created_ids=()):
@@ -203,7 +217,7 @@ def change_tasks(conn, user_id, task_ids, changes):
                            UNION
                            SELECT t.id, {common} FROM planner_tasks t JOIN f ON t.parent_id = f.id
                             WHERE t.user_id = %(user)s AND t.is_deleted = 0 AND {along})
-                       SELECT id, {names} FROM planner_tasks WHERE id IN (SELECT id FROM f) AND is_deleted = 0 FOR UPDATE""").format(
+                       SELECT id, {names} FROM planner_tasks WHERE id IN (SELECT id FROM f) AND is_deleted = 0 FOR NO KEY UPDATE""").format(
                 along=along, names=sql.SQL(", ").join(map(sql.Identifier, names)), common=sql.SQL(", ").join(sql.Identifier("t", name) for name in GO_ALONG)),
             {"user": user_id, "ids": list(task_ids)}).fetchall()
         for row in rows:
@@ -312,7 +326,7 @@ def update_task(user_id, task_id):
         return api_error(error, "VALIDATION_ERROR", 400)
     changes = {name: validated[name] for name in EDITABLE if name in sent and validated[name] != row[name]}
     before = change_tasks(conn, user_id, [task_id], changes)
-    conn.commit()
+    _commit(conn, user_id, revisions.rename_blocks(conn, user_id, {changed: was["title"] for changed, was in before.items() if "title" in was}))
     if changes and not before:         # deleted in another tab since we looked
         return api_error("Task not found.", "TASK_NOT_FOUND", 404)
     return jsonify({"success": True, "task": _task_response(conn, task_id, user_id), "undo": undo_changes(user_id, before)})
@@ -329,10 +343,10 @@ def toggle_task(user_id, task_id):
     # A script says what it wants, so that a page that is out of date doesn't reopen what another tab has just finished.
     wanted = json_body().get("completed")
     done = not row["completed"] if wanted is None else truthy(wanted)
-    changed = set_completed(conn, user_id, [task_id], done)
+    changed, needs_push = set_completed(conn, user_id, [task_id], done)
     undo = _undo("complete", changed, _spawn_next_occurrence(conn, user_id, row)) if done and not row["completed"] else None
 
-    conn.commit()
+    _commit(conn, user_id, needs_push)
     _check_achievements_safely(user_id)
 
     if wants_json():
@@ -391,9 +405,9 @@ def delete_task(user_id, task_id):
     if row is None:
         return api_error("Task not found.", "TASK_NOT_FOUND", 404)
 
-    undo = _undo("delete", _delete(conn, user_id, [task_id]))
-    conn.commit()
-    return jsonify({"success": True, "message": "Task deleted successfully.", "undo": undo})
+    deleted, needs_push = _delete(conn, user_id, [task_id])
+    _commit(conn, user_id, needs_push)
+    return jsonify({"success": True, "message": "Task deleted successfully.", "undo": _undo("delete", deleted)})
 
 
 def archived_tasks(conn, user_id):
@@ -408,19 +422,19 @@ def archived_tasks(conn, user_id):
 @planner_bp.route("/restore/<int:task_id>", methods=["POST"])
 @require_auth
 def restore_archived(user_id, task_id):
-    """Bring an archived task back, with the steps that were archived together with it."""
+    """Bring an archived task back, with the steps and the study time that were archived together with it."""
     conn = get_db()
-    restored = conn.execute(
+    restored = {r["id"]: r["gone"] for r in conn.execute(
         """WITH RECURSIVE family AS (
                SELECT id, archived_at FROM planner_tasks WHERE user_id = %s AND id = %s AND archived_at IS NOT NULL
                UNION
                SELECT t.id, t.archived_at FROM planner_tasks t JOIN family f ON t.parent_id = f.id AND t.archived_at = f.archived_at)
-           UPDATE planner_tasks SET is_deleted = 0, archived_at = NULL, updated_at = CURRENT_TIMESTAMP
-            WHERE id IN (SELECT id FROM family)""", (user_id, task_id)).rowcount
+           UPDATE planner_tasks t SET is_deleted = 0, archived_at = NULL, updated_at = CURRENT_TIMESTAMP
+             FROM family WHERE t.id = family.id RETURNING t.id, family.archived_at AT TIME ZONE 'UTC' AS gone""", (user_id, task_id)).fetchall()}
     if not restored:
         return api_error("Task not found.", "TASK_NOT_FOUND", 404)
-    conn.commit()
-    return jsonify({"success": True, "restored": restored})
+    _commit(conn, user_id, revisions.plan_again(conn, user_id, restored))
+    return jsonify({"success": True, "restored": len(restored)})
 
 
 @planner_bp.route("/undo", methods=["POST"])
@@ -443,18 +457,18 @@ def undo_action(user_id):
     if known != len(set(task_ids)):
         return api_error("This can’t be undone any more: the task is gone for good.", "TASK_NOT_FOUND", 404)
     if action == "delete":
-        restored = conn.execute(
-            """UPDATE planner_tasks SET is_deleted = 0, archived_at = NULL, updated_at = CURRENT_TIMESTAMP
-                WHERE user_id = %s AND id = ANY(%s) AND is_deleted = 1""", (user_id, task_ids)).rowcount
+        restored = {r["id"]: r["gone"] for r in conn.execute(
+            """WITH was AS (SELECT id, updated_at FROM planner_tasks WHERE user_id = %s AND id = ANY(%s) AND is_deleted = 1 FOR NO KEY UPDATE)
+               UPDATE planner_tasks t SET is_deleted = 0, archived_at = NULL, updated_at = CURRENT_TIMESTAMP
+                 FROM was WHERE t.id = was.id RETURNING t.id, was.updated_at AS gone""", (user_id, task_ids)).fetchall()}
+        needs_push = revisions.plan_again(conn, user_id, restored)
     else:
-        restored = conn.execute(
-            """UPDATE planner_tasks SET completed = 0, completed_at = NULL, updated_at = CURRENT_TIMESTAMP
-                WHERE user_id = %s AND id = ANY(%s) AND completed = 1 AND is_deleted = 0""", (user_id, task_ids)).rowcount
+        restored, needs_push = _tick(conn, user_id, task_ids, False)
         conn.execute(       # the next occurrence of a repeating task, unless that is done already as well
             """UPDATE planner_tasks SET is_deleted = 1, updated_at = CURRENT_TIMESTAMP
                 WHERE user_id = %s AND id = ANY(%s) AND completed = 0""", (user_id, created_ids))
-    conn.commit()
-    return jsonify({"success": True, "restored": restored})
+    _commit(conn, user_id, needs_push)
+    return jsonify({"success": True, "restored": len(restored)})
 
 
 def _undo_edit(user_id, before):
@@ -465,6 +479,9 @@ def _undo_edit(user_id, before):
     if whose != user_id:
         return api_error("There is nothing to undo.", "INVALID_UNDO", 400)
     conn, restored = get_db(), 0
+    renamed = [task_id for task_id, columns in tasks if "title" in columns]
+    former = {row["id"]: row["title"] for row in conn.execute(
+        "SELECT id, title FROM planner_tasks WHERE user_id = %s AND id = ANY(%s) FOR NO KEY UPDATE", (user_id, renamed)).fetchall()}
     for task_id, columns in tasks:
         restored += conn.execute(
             sql.SQL("UPDATE planner_tasks SET {}, updated_at = CURRENT_TIMESTAMP WHERE id = {} AND user_id = {} AND is_deleted = 0").format(
@@ -473,7 +490,7 @@ def _undo_edit(user_id, before):
             {**columns, "task": task_id, "user": user_id}).rowcount
     if not restored:
         return api_error("This can’t be undone any more: the task is gone.", "TASK_NOT_FOUND", 404)
-    conn.commit()
+    _commit(conn, user_id, revisions.rename_blocks(conn, user_id, former))
     return jsonify({"success": True, "restored": restored})
 
 
@@ -546,15 +563,16 @@ def batch_tasks(user_id):
     if len(owned_rows) != len(task_ids):
         return api_error("One or more tasks were not found.", "TASK_NOT_FOUND", 404)
 
-    undo = None
+    undo, needs_push = None, False
     if action == "complete":
-        changed = set_completed(conn, user_id, task_ids)
+        changed, needs_push = set_completed(conn, user_id, task_ids)
         undo = _undo(action, changed, chain(*(_spawn_next_occurrence(conn, user_id, row) for row in owned_rows if not row["completed"])))
     elif action == "delete":
-        undo = _undo(action, _delete(conn, user_id, task_ids))
+        deleted, needs_push = _delete(conn, user_id, task_ids)
+        undo = _undo(action, deleted)
     else:       # shift_today
         undo = undo_changes(user_id, change_tasks(conn, user_id, task_ids, {"due_date": _user_today_date(user_id).isoformat()}))
 
-    conn.commit()
+    _commit(conn, user_id, needs_push)
     _check_achievements_safely(user_id)
     return jsonify({"success": True, "action": action, "updated": len(task_ids), "undo": undo})

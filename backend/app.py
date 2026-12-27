@@ -353,6 +353,9 @@ def keep_guests_in_the_demo():
     return render_template("error.html", code=status, title=_ERROR_COPY[status][0], message=message), status
 
 
+FOR_EVERYBODY = {"home", "about", "privacy", "terms"}
+
+
 @app.after_request
 def add_security_headers(response):
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
@@ -366,6 +369,10 @@ def add_security_headers(response):
     )
     if config.is_production():
         response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+    # A browser keeps a page for its Back button as it was last. On a shared computer the next student would find the tasks of whoever
+    # has logged out there, or the login page with a password in it. Only what is the same for every visitor may be kept.
+    if g.get("_auth_user_id") or (response.mimetype == "text/html" and request.endpoint not in FOR_EVERYBODY):
+        response.headers.setdefault("Cache-Control", "no-store")
     return response
 
 

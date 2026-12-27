@@ -1,7 +1,7 @@
 /* The Analytics page in headless Chromium against a live Syllabix (tests/e2e/test_analytics_browser.py): both columns end at the same
  * height, whatever an account has in it, and "What's coming up" leads on: to a plan, to a focus session, to the first task.
  *   node tests/e2e/analytics.e2e.js <base-url> <password> <email of an empty account> <email of one with an essay and a worksheet> */
-const { open, check, drain, settled, overflowX, finish } = require("./lib");
+const { open, check, drain, settled, overflowX, api, finish } = require("./lib");
 const [base, password, empty, busy] = process.argv.slice(2);
 setTimeout(() => { console.log("FAIL watchdog: Analytics hung"); process.exit(2); }, 100000).unref();
 
@@ -57,6 +57,24 @@ setTimeout(() => { console.log("FAIL watchdog: Analytics hung"); process.exit(2)
       check(`${width} pixels: nothing is cut off or too wide`, !cut.length && (await overflowX(page)) <= 0, cut.join());
       if (width > 1180) await level(page, `${width} pixels: level`);
     }
+    /* ---- back after a while, and without a connection ---- */
+    await page.setViewportSize({ width: 1440, height: 900 }); await see();
+    check("a square of the calendar has one tooltip, not two", (await page.locator("#anHeat title").count()) === 0);
+    await page.route("**/api/analytics/summary*", route => route.abort());
+    const back = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    const before = await text("#anContext");
+    await Promise.all([page.waitForEvent("requestfailed"), back()]); await settled(page);
+    check("back without a connection: what was there stays", (await text("#anContext")) === before, await text("#anContext"));
+    await page.locator('.an-range-btn[data-range="30d"]:visible').first().click();
+    await page.waitForFunction(() => document.querySelector("#anContext").classList.contains("is-error"));
+    check("...what the student has asked for says in words why it isn't there", (await text("#anContext")) === "Couldn’t reach the server. Check your connection and try again.", await text("#anContext"));
+    await page.unroute("**/api/analytics/summary*");
+    drain(problems);                                                                                  // (the requests that were cut)
+    const id = (await api(page, "POST", "/planner/quick-add", { title: "Added on the phone", due_date: await page.evaluate(() => new Date(Date.now() + 864e5).toISOString().slice(0, 10)), estimated_minutes: 30 })).data.task.id;
+    await back(); await page.waitForFunction(() => /Added on the phone/.test(document.querySelector(".an-ahead").textContent), null, { timeout: 10000 }).catch(() => null);
+    check("...and with one, everything is as it is now", /Added on the phone/.test(await page.locator(".an-ahead").innerText()) && !/reach the server/.test(await text("#anContext")), await text("#anContext"));
+    await api(page, "POST", `/planner/delete/${id}`, {});
+    await page.goto(base + "/analytics?range=7d"); await see();
     await page.getByRole("link", { name: "Start focus: Essay" }).click();
     await page.waitForURL(/\/focus/);
     await settled(page);

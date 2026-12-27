@@ -84,7 +84,7 @@ def test_a_new_student_finds_every_page_alive(newcomer, sql):
         "no-late-calculus": ("hard", True), "friday-evenings-off": ("hard", True), "p1-in-my-best-hours": ("soft", True)}
     risk = newcomer.get("/api/risk/summary").get_json()["summary"]
     assert risk["rescue_recommended"] and risk["at_risk"] >= 2 and risk["bottlenecks"] >= 2
-    assert re.search(r"^\d+ deadlines at risk; \d bottlenecks$", risk["headline"])
+    assert re.search(r"^\d+ deadlines at risk; 1 deadline is over; \d bottlenecks$", risk["headline"])
 
     # Focus Mode: the next study blocks
     queue = newcomer.get("/focus/cockpit").get_json()["queue"]

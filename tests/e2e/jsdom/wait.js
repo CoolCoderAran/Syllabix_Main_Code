@@ -20,9 +20,11 @@ async function until(cond, ms = 3000) {
   }
 }
 
-/** The bell on every page (notify.js) asks for news now and then. No suite but its own is about that: there is none, or what ``w.__bell`` says. */
+/** The bell on every page (notify.js) asks for news now and then. No suite but its own is about that: there is none, or what ``w.__bell`` says (a number is
+ *  the status of an error page). */
 const isBell = (url, o = {}) => url === "/api/notifications" && (o.method || "GET") === "GET";
-const noNews = w => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => w.__bell || { notices: [], unread: 0 } });
+const noNews = w => typeof w.__bell === "number" ? { ok: false, status: w.__bell, headers: { get: () => null }, json: async () => ({}) }
+  : { ok: true, status: 200, headers: { get: () => null }, json: async () => w.__bell || { notices: [], unread: 0 } };
 
 /** Wrap a fake fetch so the page's open requests are counted on ``w.__inflight``. The wrapped fetch still
  *  runs synchronously up to its first await, so a call is recorded the moment the page makes it. */
@@ -48,7 +50,7 @@ async function settle(w, ms = 3000) {
 
 /** A server that answers what the page loads at once, but every change only when the test says so: each one waits in
  *  ``w.__posts`` for ``answer(data, status, headers)`` or ``cut()`` (no connection). ``get(path)`` gives the data that is loaded, as
- *  it is when the page asks. With ``w.__delay = true`` that waits as well, for ``w.__release(how many)``. */
+ *  it is when the page asks, or a number: the status of an error page. With ``w.__delay = true`` that waits as well, for ``w.__release(how many)``. */
 function heldPosts(w, get) {
   const waiting = [];
   const reply = (data, status = 200, headers = {}) => ({ ok: status < 400, status, headers: { get: name => headers[name] || null }, json: async () => data, text: async () => data });
@@ -62,7 +64,7 @@ function heldPosts(w, get) {
       answer: (...what) => resolve(reply(...what)), cut: () => reject(new TypeError("Failed to fetch")) }));
     const data = get(url.split("?")[0]);
     w.__loading++;
-    return (w.__delay ? new Promise(go => waiting.push(go)) : Promise.resolve()).then(() => { w.__loading--; return reply(data); });
+    return (w.__delay ? new Promise(go => waiting.push(go)) : Promise.resolve()).then(() => { w.__loading--; return typeof data === "number" ? reply({}, data) : reply(data); });
   };
 }
 

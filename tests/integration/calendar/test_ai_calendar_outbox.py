@@ -110,6 +110,42 @@ def test_rebalance_moves_and_removes_synced_blocks_remotely(client, connected, s
         {"external_id": pushed["update"][1], "start_time": "2030-04-03 14:00:00"}]
 
 
+def test_a_new_name_for_a_task_arrives_in_the_other_calendar_as_well(client, connected, sql):
+    fake, _cid = connected(client, "google")
+    task = client.post("/planner/add", json={"title": "Essya", "estimated_minutes": 60}).get_json()["task"]["id"]
+    (block, own, gone), _rev = apply_blocks(client, *({"task_id": task, "title": title, "date": "2030-04-01", "start_time": f"{hour}:00", "end_time": f"{hour}:45"}
+                                                      for hour, title in ((10, "Study: Essya"), (12, "Library"), (14, "Study: Essya"))))
+    client.post(f"/api/calendar/events/delete/{gone}")
+    before = len(fake.calls)
+    undo = client.post(f"/planner/update/{task}", json={"title": "Essay"}).get_json()["undo"]
+    assert fake.calls[before:] == [("update", ev(sql, block)["external_id"], "2030-04-01 10:00:00")]               # and nothing about the one that is gone
+    assert (ev(sql, block)["title"], ev(sql, block)["sync_status"], ev(sql, own)["title"]) == ("Study: Essay", "synced", "Library")
+    client.post(f"/planner/update/{task}", json={"priority": 1})
+    assert len(fake.calls) == before + 1                                                 # nothing else is news there
+    client.post("/planner/undo", json=undo)
+    assert len(fake.calls) == before + 2 and ev(sql, block)["title"] == ev(sql, gone)["title"] == "Study: Essya"
+
+
+@pytest.mark.parametrize("how", ["toggle", "delete", "batch", "checkin"])
+def test_a_finished_task_frees_its_time_in_the_other_calendar_as_well(client, connected, sql, seed, how):
+    fake, _cid = connected(client, "google")
+    task = client.post("/planner/add", json={"title": "Essay", "estimated_minutes": 60}).get_json()["task"]["id"]
+    (block,), _rev = apply_blocks(client, {"task_id": task, "title": "Study: Essay", "date": "2030-04-01", "start_time": "10:00", "end_time": "11:00"})
+    first = ev(sql, block)["external_id"]
+    if how == "checkin":
+        now = datetime.now(timezone.utc)
+        session = seed.focus_session(client.user_id, task_id=task, started_at=now - timedelta(minutes=30), completed_at=now, duration_minutes=30)
+        r = client.post("/focus/checkin", json={"session_id": session, "outcome": "done"})
+        assert r.status_code == 200 and r.get_json()["task_completed"] is True
+    else:
+        r = client.post(*{"batch": ("/planner/batch",)}.get(how, (f"/planner/{how}/{task}",)), json={"action": "complete", "task_ids": [task]} if how == "batch" else {})
+        assert r.status_code == 200
+    assert fake.calls[1:] == [("delete", first, "2030-04-01 10:00:00")] and ev(sql, block)["is_deleted"] == 1 and ev(sql, block)["sync_status"] == "synced"
+    r = client.post("/planner/undo", json=r.get_json()["undo"]) if how != "checkin" else client.post(f"/planner/toggle/{task}", json={"completed": False})
+    assert r.status_code == 200 and fake.ops() == ["create", "delete", "create"]                                                   # it was gone there
+    assert ev(sql, block)["is_deleted"] == 0 and ev(sql, block)["sync_status"] == "synced" and ev(sql, block)["external_id"] != first
+
+
 def test_a_rescue_moves_synced_blocks_remotely(client, connected, sql):
     fake, _cid = connected(client, "microsoft")
     task = client.post("/planner/add", json={"title": "Essay", "estimated_minutes": 90, "due_date": days_ahead(4)[:10]}).get_json()["task"]["id"]
