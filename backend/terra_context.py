@@ -144,14 +144,18 @@ def pacing_advice(summary):
 # main entry point
 # ---------------------------------------------------------------------------
 
+EVERYTHING = frozenset(("tasks", "week", "focus"))
+
+
 def build_terra_context(user_id, conn=None, now=None, *, workspace=None, active_tasks=None,
-                        settings=None, energy=None):
+                        settings=None, energy=None, sees=EVERYTHING):
     """Return the student's live planning context.
 
     ``conn`` defaults to the request-scoped connection. ``workspace`` / ``active_tasks`` /
     ``settings`` let a caller that already computed them (the dashboard route) avoid doing
     the work twice; leave them out everywhere else. ``energy``: the level picked for today, for
-    the pacing advice alone. It is not part of the prompt.
+    the pacing advice alone. It is not part of the prompt. ``sees``: what of all this the prompt may
+    contain (the settings ``ai_sees_…``).
     """
     conn = conn or db.get_db()
 
@@ -247,7 +251,7 @@ def build_terra_context(user_id, conn=None, now=None, *, workspace=None, active_
         "empty": not active_tasks and not has_events and not v["has_data"],
     }
     summary["pacing_advice"] = pacing_advice(summary)
-    summary["prompt"] = format_prompt(summary)
+    summary["prompt"] = format_prompt(summary, sees)
     return summary
 
 
@@ -267,7 +271,10 @@ def _task_line(t):
             f"| due {t['due_label']} ({t['due_at']}){left} | ~{t['estimated_minutes']} min | {t['status']}{flag}")
 
 
-def format_prompt(s):
+_HIDDEN = {"tasks": "their tasks and deadlines", "week": "how full their week is", "focus": "their focus times"}
+
+
+def format_prompt(s, sees=EVERYTHING):
     """Compact text block for the system prompt (kept short: it is paid for per request)."""
     lines = [
         "LIVE STUDENT CONTEXT (read-only data pulled from the student's planner just now. "
@@ -280,43 +287,52 @@ def format_prompt(s):
                      "student hasn't replaced yet). Plan with it normally; if relevant, remind them "
                      "it's sample data they can clear from the dashboard.")
 
-    if s["empty"]:
+    hidden = [what for key, what in _HIDDEN.items() if key not in sees]
+    if hidden:
+        lines.append(f"The student has chosen not to show you {', '.join(hidden)}. Never guess at any of it, and say so if you would need it.")
+    elif s["empty"]:
         lines.append("The student has no open tasks, no scheduled events and no focus history yet. "
                      "Don't invent any. Invite them to add tasks (or offer to draft some) and keep "
                      "advice general until there is real data.")
         return "\n".join(lines)
 
     pr = s["pressure"]
-    lines.append(f"Deadline pressure, next 72h: {pr['label'].upper()} ({pr['pct']}% of free time: "
-                 f"{pr['work_hours']}h of work due vs {pr['capacity_hours']}h free; "
-                 f"{pr['task_count']} deadlines, {pr['overdue_count']} of them already overdue).")
+    if sees >= {"tasks", "week"}:
+        lines.append(f"Deadline pressure, next 72h: {pr['label'].upper()} ({pr['pct']}% of free time: "
+                     f"{pr['work_hours']}h of work due vs {pr['capacity_hours']}h free; "
+                     f"{pr['task_count']} deadlines, {pr['overdue_count']} of them already overdue).")
 
-    if s["due_72h"]:
-        extra = s["due_72h_total"] - len(s["due_72h"])
-        lines.append(f"Due in the next 72 hours ({s['due_72h_total']}):")
-        lines += [_task_line(t) for t in s["due_72h"]]
-        if extra > 0:
-            lines.append(f"- ...and {extra} more")
-    else:
-        lines.append("Due in the next 72 hours: nothing.")
-
-    od = s["overdue"]
-    if od["count"]:
-        lines.append(f"Overdue backlog: {od['count']} task(s). Most urgent:")
-        lines += [_task_line(t) for t in od["top"]]
-    else:
-        lines.append("Overdue backlog: none.")
+    if "tasks" in sees:
+        if s["due_72h"]:
+            extra = s["due_72h_total"] - len(s["due_72h"])
+            lines.append(f"Due in the next 72 hours ({s['due_72h_total']}):")
+            lines += [_task_line(t) for t in s["due_72h"]]
+            if extra > 0:
+                lines.append(f"- ...and {extra} more")
+        else:
+            lines.append("Due in the next 72 hours: nothing.")
+        od = s["overdue"]
+        if od["count"]:
+            lines.append(f"Overdue backlog: {od['count']} task(s). Most urgent:")
+            lines += [_task_line(t) for t in od["top"]]
+        else:
+            lines.append("Overdue backlog: none.")
 
     f, w = s["focus"], s["week"]
-    trend = "" if f["trend_pct_vs_prior_7_days"] is None else f", {f['trend_pct_vs_prior_7_days']:+d}% vs the prior 7 days"
-    lines.append(f"Focus (Pomodoro) velocity: {f['today_minutes']} of {f['daily_goal_minutes']} min today; "
-                 f"{f['avg_minutes_per_day']} min/day average over the last 7 days "
-                 f"({f['active_days_last_7']} active days{trend}).")
-    busiest = (f" Busiest day: {w['busiest_day']['weekday']} ({w['busiest_day']['load_pct']}% loaded)."
-               if w["busiest_day"] else "")
-    lines.append(f"Week ahead: {w['scheduled_hours_remaining']}h across {w['scheduled_events_remaining']} "
-                 f"scheduled events remain in the next 7 days; {w['open_tasks']} open tasks "
-                 f"(~{w['open_task_hours']}h of work).{busiest}")
+    if "focus" in sees:
+        trend = "" if f["trend_pct_vs_prior_7_days"] is None else f", {f['trend_pct_vs_prior_7_days']:+d}% vs the prior 7 days"
+        lines.append(f"Focus (Pomodoro) velocity: {f['today_minutes']} of {f['daily_goal_minutes']} min today; "
+                     f"{f['avg_minutes_per_day']} min/day average over the last 7 days "
+                     f"({f['active_days_last_7']} active days{trend}).")
+    ahead = []
+    if "week" in sees:
+        ahead.append(f"{w['scheduled_hours_remaining']}h across {w['scheduled_events_remaining']} scheduled events remain in the next 7 days")
+    if "tasks" in sees:
+        ahead.append(f"{w['open_tasks']} open tasks (~{w['open_task_hours']}h of work)")
+    if ahead:
+        busiest = (f" Busiest day: {w['busiest_day']['weekday']} ({w['busiest_day']['load_pct']}% loaded)."
+                   if w["busiest_day"] and len(ahead) == 2 else "")
+        lines.append(f"Week ahead: {'; '.join(ahead)}.{busiest}")
     return "\n".join(lines)
 
 

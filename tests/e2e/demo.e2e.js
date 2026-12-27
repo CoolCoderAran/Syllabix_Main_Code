@@ -89,7 +89,7 @@ async function desktop() {
   check("the calendar says what needs an account", /with an account of your own/.test(await page.textContent("#inspConnect")) && !(await page.isVisible("#addCalendarBtn")) && await page.locator("[data-add]").count() === 0);
   await page.goto(base + "/settings");
   await page.fill("#settingsSearch", "password");
-  check("the settings don't offer what a guest doesn't have", await page.isVisible("#searchEmpty") && await page.locator("#security, #integrations, #f-email, .danger-zone").count() === 0);
+  check("the settings don't offer what a guest doesn't have", /^Nothing matches “password”/.test(await page.textContent("#searchStatus")) && await page.locator('[data-section="security"], [data-nav="security"], [data-row="google"], #f-email, #f-newsletter_subscribed, .danger-zone').count() === 0);
 
   await Promise.all([page.waitForURL(base + "/signup"), page.click(".demo-bar a")]);
   check("Create a free account opens the form", await page.isVisible('form[action="/signup"] #email') && /starts? with a fresh planner/.test(await page.textContent(".auth-sub")));

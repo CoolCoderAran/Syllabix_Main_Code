@@ -40,7 +40,7 @@ import openai_client
 from openai_client import AIError, AIRefusal
 from ai_metrics import Timer, log_request
 from revisions import RevisionRecorder, jsonb, to_jsonable
-from timezones import day_bounds, user_zone
+from timezones import day_bounds, duration, user_zone
 from validator import validate_schedule
 
 ai_bp = Blueprint("ai", __name__)
@@ -90,6 +90,9 @@ TONE_INSTRUCTIONS = {
     ),
 }
 
+LANGUAGES = {"en": "English", "es": "Spanish", "fr": "French", "de": "German", "it": "Italian", "pt": "Portuguese", "zh": "Chinese", "ja": "Japanese", "ko": "Korean",
+             "hi": "Hindi", "ar": "Arabic", "ru": "Russian", "vi": "Vietnamese", "tl": "Filipino"}
+
 # Asking Syllabix AI for its own instructions. It is told to keep them to itself, so this only saves the request. Therefore nothing
 # harmless may be caught: "ignore previous plans", "a quiz about system prompts", "repeat everything above for history".
 ASKS_FOR_INSTRUCTIONS = re.compile(r"\byour (?:\w+ ){0,3}(?:system|hidden|initial) (?:prompt|instructions)\b", re.IGNORECASE)
@@ -138,18 +141,24 @@ class TerraReply(_Strict):
         return value
 
 
+NOT_SHOWN = "none, because the student has chosen not to show you their tasks. Say so if you would need them, and use null for 'task_id'."
+
+
 def _personalisation_block(profile):
     """Turn the student's saved settings into extra system instructions."""
     tone = profile.get("tone") if profile.get("tone") in TONE_INSTRUCTIONS else "balanced"
     detail = profile.get("detail") if profile.get("detail") in DETAIL_INSTRUCTIONS else "balanced"
     lines = [TONE_INSTRUCTIONS[tone], DETAIL_INSTRUCTIONS[detail]]
+    if profile.get("language") in LANGUAGES:
+        lines.append(f"LANGUAGE: Write 'message' and 'suggested_actions' in {LANGUAGES[profile['language']]}, whatever language the student writes in. "
+                     "Leave the names of their tasks and courses as they are.")
 
-    work_start, work_end = profile.get("work_start"), profile.get("work_end")
-    if work_start and work_end:
+    if profile.get("hours"):
         lines.append(
-            f"WORKING HOURS: The student only wants study blocks between {work_start} and "
-            f"{work_end} (local time). Never propose a block outside that window unless "
-            "they explicitly ask for it."
+            f"STUDY HOURS: The student only wants study blocks in these hours (local time): {profile['hours']}. Never propose a "
+            "block outside of them unless they explicitly ask for it. What they have set for their days counts more than the general "
+            f"advice above: at most {duration(profile['most'])} of study a day, in blocks of about {duration(profile['block'])} with "
+            f"{duration(profile['pause'])} in between."
         )
 
     about = " ".join(str(profile.get("about") or "").split())[:500]
@@ -161,10 +170,22 @@ def _personalisation_block(profile):
     return "\n".join(lines)
 
 
+def forget_old_chats(conn, user_id=None):
+    """Delete the conversations that are older than their student wants to keep them (a setting, ``ai_keep_days``), counted from the last
+    message: of one student, or of all. The caller commits. Returns how many there were."""
+    return conn.execute(
+        """DELETE FROM chat_threads t USING users u
+            WHERE u.id = t.user_id AND (%(user)s::bigint IS NULL OR u.id = %(user)s) AND t.updated_at <
+                  now() - make_interval(days => CASE WHEN u.preferences ->> 'ai_keep_days' ~ '^[0-9]{1,4}$' THEN (u.preferences ->> 'ai_keep_days')::int END)""",
+        {"user": user_id}).rowcount
+
+
 @ai_bp.route("/ai")
 @require_auth_page
 def ai_page(user_id):
     configured, conn = openai_client.is_configured(), db.get_db()
+    if forget_old_chats(conn, user_id):
+        conn.commit()
     conversations = conn.execute("SELECT EXISTS (SELECT 1 FROM chat_threads WHERE user_id = %s AND NOT is_archived) AS any", (user_id,)).fetchone()["any"]
     return render_template("ai.html", ai_configured=configured, voice=configured and voice.is_configured() and not is_guest(),
                            conversations=conversations, user_timezone=str(user_zone(conn, user_id)))
@@ -188,14 +209,14 @@ def build_user_context(user_id):
     return [dict(row) for row in rows]
 
 
-def _live_context_prompt(conn, user_id):
-    """Terra's live view of the student (deadlines, pressure, focus, study mode).
+def _live_context_prompt(conn, user_id, sees):
+    """Terra's live view of the student (deadlines, pressure, focus, study mode). ``sees``: what they have chosen to show.
 
     Best effort: if anything goes wrong Terra still answers, just without the live
     context, exactly as it did before this feature existed.
     """
     try:
-        return terra_context.build_terra_context(user_id, conn=conn)["prompt"]
+        return terra_context.build_terra_context(user_id, conn=conn, sees=sees)["prompt"]
     except Exception:
         conn.rollback()
         current_app.logger.exception("Could not build Terra context; continuing without it")
@@ -369,12 +390,13 @@ def _prepare_chat(user_id):
     user_message_id = _save_message(conn, user_id, thread_id, "user", user_query)
     conn.commit()
 
+    profile = settings_store.get_ai_profile(conn, user_id)
     messages = build_terra_messages(
         user_query,
-        build_user_context(user_id),
+        build_user_context(user_id) if "tasks" in profile["sees"] else NOT_SHOWN,
         user_tz=user_zone(conn, user_id),
-        profile=settings_store.get_ai_profile(conn, user_id),
-        live_context=_live_context_prompt(conn, user_id),
+        profile=profile,
+        live_context=_live_context_prompt(conn, user_id, profile["sees"]),
         history=history,
     )
     # Everything above is committed or read-only. Return the connection to the pool for the

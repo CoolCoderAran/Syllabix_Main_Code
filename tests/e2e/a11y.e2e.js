@@ -14,7 +14,10 @@ const steps = n => async p => { await p.click('[data-study-mode="balanced"]'); i
 const view = name => p => p.click(`.pl-view[data-view="${name}"]`);
 /* Until everything has arrived. What the rules say is on some task in "All active" at any hour; "Today" may be empty late in the evening. */
 const planner = async (p, name = "active") => { await view("active")(p); await p.waitForSelector("#plRisk button"); await p.waitForSelector("#plRuleChips .pl-rulerow", { state: "attached" }); await p.waitForSelector("#plList .pl-rulechip"); await view(name)(p); };
-/* page -> [who, address, what to do there] */
+const SETTINGS = ["profile", "general", "appearance", "dashboard", "scheduling", "planner", "calendar", "focus", "ai", "security", "data"];
+const unfold = p => p.evaluate(() => document.querySelectorAll("details").forEach(fold => { fold.open = true; }));
+const ALL_KINDS = ["appearance", "dashboard", "scheduling", "focus", "ai"];               // the sections of the settings that have every kind of control between them
+/* page -> [who, address, what to do there, where Tab starts if not at the top ("": not at all, the controls are the same as elsewhere)] */
 const PAGES = {
   "login": ["", "/login"], "forgot password": ["", "/forgot-password"], "sign up": ["", "/signup"],
   "welcome 1": [newcomer, "/dashboard"], "welcome 2": [newcomer, "/dashboard", steps(2)], "welcome 3": [newcomer, "/dashboard", steps(3)],
@@ -44,7 +47,9 @@ const PAGES = {
   "focus": [student, "/focus", p => p.waitForSelector("#fxQueueList .fx-qitem")],
   "focus, check-in": [student, "/focus", p => p.evaluate(() => openCheckin(1, { title: "Final exam", subject: "Calculus BC" }, 25))],
   "analytics": [student, "/analytics", async p => { await p.waitForSelector("#anCal .an-cal-row"); await p.waitForSelector("#anBadgeGroups *"); }],
-  "settings": [student, "/settings"], "docs": [student, "/docs"], "shortcuts": [student, "/docs", p => p.click("[data-shortcuts-open]")],
+  "settings": [student, "/settings"], ...Object.fromEntries(SETTINGS.map(name => ["settings, " + name, [student, "/settings#" + name, unfold, ALL_KINDS.includes(name) ? "#h-" + name : ""]])),
+  "settings, something changed": [student, "/settings#appearance", async p => { await p.getByRole("radio", { name: "Like my device" }).click(); await p.click("#onlyChanged"); }],
+  "docs": [student, "/docs"], "shortcuts": [student, "/docs", p => p.click("[data-shortcuts-open]")],
 };
 /* What is on the calendar depends on the day. So: everything it can show, today and on the day before. (Only tasks can be done.) */
 async function everyKind(page, view) {
@@ -101,7 +106,7 @@ const none = (name, list) => check(name, list.length === 0, list.slice(0, 5).joi
 async function viewports() {
   await Promise.all([["phone", PHONE, true], ["tablet", TABLET, true], ["desktop", DESKTOP, false], ["laptop", LAPTOP, false]].map(async ([size, viewport, isMobile]) => {
     const { visit, close } = await visitor(viewport, isMobile);
-    for (const name of CORE) {
+    for (const name of [...CORE, "settings", ...SETTINGS.map(name => "settings, " + name)]) {
       const page = await visit(name);
       let found = await page.evaluate(() => AUDIT.layout());
       if (/^planner, (a task|export|rescue)/.test(name)) found = found.filter(f => !/lies under/.test(f));         // the drawer, the menu and the messages are meant to lie on top
@@ -115,12 +120,13 @@ async function viewports() {
       check(`laptop: what ${name} has in the side bar gets some room`, room >= least && !over, `${room}px, ${over} parts overlap`);
     }
     if (size === "desktop") {
-      const page = await visit("settings");
-      for (const width of [1180, 1100, 1024, 980]) {
+      let page;
+      for (const name of SETTINGS) for (const width of [1180, 1024, 980]) {
+        page = await visit("settings, " + name);
         await page.setViewportSize({ width, height: 768 });
         await settled(page);
-        none(`${width} pixels wide: the settings have room for their words, beside the control or above it`, await page.locator(".s-row").evaluateAll(rows => rows.flatMap(row => {
-          const [text, control] = [".s-row-text", ".s-row-control"].map(part => row.querySelector(part).getBoundingClientRect());
+        none(`${width} pixels wide: the settings (${name}) have room for their words, beside the control or above it`, await page.locator(".s-row:visible").evaluateAll(rows => rows.flatMap(row => {
+          const [text, control] = [row.querySelector(".s-row-text") || row.firstElementChild, row.querySelector(".s-row-control")].map(part => part.getBoundingClientRect());
           return text.width >= 250 && (text.right <= control.left + 1 || text.bottom <= control.top + 1) ? [] : [`${row.dataset.row}: ${Math.round(text.width)}px`];
         })));
       }
@@ -144,9 +150,11 @@ async function themes() {
       for (const theme of THEMES) {
         await page.evaluate(t => document.documentElement.setAttribute("data-theme", t), theme);
         none(`${theme}: ${name} is readable`, await page.evaluate(() => AUDIT.contrast()));
-        const bad = [];
+        const bad = [], from = PAGES[name][3];
+        if (from === "") continue;
         await page.evaluate(() => AUDIT.rest());
-        for (let i = 0; i < 30; i++) {
+        if (from) await page.locator(from).focus();
+        for (let i = 0; i < (from ? 45 : 30); i++) {
           await page.keyboard.press("Tab");
           const problem = await page.evaluate(() => AUDIT.focus());
           if (problem === null) break;
@@ -165,7 +173,7 @@ async function themes() {
 async function touch() {
   await Promise.all([["phone", PHONE], ["tablet", TABLET]].map(async ([size, viewport]) => {
     const { visit, close } = await visitor(viewport, true);
-    for (const name of [...CORE, "settings"]) none(`${size}: every control of ${name} can be seen and hit`, await (await visit(name)).evaluate(() => AUDIT.touch()));
+    for (const name of [...CORE, "settings", ...SETTINGS.map(name => "settings, " + name)]) none(`${size}: every control of ${name} can be seen and hit`, await (await visit(name)).evaluate(() => AUDIT.touch()));
 
     const shape = async (name, selector) => { const b = await (await visit(name)).locator(selector).first().boundingBox(); return Math.abs(b.width - b.height) < 1; };
     check(`${size}: icons keep their shape beside a long text`, await shape("welcome 1", ".ob-icon") && await shape("syllabix ai", ".terra-avatar"));

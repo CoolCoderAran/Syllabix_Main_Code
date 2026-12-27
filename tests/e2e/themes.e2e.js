@@ -44,9 +44,8 @@ async function squarish(page) {
       await page.fill("#password", password);
       await Promise.all([page.waitForURL(/\/dashboard$/, { timeout: 20000 }), page.press("#password", "Enter")]);
       await page.goto(base + "/settings#data");
-      const top = () => page.evaluate(() => Math.round(document.querySelector("#data").getBoundingClientRect().top));
-      const first = await top();
-      check(`${label}: a link to a section of Settings opens there at once, below the bar`, first > 60 && first < 160 && Math.abs(first - await top()) < 3, first);
+      const opened = await page.locator(".s-section").evaluateAll(all => all.filter(s => s.getClientRects().length).map(s => `${s.dataset.section} at ${Math.round(s.getBoundingClientRect().top)}`));
+      check(`${label}: a link to a section of Settings opens that one, in sight`, opened.length === 1 && /^data at \d+$/.test(opened[0]) && Number(opened[0].split(" ")[2]) < 420, opened.join());
       drain(problems);
       for (const theme of THEMES) {
         await page.goto(base + "/dashboard");

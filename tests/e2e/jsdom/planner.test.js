@@ -14,17 +14,20 @@ const API = JSON.parse(fs.readFileSync(OUT + "planner_api.json", "utf8"));
 const PAGE = fs.readFileSync(OUT + "planner_page.html", "utf8").replace(/<script src="[^"]*"><\/script>/g, "");
 const IDS = API.ids, copy = (x) => JSON.parse(JSON.stringify(x));
 
-function load({ view = "active", search = "", speech = false, renamed = {} } = {}) {
+/** prefs: what the student has set. view, sort: what this browser remembers */
+function load({ view = "active", sort = "", search = "", speech = false, renamed = {}, prefs = {} } = {}) {
   const rename = (text) => Object.entries(renamed).reduce((t, [from, to]) => t.split(from).join(to), text);
   const errors = [], vc = new VirtualConsole();
   vc.on("jsdomError", e => errors.push(e.message));
-  const dom = new JSDOM(rename(PAGE), { runScripts: "outside-only", url: "http://localhost/planner" + search, pretendToBeVisual: true, virtualConsole: vc });
+  const page = PAGE.replace(/(<script type="application\/json" id="app-prefs">)(.*?)(<\/script>)/s, (_all, a, json, z) => a + JSON.stringify({ ...JSON.parse(json), ...prefs }) + z);
+  const dom = new JSDOM(rename(page), { runScripts: "outside-only", url: "http://localhost/planner" + search, pretendToBeVisual: true, virtualConsole: vc });
   const w = dom.window;
   w.__errors = errors;
   w.matchMedia = (q) => ({ matches: q.includes("min-width: 1280px") || q.includes("hover: hover"), addEventListener() {}, removeEventListener() {} });
   w.Element.prototype.scrollIntoView = function () {};
   w.confirm = (text) => { w.__asked = text; return true; };
   w.localStorage.setItem("sp_planner_view", view);
+  if (sort) w.localStorage.setItem("sp_planner_sort", sort);
   w.server = JSON.parse(rename(JSON.stringify(API.view)));                                       // what GET /planner/view answers: tests change it
   heldPosts(w, (url) => url === "/planner/view" ? copy(w.server) : url === "/planner/insights/rules" ? API.rules
     : url === "/api/rules" ? { rules: [] } : url === "/api/risk/summary" ? API.risk
@@ -664,6 +667,15 @@ const undoOf = (action, ids, created = []) => ({ action, task_ids: ids, created_
     ok("export: Esc closes the menu", !menu.open && w.document.activeElement === menu.querySelector("summary"));
     menu.open = true; press(w, w.document.body);
     ok("export: so does a click beside it", !menu.open);
+  }
+
+
+  /* ===== what the student has set (Settings → Planner) ===== */
+  {
+    const opens = async (o) => { const w = load(o); await until(() => $$(w, ".pl-row").length || !w.__loading); return [$(w, ".pl-view[aria-selected=true]").dataset.view, $(w, "#plSort").value].join(); };
+    ok("the list opens as it was last time", (await opens({ view: "completed", sort: "due" })) === "completed,due", await opens({ view: "completed", sort: "due" }));
+    ok("...or always with the same tab and order", (await opens({ view: "completed", sort: "due", prefs: { planner_view: "next7", planner_sort: "priority" } })) === "next7,priority");
+    ok("“what I used last” of a new browser is today, by Best Fit", (await opens({ view: "nonsense", prefs: { planner_view: "last", planner_sort: "last" } })) === "today,mcts");
   }
 
   console.log(`\n${pass} passed, ${fail} failed`);

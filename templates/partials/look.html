@@ -1,0 +1,6 @@
+{# How the student wants it to look, as attributes of <html>, so that it is there before the first paint: hub.css does the rest, and
+   theme-boot.js makes a theme out of "auto". While the settings can't be read, the theme is empty and theme-boot.js takes the last one of
+   this browser. prefs.js sets the same attributes when a setting is tried out or changed. -#}
+data-theme="{{ user_prefs.theme if user_prefs.authenticated else '' }}" data-night-theme="{{ user_prefs.night_theme }}" data-accent="{{ user_prefs.accent }}"
+      data-typeface="{{ user_prefs.typeface }}" data-interface-size="{{ user_prefs.interface_size }}" data-high-contrast="{{ user_prefs.high_contrast | tojson }}" data-reduce-motion="{{ user_prefs.reduce_motion | tojson }}"
+      data-keyboard-shortcuts="{{ user_prefs.keyboard_shortcuts | tojson }}"

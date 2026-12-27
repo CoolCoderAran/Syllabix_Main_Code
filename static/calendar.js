@@ -21,10 +21,12 @@
     var TZ = ws.getAttribute("data-tz") || "UTC";
     var WEEK_START = ws.getAttribute("data-week-start") === "monday" ? 1 : 0;
     var H24 = ws.getAttribute("data-time-format") === "24h";
-    var PREFS = window.APP_PREFS || {};                         // what a new task starts with (Settings → Planner defaults)
+    var PREFS = window.APP_PREFS || {};                         // Settings → Calendar, and what a new task starts with
     var TEXT = window.SPText;                                   // durations and times, the same on every page (prefs.js)
-    var HOUR_PX = 56;
-    var MIN_SNAP = 15;
+    var HOUR_PX = { compact: 44, roomy: 72 }[PREFS.calendar_hours] || 56;
+    document.body.style.setProperty("--hour-px", HOUR_PX + "px");
+    var MIN_SNAP = PREFS.calendar_snap || 15;
+    var EVENT_MIN = PREFS.event_minutes || 60;                  // how long a new event is
     var MIN_PX = 20;                                            // no event is drawn smaller
     var VIEWS = ["day", "week", "month", "agenda"];
     var PROVIDER_NAMES = { local: "Syllabix", google: "Google Calendar", microsoft: "Outlook", apple: "iCloud", ics: ".ics" };
@@ -62,6 +64,13 @@
     function dowOf(key) { var k = keyParts(key); return new Date(Date.UTC(k[0], k[1] - 1, k[2])).getUTCDay(); }
     function dayStartMs(key) { var k = keyParts(key); return zonedToMs(k[0], k[1], k[2], 0, 0); }
     function weekStartKey(key) { return addDays(key, -((dowOf(key) - WEEK_START + 7) % 7)); }
+    function isWeekend(key) { return dowOf(key) % 6 === 0; }
+    /** The days of the week view: seven, or Monday to Friday if the student doesn't want to see the weekend. On a weekend those are the next ones. */
+    function weekDays(key) {
+        var seven = function (from) { return [0, 1, 2, 3, 4, 5, 6].map(function (i) { return addDays(from, i); }); };
+        if (PREFS.calendar_weekends !== false) return seven(weekStartKey(key));
+        return seven(weekStartKey(isWeekend(key) ? addDays(key, dowOf(key) ? 2 : 1) : key)).filter(function (k) { return !isWeekend(k); });
+    }
     function monthFirst(key) { var k = keyParts(key); return k[0] + "-" + pad(k[1]) + "-01"; }
     function todayKey() { return keyOf(Date.now()); }
     function utcDateLabel(key, opts) { var k = keyParts(key); return new Date(Date.UTC(k[0], k[1] - 1, k[2])).toLocaleDateString("en-US", Object.assign({ timeZone: "UTC" }, opts)); }
@@ -118,11 +127,11 @@
     }
 
     /* ===================================================================== state */
-    var saved = store("sp_cal_view");
+    var opens = [PREFS.calendar_view, store("sp_cal_view"), "week"].filter(function (v) { return VIEWS.indexOf(v) >= 0; })[0];
     var filters = { local: true, sample: true, tasks: true };
     try { Object.assign(filters, JSON.parse(store("sp_cal_filters") || "{}")); } catch (e) { /* ignore */ }
     var state = {
-        view: VIEWS.indexOf(saved) >= 0 ? saved : "week",
+        view: opens,
         cursor: ws.getAttribute("data-today") || todayKey(),
         events: [], connections: [], providers: [], stats: null, sub: null, copied: null, refreshing: false, removing: null,
         token: 0, loaded: false
@@ -175,7 +184,7 @@
     function providerClass(ev) { return ev.sample ? "p-sample" : "p-" + ev.provider; }
     function connectionFor(ev) { return state.connections.filter(function (c) { return c.id === ev.connectionId; })[0]; }
     function isVisible(ev) {
-        if (ev.kind === "task") return filters.tasks;
+        if (ev.kind === "task") return filters.tasks && (!ev.done || PREFS.calendar_done_tasks !== false);
         if (ev.sample) return filters.sample;
         if (ev.connectionId) { var c = connectionFor(ev); return c ? c.visible : true; }
         return filters.local;
@@ -223,7 +232,7 @@
     function rangeKeys() {
         var c = state.cursor;
         if (state.view === "day") return { from: c, to: addDays(c, 1) };
-        if (state.view === "week") { var w = weekStartKey(c); return { from: w, to: addDays(w, 7) }; }
+        if (state.view === "week") { var days = weekDays(c); return { from: days[0], to: addDays(days[days.length - 1], 1) }; }
         if (state.view === "month") { var g = weekStartKey(monthFirst(c)); return { from: g, to: addDays(g, 42) }; }
         return { from: c, to: addDays(c, 30) };
     }
@@ -327,7 +336,7 @@
         if (state.view === "month") html = renderMonth();
         else if (state.view === "agenda") html = renderAgenda();
         else if (state.view === "day") html = renderTimeGrid([state.cursor]);
-        else { var w = weekStartKey(state.cursor); html = renderTimeGrid([0, 1, 2, 3, 4, 5, 6].map(function (i) { return addDays(w, i); })); }
+        else html = renderTimeGrid(weekDays(state.cursor));
         view.innerHTML = html;
         $("#calRange").textContent = rangeLabel();
         $$(".cal-views [data-view]").forEach(function (b) { b.setAttribute("aria-selected", String(b.getAttribute("data-view") === state.view)); });
@@ -608,7 +617,7 @@
         } else {
             var base = opts.start != null ? opts.start : roundedNow(), shown = rangeKeys(), now = keyOf(base);
             if (opts.start == null && !(shown.from <= now && now < shown.to)) { var c = keyParts(state.cursor), p = parts(base); base = zonedToMs(c[0], c[1], c[2], p.h, p.mi); }       // another week is open: there
-            var end = opts.end != null ? opts.end : base + 3600000;
+            var end = opts.end != null ? opts.end : base + EVENT_MIN * 60000;
             $("#evDate").value = opts.date || keyOf(base); $("#evAllDay").checked = !!opts.allDay; $("#evEndDate").value = keyOf(end);
             $("#evStart").value = hhmm(base); $("#evEnd").value = hhmm(end);
             editor.times = { event: hhmm(base), task: opts.at ? hhmm(base) : (PREFS.default_due_time || "23:59").slice(0, 5) };         // a place in the day that was pointed at counts for both
@@ -805,15 +814,14 @@
         var item = e.target.closest("[data-id]");
         if (item) { var it = findItem(+item.getAttribute("data-id"), item.getAttribute("data-kind")); if (it) openEditor({ item: it }); return; }
         var cell = e.target.closest(".mo-cell");
-        if (cell) { var day = cell.getAttribute("data-day"), k = keyParts(day), base = zonedToMs(k[0], k[1], k[2], 9, 0); openEditor({ date: day, start: base, end: base + 3600000 }); }
+        if (cell) { var day = cell.getAttribute("data-day"), k = keyParts(day), base = zonedToMs(k[0], k[1], k[2], 9, 0); openEditor({ date: day, start: base }); }
     });
 
     /* drag (or click) on an empty column to create */
     var drag = null;
-    function minuteAt(col, clientY) {
-        var rect = col.getBoundingClientRect(), y = clientY - rect.top;
-        return Math.max(0, Math.min(24 * 60, Math.round(y / HOUR_PX * 60 / MIN_SNAP) * MIN_SNAP));
-    }
+    /** So many pixels on the screen as minutes: with a larger interface an hour takes up more of them. */
+    function minutesIn(pixels) { return Math.round(pixels / window.AppPrefs.size() / HOUR_PX * 60 / MIN_SNAP) * MIN_SNAP; }
+    function minuteAt(col, clientY) { return Math.max(0, Math.min(24 * 60, minutesIn(clientY - col.getBoundingClientRect().top))); }
     view.addEventListener("mousedown", function (e) {
         var col = e.target.closest(".wk-col"); if (!col || e.target.closest(".ev") || e.button !== 0) return;
         var m = minuteAt(col, e.clientY); drag = { col: col, from: m, to: m, moved: false, ghost: null };
@@ -830,7 +838,7 @@
     document.addEventListener("mouseup", function () {
         if (!drag) return;
         var d = drag; drag = null; if (d.ghost) d.ghost.remove();
-        var day = d.col.getAttribute("data-day"), a = Math.min(d.from, d.to), b = d.moved ? Math.max(d.from, d.to) : a + 60;
+        var day = d.col.getAttribute("data-day"), a = Math.min(d.from, d.to), b = d.moved ? Math.max(d.from, d.to) : a + EVENT_MIN;
         if (b <= a) b = a + MIN_SNAP;
         var k = keyParts(day), cap = Math.min(b, 1439);
         var startMs = zonedToMs(k[0], k[1], k[2], Math.floor(a / 60), a % 60), endMs = zonedToMs(k[0], k[1], k[2], Math.floor(cap / 60), cap % 60);
@@ -859,7 +867,7 @@
     }
     function showWhere() {
         var cols = $$(".wk-col", view), col = cols.filter(function (c) { return c.getBoundingClientRect().right > held.x; })[0] || cols[cols.length - 1], day = col.getAttribute("data-day");
-        var minutes = Math.round((held.y - col.getBoundingClientRect().top - held.top) / HOUR_PX * 60 / MIN_SNAP) * MIN_SNAP;
+        var minutes = minutesIn(held.y - col.getBoundingClientRect().top - held.top);
         var to = held.to = movedBy(held.item, (dayMinutes(day) - dayMinutes(held.day)) / 1440, minutes), taken = held.taken = inTheWayOf(to);
         if (!segment(to, day)) day = to.startKey;                // one that goes on after midnight was taken by its end
         var part = segment(to, day), at = $('.wk-col[data-day="' + day + '"]', view), top = hourOf(part.start, day) * HOUR_PX;
@@ -870,7 +878,7 @@
     }
     function scrollAtEdge() {
         if (!held || !held.on) return;
-        var r = view.getBoundingClientRect(), top = r.top + $(".wk-head", view).offsetHeight, left = r.left + $(".wk-gutter", view).offsetWidth, was = view.scrollTop + view.scrollLeft;
+        var r = view.getBoundingClientRect(), size = window.AppPrefs.size(), top = r.top + $(".wk-head", view).offsetHeight * size, left = r.left + $(".wk-gutter", view).offsetWidth * size, was = view.scrollTop + view.scrollLeft;
         view.scrollTop += held.y > r.bottom - EDGE_PX ? 6 : held.y < top + EDGE_PX ? -6 : 0;
         view.scrollLeft += held.x > r.right - EDGE_PX ? 6 : held.x < left + EDGE_PX ? -6 : 0;
         if (view.scrollTop + view.scrollLeft !== was) showWhere();

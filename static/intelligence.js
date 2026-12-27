@@ -86,7 +86,8 @@
             });
 
             const v = data.velocity;
-            document.getElementById("velocityNote").textContent = !v.samples ? "After some focus sessions, plans use the time you really need for a task."
+            document.getElementById("velocityNote").textContent = !p.learn_from_sessions ? "Plans use your own estimates, as you’ve set it."
+                : !v.samples ? "After some focus sessions, plans use the time you really need for a task."
                 : Math.abs(v.ratio - 1) < 0.05 ? `Your tasks take about as long as you say (${TEXT.count(v.samples, "finished task")}).`
                 : `Your tasks take ${Math.round(v.ratio * 10) / 10} times as long as you say (${TEXT.count(v.samples, "finished task")}). Plans allow for that.`;
             prefsLoaded = true;

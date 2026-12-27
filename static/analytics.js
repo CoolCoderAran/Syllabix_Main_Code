@@ -79,8 +79,8 @@
         var r = tip.getBoundingClientRect();
         var left = Math.min(window.innerWidth - r.width - 8, Math.max(8, x - r.width / 2));
         var top = y - r.height - 12 < 8 ? y + 16 : y - r.height - 12;
-        tip.style.left = left + "px";
-        tip.style.top = top + "px";
+        tip.style.left = left / window.AppPrefs.size() + "px";
+        tip.style.top = top / window.AppPrefs.size() + "px";
     }
     function hideTip() { tip.hidden = true; }
 
@@ -579,9 +579,7 @@
 
     document.addEventListener("DOMContentLoaded", function () {
         var params = new URLSearchParams(location.search);
-        var range = params.get("range") || store(RANGE_KEY) || "7d";
-        if (["7d", "30d", "term", "all"].indexOf(range) < 0) range = "7d";
-        setRange(range, { silent: true });
+        setRange([params.get("range"), window.APP_PREFS.analytics_range, store(RANGE_KEY), "7d"].filter(function (r) { return ["7d", "30d", "term", "all"].indexOf(r) >= 0; })[0], { silent: true });
         state.course = params.get("course") || store(COURSE_KEY) || "";
         document.querySelectorAll(".an-range-btn").forEach(function (b) { b.addEventListener("click", function () { setRange(b.dataset.range); }); });
         $("anCourseSelect").addEventListener("change", function (e) { setCourse(e.target.value); });

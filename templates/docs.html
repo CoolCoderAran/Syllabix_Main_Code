@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="{{ user_prefs.theme if user_prefs.authenticated else '' }}">
+<html lang="en" {% include 'partials/look.html' %}>
 <head>
     <meta charset="UTF-8">
     {% include 'partials/head_icons.html' %}
@@ -29,7 +29,7 @@
         <svg class="ic" aria-hidden="true" focusable="false"><use href="#i-search"/></svg>
         <label class="sr-only" for="docSearch">Search this guide</label>
         <input id="docSearch" type="text" autocomplete="off" spellcheck="false" placeholder="Search: exam, repeat, export…">
-        <kbd>/</kbd>
+        <kbd class="key-hint">/</kbd>
     </div>
     <p class="doc-status" id="docStatus" role="status" aria-live="polite"></p>
 
@@ -89,9 +89,9 @@
                 <h3>Falling behind is normal</h3>
                 <p>Late tasks don’t turn red. After a few days they wait behind one line in the Planner, and <strong>Rescue my week</strong> finds time for them. Once a week the dashboard offers the <a href="/weekly-reset">Weekly Reset</a>: a minute to see what you got done and to move or archive what is still open. Skip it whenever you like. And one missed day a week never ends your streak.</p>
             </article>
-            <article data-doc data-keywords="calibration velocity estimate energy focus">
+            <article data-doc data-keywords="calibration velocity estimate energy focus settings turn off">
                 <h3>It learns your pace</h3>
-                <p>Your focus sessions show how long things really take you, course by course, and at what time of day you focus best. If your 45-minute problem sets keep taking an hour, Syllabix plans for that. A plan makes your days about as full as they usually are, and fuller only if a deadline needs it.</p>
+                <p>Your focus sessions show how long things really take you, course by course, and at what time of day you focus best. If your 45-minute problem sets keep taking an hour, Syllabix plans for that. A plan makes your days about as full as they usually are, and fuller only if a deadline needs it. You’d rather go by your own estimates? Turn it off under <a href="/settings#learn_from_sessions">Settings → Scheduling</a>.</p>
             </article>
             <article data-doc data-keywords="focus timer session break phone laptop device pause pomodoro">
                 <h3>One timer, wherever you are</h3>
@@ -99,7 +99,11 @@
             </article>
             <article data-doc data-keywords="fsrs spaced repetition memory retention exam review flashcards">
                 <h3>It reviews just before you forget</h3>
-                <p>Open an exam or a set of flashcards in the Planner and switch on <strong>Plan short reviews before I forget it</strong>. After each review you say how well you remembered. A forgetting model called FSRS turns that into the day your recall would drop below 90%, and <strong>Rebalance week</strong> books a short review right before it.</p>
+                <p>Open an exam or a set of flashcards in the Planner and switch on <strong>Plan short reviews before I forget it</strong>. After each review you say how well you remembered. A forgetting model called FSRS turns that into the day your recall would drop below 90% (or what you’ve <a href="/settings#review_target">set instead</a>), and <strong>Rebalance week</strong> books a short review right before it.</p>
+            </article>
+            <article data-doc data-keywords="settings customize personalize study hours weekend day off theme color typeface text size dashboard hide sounds defaults">
+                <h3>It fits the way you study</h3>
+                <p>Every weekday can have study hours of its own, or none. You decide what the dashboard shows, how the focus timer behaves, what Syllabix AI gets to see, and how large and colorful it all is. <a href="/settings">Settings</a> has a search for everything, shows what you’ve changed, and leads back to the default of each.</p>
             </article>
         </div>
     </section>
@@ -123,7 +127,8 @@
 
     <section class="doc-section" id="keys" aria-labelledby="keysTitle" data-keywords="keyboard hotkey">
         <h2 id="keysTitle">Shortcuts</h2>
-        <p class="doc-lead">Press <kbd>?</kbd> on any page to see these, or <button type="button" class="doc-link" data-shortcuts-open>open the list now</button>.</p>
+        <p class="doc-lead">{% if user_prefs.keyboard_shortcuts %}Press <kbd>?</kbd> on any page to see these, or <button type="button" class="doc-link" data-shortcuts-open>open the list now</button>.
+            {%- else %}You’ve turned the single letters and signs off, <a href="/settings#keyboard_shortcuts">in the settings</a>.{% endif %}</p>
         <div class="kbd-groups">{% include 'partials/shortcut_groups.html' %}</div>
     </section>
 </main>

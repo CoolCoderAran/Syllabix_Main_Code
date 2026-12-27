@@ -25,6 +25,7 @@ from time import thread_time
 from lisp_engine import BACK_TO_BACK_MINUTES, EvalTimeout, LispError, Now, Prefs, Slot, State, UserProfile
 from lisp_engine import Event as RuleEvent
 from lisp_engine import Task as RuleTask
+from study_hours import CLOSED_ID
 
 DAY = 1440
 CACHE_LIMIT = 250_000
@@ -264,11 +265,11 @@ def left_out(name):
 
 
 def rule_events(events, cfg, day0, to_abs):
-    """Calendar events as rules see them. Movable study blocks are left out; hidden and transparent
+    """Calendar events as rules see them. Movable study blocks and closed study hours are left out; hidden and transparent
     events stay in (rules can test calendar-visible? / all-day-busy?)."""
     out = []
     for ev in events:
-        if ev.is_study_block:
+        if ev.is_study_block or ev.id == CLOSED_ID:
             continue
         try:
             if ev.is_all_day:

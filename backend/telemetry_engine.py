@@ -38,6 +38,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Sequence
 
+import settings_store
 from timezones import duration, parse_utc
 
 PRIOR_K = 3.0
@@ -98,14 +99,15 @@ class Profile:
     energy: List[float] = field(default_factory=lambda: [ENERGY_PRIOR] * 24)
     energy_samples: List[int] = field(default_factory=lambda: [0] * 24)
     sustainable_daily_minutes: Optional[int] = None
+    learned: bool = True                    # False: the student wants plans to use nothing of it (a setting, ``learn_from_sessions``)
 
     @property
     def energy_sessions(self):
         return sum(self.energy_samples)
 
     def relative_energy(self):
-        """The curve rescaled to [0, 1] for the scheduler (None while there's too little data)."""
-        if self.energy_sessions < MIN_ENERGY_SESSIONS:
+        """The curve rescaled to [0, 1] for the scheduler. None while there's too little data, or if the peak hours in the settings are to count."""
+        if not self.learned or self.energy_sessions < MIN_ENERGY_SESSIONS:
             return None
         lo, hi = min(self.energy), max(self.energy)
         if hi - lo < 1e-6:
@@ -199,6 +201,8 @@ def build_profile(observations: Sequence[Observation], sessions: Sequence[Sessio
 
 def calibrate(profile: Profile, estimate, subject=""):
     """Calibrated minutes for one task + a plain-English explanation of where it came from."""
+    if not profile.learned:
+        return {"minutes": estimate, "multiplier": 1.0, "basis": "none", "samples": 0, "text": "Plans use your own estimate, as you’ve set it."}
     g = profile.global_
     ckey, skey = course_key(subject), size_bucket(estimate)
     c, s = profile.course.get(ckey), profile.size.get(skey)
@@ -248,6 +252,8 @@ def credited_minutes(elapsed_minutes, planned_minutes=None, calibrated_minutes=N
 def to_rule_profile(profile: Profile):
     """The profile as the Lisp engine's ``user-profile`` value (plain numbers, no callables)."""
     from lisp_engine import UserProfile
+    if not profile.learned:
+        return UserProfile(0.0, {}, {}, profile.energy)
     return UserProfile(profile.global_.log_mean, {k: v.log_mean for k, v in profile.course.items()},
                        {k: v.log_mean for k, v in profile.size.items()}, profile.energy)
 
@@ -364,8 +370,15 @@ _SUSTAINABLE_CACHE = {}        # user id -> (fingerprint, sustainable daily minu
 
 
 def get_profile(conn, user_id, tz=timezone.utc, refresh=False):
-    """The student's profile, recomputed (and persisted) only when their focus data changed.
-    The caller commits."""
+    """The student's profile, as far as plans may use it. The caller commits."""
+    profile = _measured(conn, user_id, tz, refresh)
+    if not settings_store.get_settings(conn, user_id)["learn_from_sessions"]:
+        profile.learned, profile.sustainable_daily_minutes = False, None
+    return profile
+
+
+def _measured(conn, user_id, tz, refresh):
+    """What their focus sessions say, recomputed (and persisted) only when those have changed."""
     fp = _fingerprint(conn, user_id)
     vel = conn.execute(
         "SELECT scope_type, scope_key, multiplier, sample_count, log_std, fingerprint FROM user_velocity_profiles "

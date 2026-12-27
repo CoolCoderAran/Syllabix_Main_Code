@@ -353,13 +353,13 @@ def test_applying_undoing_and_restoring_take_the_same_few_queries_for_any_size(c
 
 # --------------------------------------------------------------------------- preferences the optimizer can always work with
 @pytest.mark.parametrize("bad, message", [
-    ({"work_start": "8am"}, "work_start must be HH:MM"), ({"work_end": "24:00"}, "work_end must be HH:MM"),
-    ({"work_start": "09:00", "work_end": "09:20"}, "at least 30 minutes"), ({"work_start": "22:00", "work_end": "06:00"}, "at least 30 minutes"),
-    ({"peak_start": "15:00", "peak_end": "14:00"}, "Peak end must be after"), ({"work_days": []}, "at least one working day"),
-    ({"work_days": [0, 7]}, "at least one working day"), ({"work_days": "mon,tue"}, "weekday numbers"),
-    ({"horizon_days": 0}, "between 1 and 60"), ({"horizon_days": 9999}, "between 1 and 60"), ({"max_daily_minutes": 5}, "between 30 and 960"),
-    ({"block_minutes": "long"}, "whole number"), ({"semester_start_date": "2026-02-30"}, "YYYY-MM-DD"),
-    ({"semester_start_date": "9999-12-31"}, "YYYY-MM-DD"),
+    ({"work_start": "8am"}, "a time like 09:30"), ({"work_end": "24:00"}, "a time like 09:30"),
+    ({"work_start": "09:00", "work_end": "09:20"}, "at least 30 minutes"), ({"work_start": "22:00", "work_end": "06:00"}, "after the start time"),
+    ({"peak_start": "15:00", "peak_end": "14:00"}, "after the start time"), ({"work_days": []}, "at least one day"),
+    ({"work_days": [0, 7]}, "from Monday (0) to Sunday (6)"), ({"work_days": "mon,tue"}, "from Monday (0) to Sunday (6)"),
+    ({"horizon_days": 0}, "from 1 to 60"), ({"horizon_days": 9999}, "from 1 to 60"), ({"max_daily_minutes": 5}, "from 30 to 960"),
+    ({"buffer_minutes": 5}, "from 10 to 120"), ({"block_minutes": "long"}, "whole number"), ({"semester_start_date": "2026-02-30"}, "a day like 2027-01-11"),
+    ({"semester_start_date": "9999-12-31"}, "a day like 2027-01-11"),
 ])
 def test_preferences_that_would_break_the_optimizer_are_refused_and_nothing_changes(client, bad, message):
     good = {"work_start": "08:00", "work_end": "20:00", "work_days": "0,2,4", "horizon_days": 10, "semester_start_date": "2026-01-12"}

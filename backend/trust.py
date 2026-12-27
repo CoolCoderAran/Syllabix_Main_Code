@@ -94,8 +94,7 @@ def telling_rule(rc, row, start, end):
         return None
     wish, keeps = (0, None), (0, None)
     task, length = rc.task_of(row), e - s
-    first, last = day * 1440 + rc.cfg.work_start, day * 1440 + rc.cfg.work_end - length
-    hours = [*range(first, last, 120), last]
+    hours = [day * 1440 + h for first, last in rc.hours[day] if first <= last - length for h in (*range(first, last - length, 120), last - length)]
     for b in rc.bindings:
         try:
             if b.kind == "soft":

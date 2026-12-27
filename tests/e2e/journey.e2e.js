@@ -352,7 +352,7 @@ setTimeout(() => { console.log("FAIL watchdog: the journey hung"); process.exit(
     const tab = await page.context().newPage();
     await tab.goto(base + "/ai");
     await tab.locator("#chatMessages").getByText("When is my exam?").waitFor();
-    await page.goto(base + "/settings");
+    await page.goto(base + "/settings#ai");
     await page.evaluate(async () => {                    // where conversations were kept before the server had them
       const { settings } = await (await fetch("/api/settings")).json();
       for (const name of [settings.username.toLowerCase(), "default"]) localStorage.setItem("terra_chat_history_" + name, "[]");

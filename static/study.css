@@ -158,7 +158,7 @@ select.glass-input option {
 
 /* context drawer (collapsed by default) */
 .fx-ctx { position: sticky; top: 96px; display: flex; flex-direction: column; gap: 16px; padding: 16px; border-radius: 18px;
-          background: var(--bg-surface); border: 1px solid var(--border-hairline); max-height: calc(100vh - 120px); overflow: auto; }
+          background: var(--bg-surface); border: 1px solid var(--border-hairline); max-height: calc(var(--vh100) - 120px); overflow: auto; }
 .fx-ctx-head { display: flex; align-items: center; justify-content: space-between; }
 .fx-ctx-head h3 { margin: 0; font-size: 14px; font-weight: 700; color: var(--text-primary); }
 .fx-ctx-sec h4 { margin: 0 0 8px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted);

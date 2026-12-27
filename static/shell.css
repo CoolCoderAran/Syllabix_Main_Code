@@ -8,7 +8,7 @@
 .ws-body {
     margin: 0;
     padding: 0;                       /* hub.css pads <body>; the workspace owns its edges */
-    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    font-family: var(--typeface);
     font-size: 14px;
     line-height: 1.5;
     color: var(--text-secondary);
@@ -48,7 +48,7 @@ html:has(> .ws-body) { scroll-padding: 96px 0 24px; }
 .ws[data-inspector="closed"] { --insp-w: 0px; }
 
 .ws-rail, .ws-inspector {
-    position: sticky; top: 0; height: 100vh; overflow-x: hidden; overflow-y: auto;
+    position: sticky; top: 0; height: var(--vh100); overflow-x: hidden; overflow-y: auto;
     background: var(--bg-canvas);
     scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent;
 }
@@ -56,11 +56,11 @@ html:has(> .ws-body) { scroll-padding: 96px 0 24px; }
 .ws-inspector { border-left: 1px solid var(--border-hairline); z-index: 40; min-width: 0; }
 .ws[data-inspector="closed"] .ws-inspector { visibility: hidden; border-left-width: 0; transition: visibility 0s linear 0.28s; }
 
-.ws-main { min-width: 0; display: flex; flex-direction: column; min-height: 100vh; }
+.ws-main { min-width: 0; display: flex; flex-direction: column; min-height: var(--vh100); }
 .ws-canvas { flex: 1; padding: 8px var(--pad-x) 80px; display: flex; flex-direction: column; gap: clamp(28px, 4vw, 48px); }
 
 /* Simple workspace pages (Planner, AI, Focus, Analytics, Settings): rail + one canvas, no inspector. */
-.ws-simple { min-height: 100vh; grid-template-columns: var(--rail-w) minmax(0, 1fr); }
+.ws-simple { min-height: var(--vh100); grid-template-columns: var(--rail-w) minmax(0, 1fr); }
 .ws-page { flex: 1; width: 100%; max-width: 1280px; margin: 0 auto; padding: 28px var(--pad-x) 72px; }
 
 /* ------------------------------------------------------------------ rail */
@@ -209,8 +209,9 @@ button.rail-link { width: 100%; border: 0; background: transparent; text-align: 
 kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--bg-elevated);
       color: var(--text-primary); font: 600 12px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; text-align: center; }
 .rail-link kbd { margin-left: auto; }
+[data-keyboard-shortcuts="false"] .key-hint { display: none; }
 @media (hover: none) { .rail-link kbd { display: none; } }
-.kbd-dialog { width: min(760px, calc(100vw - 32px)); max-height: min(720px, calc(100vh - 32px)); margin: auto; padding: 0; overflow-y: auto; overscroll-behavior: contain;
+.kbd-dialog { width: min(760px, calc(var(--vw100) - 32px)); max-height: min(720px, calc(var(--vh100) - 32px)); margin: auto; padding: 0; overflow-y: auto; overscroll-behavior: contain;
               color: var(--text-secondary); background: var(--bg-canvas); background-image: linear-gradient(var(--bg-elevated), var(--bg-elevated));
               border: 1px solid var(--border-strong); border-radius: 20px; box-shadow: var(--shadow-pop); }
 .kbd-dialog::backdrop { background: var(--scrim); }
@@ -223,7 +224,8 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
 .kbd-group dt { display: flex; flex: 0 0 132px; gap: 6px; }
 .kbd-combo { display: inline-flex; gap: 3px; }
 .kbd-foot { margin-top: 18px; font-size: 13px; color: var(--text-muted); }
-.kbd-foot a { color: var(--accent-text); font-weight: 600; }
+.kbd-off { margin-bottom: 16px; font-size: 14px; color: var(--text-primary); }
+:is(.kbd-foot, .kbd-off) a { color: var(--accent-text); font-weight: 600; }
 
 /* ------------------------------------------------------ drawers (responsive) */
 .ws-scrim { position: fixed; inset: 0; z-index: 35; background: var(--scrim); }
@@ -281,7 +283,7 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
 
 /* ------------------------------------------------------------------ toasts (toast.js) */
 .toast-region { position: fixed; right: 20px; bottom: 24px; z-index: 95; display: flex; flex-direction: column; align-items: flex-end; gap: 10px;
-                pointer-events: none; max-width: min(440px, calc(100vw - 24px)); }
+                pointer-events: none; max-width: min(440px, calc(var(--vw100) - 24px)); }
 .toast { display: flex; align-items: center; gap: 14px; padding: 10px 12px 10px 16px; border-radius: 12px; border: 1px solid var(--border-strong);
          border-left: 4px solid var(--accent-primary); background: linear-gradient(var(--bg-elevated), var(--bg-elevated)) var(--bg-canvas); box-shadow: var(--shadow-pop);
          color: var(--text-primary); font-size: 13.5px; font-weight: 600; line-height: 1.4; pointer-events: auto; animation: toast-in 0.2s ease-out; }
@@ -296,7 +298,7 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
 @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
 
 /* ------------------------------------------------------------------ feedback (partials/feedback.html) */
-.fb-dialog { width: min(520px, calc(100vw - 32px)); }
+.fb-dialog { width: min(520px, calc(var(--vw100) - 32px)); }
 .fb-kinds { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0 0 14px; padding: 0; border: 0; font-size: 14px; color: var(--text-primary); }
 .fb-kinds label { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; }
 .fb-kinds input { width: 16px; height: 16px; accent-color: var(--accent-primary); }

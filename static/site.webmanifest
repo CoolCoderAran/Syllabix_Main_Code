@@ -2,7 +2,7 @@
   "name": "Syllabix",
   "short_name": "Syllabix",
   "description": "Turn your syllabus into a schedule you can actually follow.",
-  "start_url": "/dashboard",
+  "start_url": "/login",
   "display": "standalone",
   "background_color": "#09090B",
   "theme_color": "#09090B",

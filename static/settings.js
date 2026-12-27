@@ -1,9 +1,10 @@
 /* Settings page controller.
  *
- * Every control in settings.html carries data-setting="<key>". This file keeps
- * a "draft" copy of all values, tracks what differs from the last saved copy,
- * validates, saves through POST /api/settings and keeps a handful of live
- * previews (theme, focus-cycle strip, summaries) in sync.
+ * Every control in settings.html carries data-setting="<key>". This file keeps a draft of all values, tracks what differs from the
+ * last saved copy, saves through POST /api/settings and keeps the previews in step. What is valid, the server alone knows.
+ *
+ * One section shows at a time: the one in the address, /settings#focus. The name of a row or a setting is an address as well,
+ * /settings#focus_sound. The search and "Changed by you" go through all sections at once.
  */
 (function () {
     "use strict";
@@ -13,15 +14,20 @@
     // ------------------------------------------------------------------
     const TEXT = window.SPText;                       // prefs.js: numbers, lengths and dates as on every page
     const boot = JSON.parse(document.getElementById("settings-data").textContent);
+    const DEFAULTS = boot.defaults;                  // of the settings that can go back to one: not the student's name, for example
     let server = Object.assign({}, boot.settings);   // last saved values
     const draft = Object.assign({}, boot.settings);  // what the controls show now
 
     const $ = (selector, root) => (root || document).querySelector(selector);
     const $$ = (selector, root) => Array.from((root || document).querySelectorAll(selector));
     const csrfToken = () => (document.querySelector('meta[name="csrf-token"]') || {}).content || "";
+    const pick = (from, keys) => Object.fromEntries(keys.map(key => [key, from[key]]));
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-    const controls = new Map();   // key -> element
-    $$("[data-setting]").forEach(el => controls.set(el.dataset.setting, el));
+    const main = $("#settingsMain"), shell = $("#settingsShell");
+    const controls = new Map();   // key -> element (the week has two keys)
+    const keysOf = el => el.dataset.setting.split(" ");
+    $$("[data-setting]").forEach(el => keysOf(el).forEach(key => controls.set(key, el)));
 
     let saving = false;
 
@@ -69,8 +75,8 @@
     // ------------------------------------------------------------------
     // Toasts and confirm dialog
     // ------------------------------------------------------------------
-    function toast(message, type) {
-        window.SPToast.show(message, { kind: type });
+    function toast(message, type, undo) {
+        window.SPToast.show(message, { kind: type, undo });
     }
 
     function confirmDialog({ title, body, okLabel, danger }) {
@@ -90,109 +96,106 @@
     // ------------------------------------------------------------------
     // Reading and writing controls
     // ------------------------------------------------------------------
+    const checkbox = {
+        read: el => el.checked,
+        write: (el, on) => { el.checked = Boolean(on); }
+    };
+    const choice = {                                 // a radiogroup of buttons
+        read: el => ($('[aria-checked="true"]', el) || { dataset: {} }).dataset.value,
+        write(el, value) {
+            const buttons = $$('[role="radio"]', el), wanted = buttons.find(button => button.dataset.value === String(value));
+            buttons.forEach(button => {
+                button.setAttribute("aria-checked", String(button === wanted));
+                button.tabIndex = button === (wanted || buttons[0]) ? 0 : -1;       // one stop in the tab order, also for an unknown value
+            });
+        }
+    };
+    const week = {                                   // work_days "0,1,2" and day_hours {"5": ["10:00", "18:00"]}, Monday = 0
+        days: el => $$("[data-day]", el).map(row => ({ day: row.dataset.day, row, kind: $("select", row), times: $$("input", row) })),
+        read(el, key) {
+            const days = week.days(el);
+            if (key === "work_days") return days.filter(d => d.kind.value !== "none").map(d => d.day).sort().join();
+            return Object.fromEntries(days.filter(d => d.kind.value === "own").map(d => [d.day, d.times.map(time => time.value)]));
+        },
+        write(el) {
+            week.days(el).forEach(({ day, kind, times }) => {
+                const own = draft.day_hours[day];
+                kind.value = !draft.work_days.split(",").includes(day) ? "none" : own ? "own" : "usual";
+                times.forEach((time, i) => { time.value = own ? own[i] : ""; });
+            });
+        }
+    };
+    const field = {
+        read: el => el.value.trim(),
+        write: (el, value) => { el.value = value; }
+    };
+    const kindOf = el => el.type === "checkbox" ? checkbox : el.matches(".week") ? week : el.matches('[role="radiogroup"]') ? choice : field;
+
     function readControl(key) {
+        const el = controls.get(key), value = kindOf(el).read(el, key);
+        return typeof server[key] === "number" && value !== "" ? Number(value) : value;
+    }
+
+    function writeControl(key) {
         const el = controls.get(key);
-        switch (el.dataset.kind) {
-            case "bool":
-                return el.checked;
-            case "group": {
-                const on = $('[role="radio"][aria-checked="true"]', el);
-                const value = on ? on.dataset.value : "";
-                return el.dataset.cast === "int" ? Number(value) : value;
-            }
-            case "int":
-                return el.value === "" ? "" : Number(el.value);
-            default:
-                return el.value;
-        }
+        kindOf(el).write(el, draft[key]);
     }
 
-    function writeControl(key, value) {
-        const el = controls.get(key);
-        if (!el) return;
-        switch (el.dataset.kind) {
-            case "bool":
-                el.checked = Boolean(value);
-                break;
-            case "group":
-                $$('[role="radio"]', el).forEach(button => {
-                    const selected = button.dataset.value === String(value);
-                    button.setAttribute("aria-checked", selected ? "true" : "false");
-                    button.tabIndex = selected ? 0 : -1;
-                });
-                // Keep at least one stop in the tab order even for an unknown value.
-                if (!$('[aria-checked="true"]', el)) {
-                    const first = $('[role="radio"]', el);
-                    if (first) first.tabIndex = 0;
-                }
-                break;
-            default:
-                el.value = value === null || value === undefined ? "" : String(value);
-        }
+    /** Other values for some settings, as if the student had put them in. They still have to be saved. */
+    function fill(values) {
+        Object.assign(draft, values);
+        Object.keys(values).forEach(key => {
+            if (!controls.has(key)) return;
+            writeControl(key);
+            clearErrors(rowOf(key));
+        });
+        refresh();
     }
 
-    function writeAll() {
-        controls.forEach((_, key) => writeControl(key, draft[key]));
-        refreshEverything();
-    }
-
-    const normalise = value => (typeof value === "string" ? value.trim() : value);
-    const isDirtyKey = key => String(normalise(draft[key])) !== String(normalise(server[key]));
-    const dirtyKeys = () => Array.from(controls.keys()).filter(isDirtyKey);
+    const isDirty = key => !same(draft[key], server[key]);
+    const isChanged = key => key in DEFAULTS && !same(draft[key], DEFAULTS[key]);
+    const dirtyKeys = () => [...controls.keys()].filter(isDirty);
+    const rowOf = key => controls.get(key).closest(".s-row");
+    const keysIn = root => $$("[data-setting]", root).flatMap(keysOf);
+    const changedRows = root => $$(".s-row", root).filter(row => keysIn(row).some(isChanged));         // one row is one setting to a student
+    const firstControl = row => $('a, button:not([tabindex="-1"]), input, select, textarea', $(".s-row-control", row));
 
     // ------------------------------------------------------------------
     // Errors
     // ------------------------------------------------------------------
+    /** key: a setting, whose row has a line for it, or a field of a form with a line of its own (data-error-for). */
     function showError(key, message) {
-        $$(`[data-error-for="${key}"]`).forEach(p => { p.textContent = message; p.hidden = false; });
-        const el = controls.get(key);
-        if (el) {
-            el.setAttribute("aria-invalid", "true");
-            const row = el.closest(".s-row");
-            if (row) row.classList.add("has-error");
-        }
+        const line = $(`[data-error-for="${key}"]`) || $(".field-error", rowOf(key)), el = controls.get(key);
+        line.textContent = message;
+        line.hidden = false;
+        if (!el) return;
+        rowOf(key).classList.add("has-error");
+        if (el.matches("input, select, textarea")) el.setAttribute("aria-invalid", "true");
     }
 
-    function clearError(key) {
-        $$(`[data-error-for="${key}"]`).forEach(p => { p.textContent = ""; p.hidden = true; });
-        const el = controls.get(key);
-        if (el) {
-            el.removeAttribute("aria-invalid");
-            const row = el.closest(".s-row");
-            if (row && !$$(".field-error:not([hidden])", row).length) row.classList.remove("has-error");
-        }
-    }
-
-    function clearAllErrors(root) {
-        $$(".field-error", root).forEach(p => { p.textContent = ""; p.hidden = true; });
-        $$(".has-error", root).forEach(row => row.classList.remove("has-error"));
+    function clearErrors(root) {
+        $$(".field-error", root).forEach(line => { line.textContent = ""; line.hidden = true; });
         $$("[aria-invalid]", root).forEach(el => el.removeAttribute("aria-invalid"));
+        [root, ...$$(".has-error", root)].forEach(el => el.classList.remove("has-error"));
     }
 
     // ------------------------------------------------------------------
-    // Derived UI (previews, summaries, dirty markers)
+    // Previews and summaries
     // ------------------------------------------------------------------
-    function num(value, fallback) {
-        const n = Number(value);
-        return Number.isFinite(n) && value !== "" ? n : fallback;
-    }
+    const positive = (value, fallback) => (value > 0 ? value : fallback);                   // while something else is typed
+    const minutesOf = hhmm => { const [h, m] = String(hhmm).split(":").map(Number); return h * 60 + m; };       // "" is not a number
 
-    function formatClock(hhmm, format) {
-        const match = /^(\d{2}):(\d{2})$/.exec(hhmm || "");
-        if (!match) return hhmm || "";
-        const h = Number(match[1]);
-        const m = match[2];
-        if (format === "24h") return `${match[1]}:${m}`;
-        return `${h % 12 === 0 ? 12 : h % 12}:${m} ${h < 12 ? "AM" : "PM"}`;
+    function clock(hhmm) {                           // in the format on this page, which needn't be saved yet
+        if (draft.time_format === "24h" || !hhmm) return hhmm;
+        const [h, m] = hhmm.split(":");
+        return `${h % 12 || 12}:${m} ${h < 12 ? "AM" : "PM"}`;
     }
 
     const NUMBER_WORDS = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
 
     function renderCycle() {
-        const focus = Math.max(1, num(draft.default_focus_mins, 25));
-        const short = Math.max(1, num(draft.break_mins, 5));
-        const long = Math.max(1, num(draft.long_break_mins, 15));
-        const every = Math.min(10, Math.max(2, Math.round(num(draft.long_break_every, 4))));
+        const focus = positive(draft.default_focus_mins, 25), short = positive(draft.break_mins, 5), long = positive(draft.long_break_mins, 15);
+        const every = Math.min(10, Math.max(2, Math.round(positive(draft.long_break_every, 4))));
 
         const segments = [];
         for (let i = 1; i <= every; i++) {
@@ -215,96 +218,53 @@
             `then a ${long}-minute long break. One full cycle takes ${TEXT.duration(total)}.`;
     }
 
+    /** When study may be planned on a day, as study_hours.windows has it: [[from, to]] in minutes. */
+    function hoursOf(day) {
+        if (!draft.work_days.split(",").includes(day)) return [];
+        const [from, to] = (draft.day_hours[day] || [draft.work_start, draft.work_end]).map(minutesOf);
+        const [restFrom, restTo] = [draft.rest_start, draft.rest_end].map(minutesOf);
+        const spans = restFrom < restTo ? [[from, Math.min(to, restFrom)], [Math.max(from, restTo), to]] : [[from, to]];
+        return spans.filter(([a, b]) => a < b);
+    }
+
+    function renderWeek() {
+        const peak = [draft.peak_start, draft.peak_end].map(minutesOf);
+        let total = 0;
+        const span = ([from, to], cls) => {
+            const el = document.createElement("i");
+            el.className = cls;
+            el.style.left = from / 14.4 + "%";
+            el.style.width = (to - from) / 14.4 + "%";
+            return el;
+        };
+        week.days($("#f-week")).forEach(({ day, row, kind }) => {
+            const spans = hoursOf(day), best = spans.map(([a, b]) => [Math.max(a, peak[0]), Math.min(b, peak[1])]).filter(([a, b]) => a < b);
+            total += spans.reduce((sum, [a, b]) => sum + b - a, 0);
+            row.dataset.kind = kind.value;
+            $(".week-hours", row).textContent = kind.value === "none" ? "Free" : `${clock(draft.work_start)} to ${clock(draft.work_end)}`;
+            $(".week-bar", row).replaceChildren(...spans.map(s => span(s, "")), ...best.map(s => span(s, "is-best")));
+        });
+        $("#weekScale").replaceChildren(...[0, 6, 12, 18, 24].map(hour => {
+            const el = document.createElement("span");
+            el.textContent = draft.time_format === "24h" ? hour : clock(`${hour % 24}:00`).replace(":00", "");
+            return el;
+        }));
+        $("#weekSummary").textContent = total ? `${TEXT.duration(total)} a week to plan in, and never more than ${TEXT.duration(positive(draft.max_daily_minutes, 240))} of it a day.`
+            : "There is no time left to plan study in.";
+    }
+
     function renderPlannerPreview() {
-        const priority = { 1: "high", 2: "medium", 3: "low" }[draft.default_priority] || "medium";
-        const subject = String(draft.default_subject || "General").trim() || "General";
-        $("#plannerPreview").textContent =
-            `A new task starts as ${priority} priority, about ${num(draft.default_task_minutes, 30)} minutes long, ` +
-            `due at ${formatClock(draft.default_due_time, draft.time_format)} under “${subject}”.`;
+        const priority = { 1: "high", 2: "medium", 3: "low" }[draft.default_priority];
+        $("#plannerPreview").textContent = `A new task starts as ${priority} priority, about ${TEXT.duration(positive(draft.default_task_minutes, 30))} long, ` +
+            `due at ${clock(draft.default_due_time)} under “${draft.default_subject || "General"}”.`;
     }
-
-    function renderWindowSummary() {
-        const el = $("#windowSummary");
-        const start = draft.work_start;
-        const end = draft.work_end;
-        if (!start || !end) { el.textContent = ""; return; }
-        if (start >= end) { el.textContent = "The finish time needs to be after the start time."; return; }
-        const [sh, sm] = start.split(":").map(Number);
-        const [eh, em] = end.split(":").map(Number);
-        const minutes = (eh * 60 + em) - (sh * 60 + sm);
-        el.textContent =
-            `Study blocks between ${formatClock(start, draft.time_format)} and ${formatClock(end, draft.time_format)} ` +
-            `(${TEXT.duration(minutes)}).`;
-    }
-
-    function renderAboutCount() {
-        const length = String(draft.ai_about || "").length;
-        $("#aboutCount").textContent = `${length} / 500 characters`;
-    }
-
-    function renderSwitchStates() {
-        $$("[data-switch-state]").forEach(label => {
-            const key = label.dataset.switchState;
-            label.textContent = draft[key] ? "On" : "Off";
-        });
-    }
-
-    function renderSoundControls() {
-        const on = Boolean(draft.sound_enabled);
-        $("#f-sound_volume").disabled = !on;
-        $("#testChime").disabled = !on;
-        $("#volumeOut").textContent = `${num(draft.sound_volume, 60)}%`;
-    }
-
-    function renderDirtyMarkers() {
-        const dirty = new Set(dirtyKeys());
-
-        $$(".s-row").forEach(row => {
-            const keys = $$("[data-setting]", row).map(el => el.dataset.setting);
-            row.classList.toggle("is-dirty", keys.some(key => dirty.has(key)));
-        });
-
-        $$("[data-nav]").forEach(link => {
-            const section = document.getElementById(link.dataset.nav);
-            const dot = $(".dirty-dot", link);
-            if (!section || !dot) return;
-            const hasDirty = $$("[data-setting]", section).some(el => dirty.has(el.dataset.setting));
-            dot.hidden = !hasDirty;
-        });
-
-        const tray = $("#saveTray");
-        tray.hidden = dirty.size === 0;
-        $("#saveTrayText").textContent =
-            `${dirty.size} unsaved change${dirty.size === 1 ? "" : "s"}`;
-        $("#saveBtn").disabled = saving;
-        $("#saveBtn").textContent = saving ? "Saving…" : "Save changes";
-        $("#discardBtn").disabled = saving;
-    }
-
-    function previewDisplayPrefs() {
-        if (window.AppTheme.get() !== draft.theme) window.AppTheme.set(draft.theme, { persist: false });          // the button at the top follows
-        window.AppPrefs.apply({ interface_size: draft.interface_size, reduce_motion: draft.reduce_motion });
-    }
-    /* The button at the top saves a theme by itself, so for this page it is the saved one. */
-    document.addEventListener("themechange", event => {
-        if (!event.detail.kept) return;
-        server.theme = draft.theme = event.detail.theme;
-        writeControl("theme", draft.theme);
-        refreshEverything();
-    });
 
     function renderTimezonePreview() {
-        const el = $("#tzPreview");
-        const zone = String(draft.timezone || "").trim();
+        const el = $("#tzPreview"), zone = draft.timezone;
         if (!zone) { el.textContent = ""; return; }
         try {
             const text = new Intl.DateTimeFormat("en-US", {
-                timeZone: zone,
-                weekday: "short",
-                hour: "numeric",
-                minute: "2-digit",
-                hour12: draft.time_format !== "24h",
-                timeZoneName: "short"
+                timeZone: zone, weekday: "short", hour: "numeric", minute: "2-digit", hour12: draft.time_format !== "24h", timeZoneName: "short"
             }).format(new Date());
             el.textContent = `It’s ${text} there right now.`;
         } catch (_) {
@@ -312,218 +272,249 @@
         }
     }
 
-    function renderMemberSince() {
-        const date = new Date(server.member_since);
-        $("#memberSince").textContent = isNaN(date.getTime())
-            ? "—"
-            : TEXT.date(date, { year: "numeric", month: "long", day: "numeric" });
+    /** What stands beside a control: On and Off, 60%, = 1 h 30 min, how much has been typed. */
+    function renderNotes() {
+        $$(".switch").forEach(label => { $(".switch-state", label).textContent = $("input", label).checked ? "On" : "Off"; });
+        $$(".range-line").forEach(line => {
+            const { value, min, max } = $("input", line);
+            line.style.setProperty("--filled", (value - min) / (max - min) * 100 + "%");
+            $("output", line).textContent = value + "%";
+        });
+        $$(".input-unit").forEach(box => {
+            const minutes = /^min/.test($("span", box).textContent) && Number($("input", box).value);
+            $("output", box).textContent = minutes >= 60 ? `= ${TEXT.duration(minutes)}` : "";
+        });
+        $("#aboutCount").textContent = `${draft.ai_about.length} / ${controls.get("ai_about").maxLength} characters`;
     }
 
-    function refreshEverything() {
+    // ------------------------------------------------------------------
+    // Marks: unsaved, changed, back to the default
+    // ------------------------------------------------------------------
+    /** The default of a setting as the page says it: "25 min", "Best Fit", "8:00 AM". Nothing for the week. */
+    function inWords(key) {
+        const el = controls.get(key), value = DEFAULTS[key];
+        if (typeof value === "boolean") return value ? "on" : "off";
+        if (typeof value === "object" || el.matches(".week")) return "";
+        const option = $$("option, [role=radio]", el).find(o => (o.dataset.value || o.value) === String(value));
+        if (option) return ($("span:last-child", option) || option).textContent.trim();
+        if (el.type === "range") return value + "%";
+        if (el.type === "number") return `${value} ${el.nextElementSibling.textContent}`;
+        return (el.type === "time" ? clock(value) : value) || "none";
+    }
+
+    function wayBack(row, keys) {
+        const words = [...new Set(keys.map(inWords))];
+        return "Back to " + (keys.length < 3 && words.every(Boolean) ? words.join($("[type=time]", row) ? " to " : ", ") : "how it was at first");
+    }
+
+    function renderMarks() {
+        const dirty = new Set(dirtyKeys());
+        $$(".s-row").forEach(row => {
+            const keys = keysIn(row), back = $(".s-row-back", row);
+            row.classList.toggle("is-dirty", keys.some(key => dirty.has(key)));
+            if (!back || (back.hidden = !keys.some(isChanged))) return;
+            back.title = wayBack(row, keys);
+            back.setAttribute("aria-label", `${$(".s-row-label", row).textContent}: ${back.title}`);
+        });
+        $$("[data-restore]").forEach(button => { button.disabled = !keysIn(scopeOf(button)).some(isChanged); });
+        $$("[data-nav]").forEach(link => {
+            const section = $(`[data-section="${link.dataset.nav}"]`);
+            $(".dirty-dot", link).hidden = !section || !keysIn(section).some(key => dirty.has(key));
+        });
+        $$("details", main).forEach(fold => {
+            const changed = changedRows(fold).length, count = $(".fold-count", fold);
+            count.hidden = !changed;
+            count.textContent = `${changed} changed`;
+        });
+        const changed = changedRows(main).length;
+        $("#changedCount").textContent = changed;
+        $("#onlyChanged").disabled = !changed && !onlyChanged();
+
+        $("#saveTray").hidden = dirty.size === 0;
+        $("#saveTrayText").textContent = TEXT.count(dirty.size, "unsaved change");
+        $("#saveBtn").disabled = $("#discardBtn").disabled = saving;
+        $("#saveBtn").textContent = saving ? "Saving…" : "Save changes";
+    }
+
+    /** Rows that only count while another setting is on, or is something. */
+    function renderNeeds() {
+        $$("[data-needs]").forEach(row => {
+            const [key, value] = row.dataset.needs.split("=");
+            row.classList.toggle("is-idle", value ? draft[key] !== value : !draft[key]);
+        });
+    }
+
+    let shown = {};                                  // the themes on this page, so that it sets them only when they change
+    function previewLook() {
+        window.AppPrefs.apply(draft);
+        const themes = pick(draft, ["theme", "night_theme"]);
+        if (same(themes, shown)) return;
+        shown = themes;
+        window.AppTheme.set(draft.theme, { persist: false });       // the button at the top follows
+    }
+    /* The button at the top saves a theme by itself, so for this page it is the saved one. */
+    document.addEventListener("themechange", event => {
+        if (!event.detail.kept) return;
+        server.theme = event.detail.theme;
+        fill({ theme: event.detail.theme });
+    });
+
+    function refresh() {
         renderCycle();
+        renderWeek();
         renderPlannerPreview();
-        renderWindowSummary();
-        renderAboutCount();
-        renderSwitchStates();
-        renderSoundControls();
         renderTimezonePreview();
-        renderDirtyMarkers();
-        previewDisplayPrefs();
-        updateNotifyStatus();
+        renderNotes();
+        renderNeeds();
+        renderMarks();
+        renderSound();
+        renderNotifyStatus();
+        previewLook();
     }
 
     // ------------------------------------------------------------------
     // Control events
     // ------------------------------------------------------------------
-    function onDraftChanged(key) {
-        draft[key] = readControl(key);
-        clearError(key);
-        if (key === "work_start" || key === "work_end") { clearError("work_start"); clearError("work_end"); }
-        refreshEverything();
+    function changed(el) {
+        keysOf(el).forEach(key => { draft[key] = readControl(key); });
+        clearErrors(el.closest(".s-row"));
+        refresh();
     }
 
-    controls.forEach((el, key) => {
-        if (el.dataset.kind === "group") {
-            const buttons = $$('[role="radio"]', el);
-            buttons.forEach((button, index) => {
-                button.addEventListener("click", () => {
-                    writeControl(key, button.dataset.value);
-                    onDraftChanged(key);
-                });
-                button.addEventListener("keydown", event => {
-                    const forward = ["ArrowRight", "ArrowDown"].includes(event.key);
-                    const backward = ["ArrowLeft", "ArrowUp"].includes(event.key);
-                    if (!forward && !backward) return;
-                    event.preventDefault();
-                    const next = buttons[(index + (forward ? 1 : -1) + buttons.length) % buttons.length];
-                    next.focus();
-                    next.click();
-                });
-            });
-        } else if (key === "notify_timer_end") {
-            el.addEventListener("change", handleNotifyToggle);
-        } else {
-            el.addEventListener(el.dataset.kind === "bool" ? "change" : "input", () => onDraftChanged(key));
+    new Set(controls.values()).forEach(el => {
+        if (kindOf(el) !== choice) {
+            el.addEventListener("input", el.id === "f-notify_timer_end" ? askForNotifications : () => changed(el));
+            return;
         }
+        const buttons = $$('[role="radio"]', el);
+        buttons.forEach((button, index) => {
+            button.addEventListener("click", () => {
+                choice.write(el, button.dataset.value);
+                changed(el);
+            });
+            button.addEventListener("keydown", event => {
+                const forward = ["ArrowRight", "ArrowDown"].includes(event.key);
+                const backward = ["ArrowLeft", "ArrowUp"].includes(event.key);
+                if (!forward && !backward) return;
+                event.preventDefault();
+                const next = buttons[(index + (forward ? 1 : -1) + buttons.length) % buttons.length];
+                next.focus();
+                next.click();
+            });
+        });
     });
 
-    // ------------------------------------------------------------------
-    // Validation before saving (mirrors the server so errors appear instantly)
-    // ------------------------------------------------------------------
-    function validateClient(keys) {
-        let ok = true;
-        keys.forEach(key => {
-            const el = controls.get(key);
-            if (el.dataset.kind === "int") {
-                const min = Number(el.min);
-                const max = Number(el.max);
-                const value = draft[key];
-                if (value === "" || !Number.isInteger(value) || value < min || value > max) {
-                    showError(key, `Enter a whole number from ${min} to ${max}.`);
-                    ok = false;
-                }
-            } else if (key === "email" && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(draft.email).trim())) {
-                showError(key, "Enter a valid email address.");
-                ok = false;
-            } else if (key === "default_subject" && !String(draft.default_subject).trim()) {
-                showError(key, "This can’t be empty.");
-                ok = false;
-            } else if (key === "timezone") {
-                try { new Intl.DateTimeFormat([], { timeZone: String(draft.timezone).trim() }); }
-                catch (_) { showError(key, "That time zone isn’t known."); ok = false; }
-            }
-        });
-        const startKey = keys.includes("work_start") || keys.includes("work_end");
-        if (startKey && draft.work_start >= draft.work_end) {
-            showError("work_end", "Finish time must be after the start time.");
-            ok = false;
-        }
-        return ok;
-    }
+    /* A day that gets hours of its own starts with the usual ones. (Before the listener above reads it: that one is on the whole week.) */
+    $$("#f-week select").forEach(select => select.addEventListener("input", () => {
+        const { kind, times } = week.days($("#f-week")).find(d => d.kind === select);
+        if (kind.value === "own" && !times[0].value) [times[0].value, times[1].value] = [draft.work_start, draft.work_end];
+    }));
 
-    function focusFirstError() {
-        const first = $(".s-row.has-error [data-setting], .s-row.has-error .field");
-        if (first) first.scrollIntoView({ block: "center" });
-        if (first && typeof first.focus === "function") first.focus({ preventScroll: true });
-    }
+    $$("[data-preset]").forEach(button => button.addEventListener("click", () => fill(JSON.parse(button.dataset.preset))));
+    const scopeOf = button => button.dataset.restore === "all" ? main : button.closest(".s-section");
+    $$("[data-restore]").forEach(button => button.addEventListener("click", () => {
+        const scope = scopeOf(button), count = changedRows(scope).length;
+        fill(pick(DEFAULTS, keysIn(scope).filter(isChanged)));
+        toast(`${TEXT.count(count, "setting")} went back to how ${count === 1 ? "it was" : "they were"} at first. Save to keep that.`);
+    }));
+    $$(".s-row-back").forEach(button => button.addEventListener("click", () => {
+        const row = button.closest(".s-row");
+        fill(pick(DEFAULTS, keysIn(row).filter(isChanged)));
+        firstControl(row).focus();                              // the button is gone
+    }));
 
     // ------------------------------------------------------------------
-    // Save / discard / reset
+    // Save and discard
     // ------------------------------------------------------------------
-    function adoptServerSettings(settings, keysToSync) {
-        server = Object.assign({}, settings);
+    /** The answer to a request that has sent some of the draft. What was changed again since then stays as it is. */
+    function adopt(settings, sent) {
+        server = settings;
         if ($("#loggedInAs")) $("#loggedInAs").textContent = settings.email || settings.username;
-        (keysToSync || Array.from(controls.keys())).forEach(key => { draft[key] = settings[key]; });
-
-        // Mirror display-related values into the global prefs used on other pages.
-        if (window.APP_PREFS) {
-            Object.keys(window.APP_PREFS).forEach(key => {
-                if (key in settings) window.APP_PREFS[key] = settings[key];
-            });
-        }
+        Object.keys(window.APP_PREFS).forEach(key => { if (key in settings) window.APP_PREFS[key] = settings[key]; });      // as other pages get them
+        fill(pick(settings, Object.keys(sent).filter(key => same(draft[key], sent[key]))));
     }
 
-    /** Whoever has the address can have the account, so a new one needs the password: then a window asks for it first, and calls
+    /* What Undo can't take back: the email to a new address, a chat that was deleted. */
+    const FINAL = ["email", "ai_keep_days"];
+
+    /** Whoever has the address can have the account, so the server wants the password for a new one: then a window asks for it, and calls
      *  this again. */
     async function save(password) {
-        if (saving) return;
-        const keys = dirtyKeys(), newAddress = keys.includes("email");
-        if (!keys.length) return;
+        const keys = dirtyKeys(), changes = pick(draft, keys), before = pick(server, keys), days = Number(draft.ai_keep_days);
+        if (saving || !keys.length) return;
+        if (keys.includes("ai_keep_days") && days && !password && !await confirmDialog({
+            title: `Delete chats that are older than ${days} days?`,
+            body: "Conversations without a message for so long are deleted now, for good, on every device. Tasks and events they created are kept.",
+            okLabel: "Save and delete"
+        })) return;
 
-        clearAllErrors($("#settingsMain"));
-        if (!validateClient(keys)) {
-            toast("Fix the highlighted settings, then save again.", "error");
-            focusFirstError();
-            return;
-        }
-
-        if (newAddress && !password) {
-            askForPassword(String(draft.email).trim());
-            return;
-        }
-
-        const changes = {};
-        keys.forEach(key => { changes[key] = typeof draft[key] === "string" ? draft[key].trim() : draft[key]; });
-
+        clearErrors(main);
         saving = true;
-        renderDirtyMarkers();
+        renderMarks();
         try {
-            const result = await api("/api/settings", newAddress ? { changes, password } : { changes });
-            adoptServerSettings(result.settings, keys);
-            writeAll();
-            if (newAddress) addressDialog.close();
-            toast(!newAddress ? (keys.length === 1 ? "Setting saved." : `${keys.length} settings saved.`)
-                : `Your address is ${server.email} now. ` + (result.confirmation_sent ? "Open the link we’ve sent there to confirm it." : "Please confirm it: the top of the next page has a link for that."),
-                  "success");
+            const result = await api("/api/settings", password ? { changes, password } : { changes });
+            adopt(result.settings, changes);
+            addressDialog.close();
+            if (keys.includes("email")) {
+                toast(`Your address is ${server.email} now. ` + (result.confirmation_sent ? "Open the link we’ve sent there to confirm it."
+                    : "Please confirm it: the top of the next page has a link for that."), "success");
+            } else {
+                toast(keys.length === 1 ? "Setting saved." : `${keys.length} settings saved.`, "success", keys.some(key => FINAL.includes(key)) ? null : () => putBack(before));
+            }
         } catch (error) {
-            if ((error.fields || {}).email_password) {       // the window stays, for another try
-                showError("email_password", error.fields.email_password);
-                $("#address-password").select();
+            if (error.fields.email_password) {
+                askForPassword(password && error.fields.email_password);
                 return;
             }
             addressDialog.close();
-            Object.entries(error.fields || {}).forEach(([key, message]) => {
-                if (controls.has(key)) showError(key, message);
-            });
+            const wrong = Object.keys(error.fields).filter(key => controls.has(key));
+            wrong.forEach(key => showError(key, error.fields[key]));
             toast(error.message, "error");
-            focusFirstError();
+            if (wrong.length) reveal($(".s-row.has-error", main));
         } finally {
             saving = false;
-            renderDirtyMarkers();
+            renderMarks();
+        }
+    }
+
+    async function putBack(before) {
+        try {
+            const now = pick(server, Object.keys(before));
+            adopt((await api("/api/settings", { changes: before })).settings, now);
+            toast("Undone.", "success");
+        } catch (error) {
+            toast(error.message, "error");
         }
     }
 
     const addressDialog = $("#addressDialog");
-    function askForPassword(address) {
-        $("#addressNew").textContent = address;
+    /** message: what was wrong with the one before. */
+    function askForPassword(message) {
+        if (message) {                                          // the window stays, for another try
+            showError("email_password", message);
+            $("#address-password").select();
+            return;
+        }
+        $("#addressNew").textContent = draft.email;
         $("#address-password").value = "";
-        clearError("email_password");
+        clearErrors(addressDialog);
         addressDialog.showModal();
     }
     $("#addressForm").addEventListener("submit", event => {
         event.preventDefault();
-        clearError("email_password");
+        clearErrors(addressDialog);
         const password = $("#address-password").value;
         if (password) save(password);
         else showError("email_password", "Enter your password.");
     });
-    $("#address-password").addEventListener("input", () => clearError("email_password"));
+    $("#address-password").addEventListener("input", () => clearErrors(addressDialog));
     $("#addressCancel").addEventListener("click", () => addressDialog.close());
 
-    function discard() {
-        controls.forEach((_, key) => { draft[key] = server[key]; });
-        clearAllErrors($("#settingsMain"));
-        writeAll();
-        toast("Changes discarded.");
-    }
-
-    async function resetSection(sectionId) {
-        const section = document.getElementById(sectionId);
-        const title = $("h2", section).textContent;
-        const approved = await confirmDialog({
-            title: `Restore the defaults for “${title}”?`,
-            body: "These settings go back to how they were at the beginning, and that is saved at once. The other sections stay as they are.",
-            okLabel: "Restore defaults",
-            danger: false
-        });
-        if (!approved) return;
-
-        try {
-            const result = await api("/api/settings/reset", { section: sectionId });
-            const sectionKeys = $$("[data-setting]", section).map(el => el.dataset.setting);
-            adoptServerSettings(result.settings, sectionKeys);
-            clearAllErrors(section);
-            writeAll();
-            toast(`“${title}” is back to the defaults.`, "success");
-        } catch (error) {
-            toast(error.message, "error");
-        }
-    }
-
     $("#saveBtn").addEventListener("click", () => save());
-    $("#discardBtn").addEventListener("click", discard);
-    $$("[data-reset-section]").forEach(button =>
-        button.addEventListener("click", () => resetSection(button.dataset.resetSection)));
+    $("#discardBtn").addEventListener("click", () => {
+        fill(pick(server, dirtyKeys()));
+        toast("Changes discarded.");
+    });
 
     window.addEventListener("beforeunload", event => {
         if (dirtyKeys().length) { event.preventDefault(); event.returnValue = ""; }
@@ -544,8 +535,7 @@
         try {
             const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
             if (!detected) throw new Error("none");
-            writeControl("timezone", detected);
-            onDraftChanged("timezone");
+            fill({ timezone: detected });
             toast(`Detected ${detected}. Save to keep it.`);
         } catch (_) {
             toast("Your browser doesn’t say which time zone this is. Please type it.", "error");
@@ -554,37 +544,35 @@
     setInterval(renderTimezonePreview, 30000);
 
     // ------------------------------------------------------------------
-    // Sound and notifications
+    // Sounds and notifications
     // ------------------------------------------------------------------
-    function playChime() {
-        const volume = Math.max(0, Math.min(100, num(draft.sound_volume, 60))) / 100;
-        if (!volume) { toast("The volume is at 0%."); return; }
-        try {
-            const Context = window.AudioContext || window.webkitAudioContext;
-            const ctx = new Context();
-            const start = ctx.currentTime;
-            [660, 880, 990].forEach((freq, i) => {
-                const osc = ctx.createOscillator();
-                const gain = ctx.createGain();
-                const t = start + i * 0.22;
-                osc.type = "sine";
-                osc.frequency.value = freq;
-                gain.gain.setValueAtTime(0.0001, t);
-                gain.gain.exponentialRampToValueAtTime(0.3 * volume + 0.0001, t + 0.03);
-                gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
-                osc.connect(gain);
-                gain.connect(ctx.destination);
-                osc.start(t);
-                osc.stop(t + 0.32);
-            });
-            setTimeout(() => ctx.close(), 1500);
-        } catch (_) {
-            toast("Your browser couldn’t play the sound.", "error");
-        }
-    }
-    $("#testChime").addEventListener("click", playChime);
+    $("#testChime").addEventListener("click", () => {
+        if (!draft.sound_volume) toast("The volume is at 0%.");
+        else if (!window.SPChime.play(draft.sound_volume, positive(draft.chime_times, 1))) toast("Your browser couldn’t play the sound.", "error");
+    });
 
-    function updateNotifyStatus() {
+    const ambient = new Audio(), listenButton = $("#testSound");
+    ambient.loop = true;
+    const listening = () => listenButton.getAttribute("aria-pressed") === "true";
+    const soundFile = () => `/static/audio/${draft.focus_sound === "none" ? "rain" : draft.focus_sound}.mp3`;      // (rain, to try the volume with)
+    function renderSound() {
+        ambient.volume = draft.focus_sound_volume / 100;
+        if (listening() && ambient.getAttribute("src") !== soundFile()) listen(true);
+    }
+    function listen(on) {
+        listenButton.setAttribute("aria-pressed", String(on));
+        listenButton.textContent = on ? "Stop" : "Listen";
+        if (!on) { ambient.pause(); return; }
+        ambient.src = soundFile();                              // not before: nobody else has to download it
+        ambient.play().catch(error => {
+            if (error.name === "AbortError") return;            // another sound, or Stop, before this one had begun
+            listen(false);
+            toast("That sound doesn’t play right now. Try another one.", "error");
+        });
+    }
+    listenButton.addEventListener("click", () => listen(!listening()));
+
+    function renderNotifyStatus() {
         const status = $("#notifyStatus");
         const toggle = controls.get("notify_timer_end");
         if (!("Notification" in window)) {
@@ -600,7 +588,7 @@
         status.textContent = messages[Notification.permission] || "";
     }
 
-    async function handleNotifyToggle() {
+    async function askForNotifications() {
         const toggle = controls.get("notify_timer_end");
         if (toggle.checked && "Notification" in window && Notification.permission !== "granted") {
             let permission = Notification.permission;
@@ -612,7 +600,7 @@
                 toast("Notifications aren’t allowed, so this stays off.", "error");
             }
         }
-        onDraftChanged("notify_timer_end");
+        changed(toggle);
     }
 
     // ------------------------------------------------------------------
@@ -629,10 +617,8 @@
 
     $("#pw-new").addEventListener("input", event => {
         $$("#pwRules li").forEach(item => item.classList.toggle("met", pwRules[item.dataset.rule](event.target.value)));
-        clearError("new_password");
     });
-    $("#pw-current").addEventListener("input", () => clearError("current_password"));
-    $("#pw-confirm").addEventListener("input", () => clearError("confirm_password"));
+    passwordForm.addEventListener("input", event => clearErrors(event.target.closest(".stack-item")));
 
     $("#pwToggle").addEventListener("click", event => {
         const show = event.currentTarget.getAttribute("aria-pressed") !== "true";
@@ -646,7 +632,7 @@
 
     passwordForm.addEventListener("submit", async event => {
         event.preventDefault();
-        ["current_password", "new_password", "confirm_password"].forEach(clearError);
+        clearErrors(passwordForm);
 
         const current = $("#pw-current").value;
         const next = $("#pw-new").value;
@@ -755,12 +741,11 @@
     const syncDeleteButton = () => {
         deleteSubmit.disabled = !(deleteConfirm.value.trim() === "DELETE" && (deletePassword.value || "optional" in deletePassword.dataset));
     };
-    deletePassword.addEventListener("input", () => { clearError("password"); syncDeleteButton(); });
-    deleteConfirm.addEventListener("input", () => { clearError("confirmation"); syncDeleteButton(); });
+    deleteForm.addEventListener("input", event => { clearErrors(event.target.closest(".stack-item")); syncDeleteButton(); });
 
     $("#deleteAccountBtn").addEventListener("click", () => {
         deleteForm.reset();
-        clearAllErrors(deleteForm);
+        clearErrors(deleteForm);
         syncDeleteButton();
         deleteDialog.showModal();
     });
@@ -768,7 +753,7 @@
 
     deleteForm.addEventListener("submit", async event => {
         event.preventDefault();
-        clearAllErrors(deleteForm);
+        clearErrors(deleteForm);
         deleteSubmit.disabled = true;
         try {
             const result = await api("/api/settings/delete-account", {
@@ -869,45 +854,94 @@
     });
 
     // ------------------------------------------------------------------
-    // Search
+    // One section at a time
     // ------------------------------------------------------------------
-    const searchInput = $("#settingsSearch");
-    const main = $("#settingsMain");
+    const sections = () => $$(".s-section", main);
 
-    function runSearch() {
-        const query = searchInput.value.trim().toLowerCase();
-        const tokens = query.split(/\s+/).filter(Boolean);
-        main.classList.toggle("is-searching", tokens.length > 0);
-        let anyVisible = false;
-
-        $$(".s-section").forEach(section => {
-            const heading = $("h2", section).textContent.toLowerCase();
-            const sectionMatches = tokens.length > 0 && tokens.every(token => heading.includes(token));
-            const items = $$(".s-row, .cycle, .s-preview, .usage-grid, .danger-zone", section);
-            let visibleCount = 0;
-
-            items.forEach(item => {
-                const haystack = (item.dataset.keywords || item.textContent).toLowerCase();
-                const match = !tokens.length || sectionMatches || tokens.every(token => haystack.includes(token));
-                item.hidden = !match;
-                if (match) visibleCount++;
-            });
-
-            section.hidden = tokens.length > 0 && visibleCount === 0;
-            if (!section.hidden) anyVisible = true;
-
-            const link = $(`[data-nav="${section.id}"]`);
-            if (link) link.classList.toggle("is-hidden", section.hidden);
-        });
-
-        $("#searchEmpty").hidden = anyVisible || !tokens.length;
-        $("#searchEmptyTerm").textContent = query;
+    /** No name: on a phone the list of all sections (settings.css), elsewhere the first one beside it. */
+    function show(name) {
+        const open = sections().find(section => section.dataset.section === name), section = open || sections()[0];
+        shell.dataset.open = open ? name : "";
+        sections().forEach(other => { other.hidden = other !== section; });
+        $$("[data-nav]").forEach(link => link.setAttribute("aria-current", String(link.dataset.nav === section.dataset.section)));
+        document.title = (open ? $("h2", open).textContent + " · " : "") + "Settings — Syllabix";
+        listen(false);
+        return section;
     }
 
-    searchInput.addEventListener("input", runSearch);
-    searchInput.addEventListener("keydown", event => {
-        if (event.key === "Escape") { searchInput.value = ""; runSearch(); searchInput.blur(); }
+    /** Where a setting is: its section, open at its row, with the focus on it. */
+    function reveal(row) {
+        stopFiltering();
+        history.replaceState(null, "", "#" + show(row.closest(".s-section").dataset.section).dataset.section);
+        const fold = row.closest("details");
+        if (fold) fold.open = true;
+        row.scrollIntoView({ block: "center" });
+        firstControl(row).focus({ preventScroll: true });
+        row.classList.remove("is-found");
+        void row.offsetWidth;                                   // so that it lights up again the next time
+        row.classList.add("is-found");
+    }
+
+    /** What the address says. */
+    function go(event) {
+        const name = location.hash.slice(1), row = name && $$(".s-row", main).find(r => r.dataset.row === name || keysIn(r).includes(name));
+        if (row) { reveal(row); return; }
+        stopFiltering();
+        const section = show(name);
+        if (!event) return;                                     // the page has just opened
+        window.scrollTo(0, 0);
+        $("h2", section).focus({ preventScroll: true });
+    }
+    window.addEventListener("hashchange", go);
+
+    // ------------------------------------------------------------------
+    // The search, and "Changed by you"
+    // ------------------------------------------------------------------
+    const searchInput = $("#settingsSearch"), changedButton = $("#onlyChanged");
+    const onlyChanged = () => changedButton.getAttribute("aria-pressed") === "true";
+
+    function filter() {
+        const words = searchInput.value.toLowerCase().split(/\s+/).filter(Boolean), filtering = words.length > 0 || onlyChanged();
+        const started = filtering && !shell.classList.contains("is-filtering");
+        let found = 0;
+        shell.classList.toggle("is-filtering", filtering);
+        sections().forEach(section => {
+            const changed = changedRows(section), title = $("h2", section).textContent.toLowerCase(), wholeSection = words.every(word => title.includes(word));
+            $$(".s-row", section).forEach(row => {
+                row.hidden = !(wholeSection || words.every(word => row.dataset.keywords.includes(word))) || (onlyChanged() && !changed.includes(row));
+            });
+            $$(".s-group", section).forEach(group => {
+                group.hidden = !$(".s-row:not([hidden])", group);
+                if (group.matches("details")) group.open = filtering;
+            });
+            const hits = $$(".s-row:not([hidden])", section).length;
+            found += hits;
+            section.hidden = !hits;
+            $(`[data-nav="${section.dataset.section}"]`).classList.toggle("is-hidden", !hits);
+        });
+        const status = $("#searchStatus"), what = words.length ? ` for “${searchInput.value.trim()}”` : "";
+        status.hidden = !filtering;
+        status.textContent = found ? `${TEXT.count(found, onlyChanged() ? "changed setting" : "setting")}${what}` :
+            onlyChanged() ? `Nothing${what} is changed.` : `Nothing matches${what.replace(" for", "")}. Try a broader word like “timer” or “password”.`;
+        if (!filtering) show(shell.dataset.open);
+        else if (started) window.scrollTo(0, 0);
+    }
+
+    function stopFiltering() {
+        searchInput.value = "";
+        changedButton.setAttribute("aria-pressed", "false");
+        if (shell.classList.contains("is-filtering")) filter();
+        renderMarks();
+    }
+
+    searchInput.addEventListener("input", filter);
+    searchInput.addEventListener("keydown", event => { if (event.key === "Escape") { stopFiltering(); searchInput.blur(); } });
+    changedButton.addEventListener("click", () => {
+        changedButton.setAttribute("aria-pressed", String(!onlyChanged()));
+        filter();
+        renderMarks();
     });
+    $("#railNav").addEventListener("click", stopFiltering);     // also when the address stays the same
 
     document.addEventListener("keydown", event => {
         const target = event.target;
@@ -924,36 +958,13 @@
     });
 
     // ------------------------------------------------------------------
-    // Section highlighting in the rail
-    // ------------------------------------------------------------------
-    function markCurrent(id) {
-        $$("[data-nav]").forEach(link =>
-            link.setAttribute("aria-current", link.dataset.nav === id ? "true" : "false"));
-    }
-
-    if ("IntersectionObserver" in window) {
-        const observer = new IntersectionObserver(entries => {
-            const visible = entries.filter(entry => entry.isIntersecting)
-                .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
-            if (visible) markCurrent(visible.target.id);
-        }, { rootMargin: "-20% 0px -65% 0px" });
-        $$(".s-section").forEach(section => observer.observe(section));
-    }
-    $$("[data-nav]").forEach(link =>
-        link.addEventListener("click", () => markCurrent(link.dataset.nav)));
-    markCurrent((window.location.hash || "#profile").slice(1));
-    window.addEventListener("load", () => setTimeout(() => document.documentElement.classList.add("is-open")));
-
-    // ------------------------------------------------------------------
     // Go
     // ------------------------------------------------------------------
-    writeAll();
-    renderMemberSince();
+    const since = new Date(server.member_since);
+    $("#memberSince").textContent = isNaN(since) ? "—" : TEXT.date(since, { year: "numeric", month: "long", day: "numeric" });
     loadUsage();
     loadCalendars();
     $$(".is-demo [data-own-account]").forEach(el => el.remove());      // everything above has what it needs, and the search won't find them
+    fill(pick(server, [...controls.keys()]));
+    go();
 })();
-
-
-
-

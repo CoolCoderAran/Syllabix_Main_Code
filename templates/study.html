@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="{{ user_prefs.theme if user_prefs.authenticated else '' }}">
+<html lang="en" {% include 'partials/look.html' %}>
 <head>
     <meta charset="UTF-8">
     {% include 'partials/head_icons.html' %}
@@ -140,7 +140,7 @@
                 </span>
             </div>
             <p class="fx-status" id="fxStatus" role="status" aria-live="polite"></p>
-            <p class="fx-keys" aria-hidden="true"><kbd>Space</kbd> pause · <kbd>M</kbd> mute · <kbd>Esc</kbd> exit full focus</p>
+            <p class="fx-keys key-hint" aria-hidden="true"><kbd>Space</kbd> pause · <kbd>M</kbd> mute · <kbd>Esc</kbd> exit full focus</p>
         </section>
 
         <aside class="fx-ctx" id="fxCtx" aria-label="Task context" hidden>
@@ -237,6 +237,7 @@
         </form>
     </div>
 
+    <script src="{{ url_for('static', filename='chime.js') }}"></script>
     <script src="{{ url_for('static', filename='study.js') }}"></script>
 </body>
 </html>

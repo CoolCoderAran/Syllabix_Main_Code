@@ -238,7 +238,7 @@
 /* ------------------------------------------------ tooltip + toast */
 .an-tip { position: fixed; z-index: 100; max-width: 280px; padding: 6px 9px; border-radius: 8px; pointer-events: none; font-size: 12px; line-height: 1.35;
           background: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border-strong); box-shadow: var(--shadow-pop); }
-.an-toast { position: fixed; right: 24px; bottom: 24px; z-index: 95; display: flex; align-items: center; gap: 12px; max-width: min(360px, calc(100vw - 32px));
+.an-toast { position: fixed; right: 24px; bottom: 24px; z-index: 95; display: flex; align-items: center; gap: 12px; max-width: min(360px, calc(var(--vw100) - 32px));
             padding: 12px 16px 12px 12px; border-radius: 14px; background: var(--bg-surface); border: 1px solid var(--border-strong); box-shadow: var(--shadow-pop);
             opacity: 0; transform: translateY(10px); transition: opacity 0.25s, transform 0.25s; }
 .an-toast.is-in { opacity: 1; transform: none; }

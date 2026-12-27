@@ -39,6 +39,7 @@ import rebalance
 import revisions
 import rules_api
 import scheduling_data
+import settings_store
 import syllabus_ingest
 import throttle
 import trust
@@ -126,12 +127,11 @@ def preferences(user_id):
     current = scheduling_data.get_prefs(conn, user_id)
     if request.method == "GET":
         return jsonify({"preferences": current, "velocity": scheduling_data.focus_velocity(conn, user_id)})
-    prefs, error = scheduling_data.validate_prefs(json_body(), current)
-    if error:
-        return api_error(error, "VALIDATION_ERROR", 400)
-    scheduling_data.save_prefs(conn, user_id, prefs)
-    conn.commit()
-    return jsonify({"success": True, "preferences": prefs})
+    changes = {key: value for key, value in json_body().items() if key in current and (value is not None or key == "semester_start_date")}
+    errors = settings_store.apply_changes(conn, user_id, changes)[1] if changes else {}
+    if errors:
+        return api_error(next(iter(errors.values())), "VALIDATION_ERROR", 400, fields=errors)
+    return jsonify({"success": True, "preferences": scheduling_data.get_prefs(conn, user_id)})
 
 
 @intelligence_bp.route("/calendars", methods=["GET"])
@@ -368,8 +368,7 @@ def ingest_preview(user_id):
     preview = syllabus_ingest.normalize_extraction(result.parsed, anchor, semester_start)
     preview["source_chars"] = len(text)
     if remember_semester:
-        prefs["semester_start_date"] = semester_start.isoformat()
-        scheduling_data.save_prefs(conn, user_id, prefs)
+        settings_store.store(conn, user_id, {"semester_start_date": semester_start.isoformat()})
     proposal_id = _store_proposal(conn, user_id, "ingest", preview)
     conn.commit()
     log_request(user_id, "ingest", "ok", model=result.model, latency_ms=timer.ms, usage=result.usage)

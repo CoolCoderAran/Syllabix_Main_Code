@@ -284,6 +284,121 @@ const beat = async (w, data) => { w.later(30000); const sent = await post(w, "he
     ok("...and nothing says Start focus meanwhile", $(d, "#startIt").hidden);
     ok("no script errors", !w.__errors.length && !d.__errors.length, [w.__errors, d.__errors]);
   }
+
+  /* ===== what the student has set (Settings → Focus timer) ===== */
+  {
+    const kind = (w) => $(w, ".fx-kind[aria-checked=true]").dataset.kind, length = (w) => shows(w).split(" | ").pop();
+    const names = (w) => $$(w, "#modeSelect option").map(o => o.textContent);
+    const w = load({ prefs: { default_focus_mins: 30, break_mins: 6, deepwork_mins: 80, deepwork_break: 20, quickburst_mins: 12, quickburst_break: 2, examcrunch_mins: 45, examcrunch_break: 9 } }); await settle(w);
+    ok("the timers have the lengths of the settings", names(w).slice(0, 4).join() === "Pomodoro: 30 min, 6 min break,Deep work: 80 min, 20 min break,Quick burst: 12 min, 2 min break,Exam crunch: 45 min, 9 min break", names(w));
+    for (const [timer, prefs, shown, is] of [["pomodoro", {}, "25:00", "pomodoro"], ["deepwork", { deepwork_mins: 80 }, "1:20:00", "pomodoro"], ["quickburst", {}, "15:00", "pomodoro"],
+                                             ["examcrunch", {}, "50:00", "pomodoro"], ["countdown", { countdown_mins: 35 }, "35:00", "countdown"], ["flowtime", {}, "00:00", "flowtime"]]) {
+      const v = load({ prefs: { focus_timer: timer, ...prefs }, storage: { sp_focus_kind: '"countdown"' } }); await settle(v);
+      ok(`opens with: ${timer}`, length(v) === shown && kind(v) === is, [length(v), kind(v)]);
+    }
+    const first = load(); await settle(first); $(first, '[data-kind="flowtime"]').click();
+    const again = load({ storage: remembered(first) }); await settle(again);
+    ok("opens with the one of last time if the student wants that", kind(again) === "flowtime", kind(again));
+    ok("no script errors", !w.__errors.length, w.__errors);
+  }
+  {
+    const w = load({ prefs: { extend_mins: 1, focus_full_view: false, timer_in_title: true } }), title = w.document.title; await settle(w);
+    ok("the button for more time says how much", text(w, "#fxPlus5") === "+1 min" && $(w, "#fxPlus5").title === "Add 1 minute");
+    await start(w);
+    ok("the full view stays away", !$(w, "body").classList.contains("fx-zen") && $(w, "#fxZenBtn").getAttribute("aria-pressed") === "false");
+    ok("the tab shows the time that is left", /^2[45]:\d\d focus — Syllabix$/.test(w.document.title), w.document.title);
+    $(w, "#fxPlus5").click();
+    const sent = await post(w, "extend"); sent.answer({ success: true, planned_minutes: 26, drift: null }); await settle(w);
+    ok("...and adds that much", sent.body.minutes === 1 && text(w, "#fxStatus") === "1 minute more. This session now takes 26 min.", [sent.body, text(w, "#fxStatus")]);
+    w.later(27 * MINUTE); (await post(w, "complete")).answer({ success: true, minutes: 26 }); await settle(w);
+    ok("...the tab has its name back afterwards", w.document.title === title, w.document.title);
+    const v = load(); await settle(v); await start(v);
+    ok("as it was: full view, and the tab keeps its name", $(v, "body").classList.contains("fx-zen") && v.document.title === title, v.document.title);
+  }
+  {
+    const asked = async (prefs) => {
+      const w = load({ prefs }); await settle(w); w.eval(`FX.task = ${JSON.stringify(API.with_task.task)}`); await start(w); w.later(25 * MINUTE);
+      (await post(w, "complete")).answer({ success: true, minutes: 25 }); await settle(w);
+      return !$(w, "#fxCheckin").hidden;
+    };
+    ok("after a session it asks how it went", await asked({}));
+    ok("...but not a student who doesn't want that", !(await asked({ focus_checkin: false })));
+    const warned = async (prefs) => {
+      const w = load({ prefs }); await settle(w); await start(w); w.later(30000);
+      (await post(w, "heartbeat")).answer({ success: true, drift: { drift: true, triggered: true, message: "Biology starts at 4:00 PM.", can_shift: true, conflict: { start: "x" } }, session: null }); await settle(w);
+      return !$(w, "#fxDrift").hidden;
+    };
+    ok("a session that runs into the next thing: it says so", await warned({}));
+    ok("...but not to a student who doesn't want that", !(await warned({ focus_overrun: false })));
+  }
+  {
+    const playing = (w) => $$(w, "audio").filter(a => !a.paused).map(a => a.id).join(), end = async (w) => { w.later(25 * MINUTE); (await post(w, "complete")).answer({ success: true, minutes: 25 }); await settle(w); };
+    const w = load({ prefs: { focus_sound: "rain", focus_sound_volume: 40 } }); await settle(w);
+    ok("silence until the session begins", playing(w) === "");
+    await start(w);
+    ok("the sound of the settings begins with it, as loud as set", playing(w) === "audioRain" && $(w, "#audioRain").volume === 0.4, [playing(w), $(w, "#audioRain").volume]);
+    await end(w);
+    ok("...and ends with it", playing(w) === "");
+    await start(w); $(w, '[data-sound="cafe"]').click(); await settle(w);
+    ok("another one can still be picked, at the same volume", playing(w) === "audioCafe" && $(w, "#audioCafe").volume === 0.4);
+    await end(w);
+    ok("...and that one stays, as it was picked by hand", playing(w) === "audioCafe");
+    const v = load({ prefs: { focus_sound: "rain" } }); await settle(v); $(v, '[data-sound="fire"]').click(); await settle(v); await start(v);
+    ok("a sound that plays already isn't replaced", playing(v) === "audioFire");
+    const s = load({ prefs: { focus_sound: "rain" } }); await settle(s); $(s, "#btnPrimary").click();
+    ok("it begins with the click itself, or Safari wouldn't play it", playing(s) === "audioRain" && s.__posts.length === 1, playing(s));
+    (await post(s, "start")).cut(); await settle(s);
+    ok("...and stops if there is no session after all", playing(s) === "" && /offline/.test(text(s, "#fxStatus")), [playing(s), text(s, "#fxStatus")]);
+  }
+  {
+    const chimes = async (prefs) => {
+      const w = load({ prefs: { sound_enabled: true, ...prefs } }), notes = []; let loudest = 0;
+      const setter = { setValueAtTime() {}, exponentialRampToValueAtTime(v) { loudest = Math.max(loudest, v); } };
+      w.AudioContext = class { constructor() { this.currentTime = 0; } createOscillator() { return { frequency: {}, connect() {}, start(t) { notes.push(t); }, stop() {} }; } createGain() { return { gain: setter, connect() {} }; } close() {} };
+      const tag = w.document.createElement("script"); tag.textContent = script("chime.js"); w.document.body.append(tag);
+      await settle(w); await start(w); w.later(25 * MINUTE); (await post(w, "complete")).answer({ success: true, minutes: 25 }); await settle(w);
+      ok("no script errors", !w.__errors.length, w.__errors);
+      return [notes.length, Math.round(loudest * 100) / 100, Math.max(0, ...notes) > 2];
+    };
+    ok("the chime rings once: three notes", (await chimes({ sound_volume: 60 })).join() === "3,0.18,false", await chimes({ sound_volume: 60 }));
+    ok("...or as often and as loud as the student wants", (await chimes({ sound_volume: 100, chime_times: 3 })).join() === "9,0.3,true", await chimes({ sound_volume: 100, chime_times: 3 }));
+    ok("...or not at all", (await chimes({ sound_enabled: false }))[0] === 0 && (await chimes({ sound_volume: 0 }))[0] === 0);
+  }
+  {
+    const wake = (w, refuse) => { w.__locks = []; Object.defineProperty(w.navigator, "wakeLock", { value: { request: async (what) => {
+      await nextTurn();                                                 // (browsers take a moment)
+      if (refuse) throw new Error("the battery is low"); const lock = { what, released: false, release() { this.released = true; } }; w.__locks.push(lock); return lock; } } }); };
+    const held = (w) => w.__locks.filter(l => !l.released).length;
+    const w = load({ prefs: { keep_awake: true } }); wake(w); await settle(w);
+    ok("the screen may go dark before the session", held(w) === 0);
+    await start(w);
+    ok("it stays on while the timer runs", held(w) === 1 && w.__locks[0].what === "screen");
+    come(w, false); await settle(w); come(w, true); await settle(w);
+    ok("...also after another tab was looked at", held(w) === 1, w.__locks);
+    w.later(MINUTE); await settle(w);
+    ok("...with one lock, not one for every second", held(w) === 1 && w.__locks.length === 2, w.__locks.length);
+    $(w, "#btnPause").click(); (await post(w, "pause")).answer({ success: true, paused_at: iso(Date.now()) }); await settle(w);
+    ok("a pause lets it go dark", held(w) === 0 && /^paused/.test(shows(w)), [held(w), shows(w)]);
+    $(w, "#btnPrimary").click(); (await post(w, "resume")).answer({ success: true, total_paused_seconds: 0 }); await settle(w);
+    w.eval("isRunning = false; updateButtonUI(); isRunning = true; updateButtonUI(); updateButtonUI(); isRunning = false; updateButtonUI();"); await settle(w);
+    ok("...also if that happens before the browser has answered", held(w) === 0, w.__locks);
+    w.eval("isRunning = true; updateButtonUI(); updateButtonUI();"); await settle(w);
+    ok("...and two reasons to ask are one lock", held(w) === 1, w.__locks);
+    const v = load(); wake(v); await settle(v); await start(v);
+    ok("nobody else's screen is kept on", v.__locks.length === 0);
+    const low = load({ prefs: { keep_awake: true } }); wake(low, true); await settle(low); await start(low);
+    ok("a browser that refuses doesn't stop the timer", /^running/.test(shows(low)) && !low.__errors.length, low.__errors);
+  }
+  {
+    const press = (w, key, code = "") => w.document.body.dispatchEvent(new w.KeyboardEvent("keydown", { key, code, bubbles: true, cancelable: true }));
+    const w = load({ prefs: { keyboard_shortcuts: false } }); await settle(w); await start(w);
+    press(w, " ", "Space"); await settle(w);
+    ok("without shortcuts the space bar doesn't pause", !w.__posts.some(p => /pause/.test(p.url)) && /^running/.test(shows(w)));
+    press(w, "Escape");
+    ok("...but Esc still leads out of the full view", !$(w, "body").classList.contains("fx-zen"));
+    const v = load(); await settle(v); await start(v); press(v, " ", "Space");
+    ok("with them it does", (await post(v, "pause")).url === "/focus/pause");
+  }
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })();

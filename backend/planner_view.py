@@ -31,6 +31,7 @@ import planner_nlp
 import revisions
 import scheduling_data
 import settings_store
+import study_hours
 import trust
 from ai_metrics import Timer, log_request
 from api import api_error, json_body, whole_number
@@ -160,14 +161,14 @@ def build_view(conn, user_id, tasks):
     tz = user_zone(conn, user_id)
     now = datetime.now(tz)
     today = now.date()
-    prefs = scheduling_data.get_prefs(conn, user_id)
+    settings = settings_store.get_settings(conn, user_id)
     blocks = _study_blocks(conn, user_id, tz, now, BLOCK_WINDOW_DAYS)
     rows, meta = _task_rows(conn, user_id, tasks, blocks, now)
 
     day_minutes = {}
     for _tid, s, e in blocks:
         day_minutes[s.date()] = day_minutes.get(s.date(), 0) + int((e - s).total_seconds() // 60)
-    cap = int(prefs.get("max_daily_minutes") or 240)
+    cap = settings["max_daily_minutes"]
     sustainable, sustainable_source = None, "default"
     try:   # Cognitive Engine v3: learned sustainable daily focus (75th pct of recent focus days)
         import telemetry_engine
@@ -182,7 +183,7 @@ def build_view(conn, user_id, tasks):
         days.append({"date": d.isoformat(), "label": "Today" if i == 0 else ("Tomorrow" if i == 1 else d.strftime("%a %b %d").replace(" 0", " ")),
                      "weekday": d.strftime("%a"), "scheduled_minutes": day_minutes.get(d, 0), "capacity_minutes": cap})
     courses = sorted({r["subject"] for r in rows if r["subject"] and not r["completed"]}, key=str.lower)
-    _shown, waiting = overdue.split(rows, today, {r["id"] for r in rows if r["next_block"]})
+    _shown, waiting = overdue.split(rows, today, {r["id"] for r in rows if r["next_block"]}, settings["late_days"])
     return {
         "tasks": rows,
         "waiting": waiting,
@@ -193,7 +194,7 @@ def build_view(conn, user_id, tasks):
         "today": today.isoformat(),
         "now_minutes": now.hour * 60 + now.minute,
         "tz": str(tz),
-        "semester_start": prefs.get("semester_start_date"),
+        "semester_start": settings["semester_start_date"] or None,
         "max_daily_minutes": cap,
         "sustainable_daily_minutes": sustainable,
         "sustainable_source": sustainable_source,
@@ -374,11 +375,12 @@ def parse_text_ai(user_id):
     allowed, rate_error = ai.check_rate_limit(user_id)
     if not allowed:
         return api_error(rate_error, "RATE_LIMITED", 429, parsed=local, source="local")
+    shown = ctx if settings_store.get_settings(conn, user_id)["ai_sees_tasks"] else {**ctx, "courses": [], "tasks": []}
     db.release_db()
     timer = Timer()
     try:
         result = openai_client.parse_structured(
-            [{"role": "system", "content": _ai_prompt(ctx)}, {"role": "user", "content": text}], ParsedTask)
+            [{"role": "system", "content": _ai_prompt(shown)}, {"role": "user", "content": text}], ParsedTask)
     except openai_client.AIRefusal as exc:
         log_request(user_id, "planner_parse", "refused", model=config.openai_model(),
                     latency_ms=timer.ms, usage=exc.usage)
@@ -453,9 +455,10 @@ class _RuleContext:
         self.tasks = {}
         if not self.bindings:
             return
-        tasks, events, existing, cfg, _meta = scheduling_data.load_inputs(conn, user_id, overrides={"horizon_days": 7})
+        tasks, events, existing, cfg, meta = scheduling_data.load_inputs(conn, user_id, overrides={"horizon_days": 7})
         self.cfg = cfg
         self.day0 = cfg.now.astimezone(cfg.tz).date()
+        self.hours = [study_hours.windows(meta["prefs"], (self.day0 + timedelta(days=d)).weekday()) for d in range(cfg.horizon_days)]
         self.now_abs = mcts_scheduler._to_abs(cfg.now, cfg, self.day0)
         self.to_abs = lambda dt: mcts_scheduler._to_abs(dt, cfg, self.day0)
         self.events = rule_events(events, cfg, self.day0, mcts_scheduler._to_abs)
@@ -502,10 +505,8 @@ class _RuleContext:
     def grid(self):
         cfg, out = self.cfg, []
         length = max(15, min(cfg.block_minutes, 120))
-        for d in range(7):
-            if (self.day0 + timedelta(days=d)).weekday() not in cfg.work_days:
-                continue
-            for m in range(cfg.work_start, cfg.work_end - length + 1, 60):
+        for d, hours in enumerate(self.hours):
+            for m in (m for first, last in hours for m in range(first, last - length + 1, 60)):
                 s = d * 1440 + m
                 if s >= self.now_abs:
                     out.append((s, s + length))
@@ -513,7 +514,7 @@ class _RuleContext:
 
 
 def _rule_findings(rc, tasks):
-    """What every rule makes of every task on a grid of candidate slots (hourly, working hours, next 7
+    """What every rule makes of every task on a grid of candidate slots (hourly, study hours, next 7
     days): ``(findings by task id, slots, whether MAX_RULE_EVALS cut it short)``. The Go sidecar does
     the evaluating when there is one."""
     grid, out = rc.grid(), {}

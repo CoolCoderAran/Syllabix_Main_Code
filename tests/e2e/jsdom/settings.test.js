@@ -11,14 +11,22 @@ const ok = (n, c, x) => { c ? pass++ : fail++; console.log((c ? "PASS " : "FAIL 
 const { heldPosts, pageClock, until, nextTurn } = require("./wait");
 const read = (name) => fs.readFileSync(OUT + name, "utf8");
 const API = JSON.parse(read("settings_api.json")), PAGES = { password: read("settings_page.html"), google: read("settings_google.html") };
-const SCRIPTS = ["theme-boot.js", "theme.js", "prefs.js", "shell.js", "toast.js", "settings.js"].map(f => fs.readFileSync(S + f, "utf8"));
+const SCRIPTS = ["theme-boot.js", "theme.js", "prefs.js", "shell.js", "shortcuts.js", "toast.js", "chime.js", "settings.js"].map(f => fs.readFileSync(S + f, "utf8"));
 
-function load(page = "password") {
+/** saved: what this student has saved already. at: the address behind #. dark: how the device looks */
+function load(page = "password", { saved = {}, at = "", dark = false } = {}) {
   const errors = [], vc = new VirtualConsole();
   vc.on("jsdomError", e => errors.push(e.message)); vc.on("error", e => errors.push(String(e)));
-  const w = new JSDOM(PAGES[page].replace(/<script src="[^"]*"><\/script>/g, ""), { runScripts: "outside-only", url: "http://localhost/settings", pretendToBeVisual: true, virtualConsole: vc }).window;
+  const html = PAGES[page].replace(/<script src="[^"]*"><\/script>/g, "")
+    .replace(/(<script type="application\/json" id="settings-data">)(.*?)(<\/script>)/s, (_all, a, json, z) => { const data = JSON.parse(json); Object.assign(data.settings, saved); return a + JSON.stringify(data) + z; })
+    .replace(/(<script type="application\/json" id="app-prefs">)(.*?)(<\/script>)/s, (_all, a, json, z) => a + JSON.stringify({ ...JSON.parse(json), ...saved }) + z);
+  const w = new JSDOM(html, { runScripts: "outside-only", url: "http://localhost/settings" + at, pretendToBeVisual: true, virtualConsole: vc }).window;
   w.__errors = errors;
-  w.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
+  w.matchMedia = (q) => ({ matches: q.includes("color-scheme: light") ? !dark : true, addEventListener() {}, removeEventListener() {} });
+  w.scrollTo = () => {};
+  w.Notification = { permission: "default", requestPermission: async () => w.Notification.permission = w.__noNews ? "denied" : "granted" };
+  w.HTMLMediaElement.prototype.play = function () { this.__plays = true; return w.__noSound ? Promise.reject(new Error("no sound")) : Promise.resolve(); };
+  w.HTMLMediaElement.prototype.pause = function () { this.__plays = false; };
   w.Element.prototype.scrollIntoView = function () {};
   Object.assign(w.HTMLDialogElement.prototype, { showModal() { this.open = true; }, close(value) { this.open = false; if (value !== undefined) this.returnValue = value; this.dispatchEvent(new w.Event("close")); } });      // jsdom has none
   heldPosts(w, (url) => url === "/api/settings/usage" ? API.usage : url === "/api/calendar/connections" ? API.connections : { error: "unexpected " + url });
@@ -30,11 +38,18 @@ const $ = (w, s) => w.document.querySelector(s), $$ = (w, s) => [...w.document.q
 const post = async (w) => { await until(() => w.__posts.length); return w.__posts.shift() || { url: "nothing was sent", body: { changes: {} }, answer() {}, cut() {} }; };
 const settle = async (w) => { await nextTurn(); await until(() => !w.__loading); await nextTurn(); await nextTurn(); };
 const type = (w, sel, text) => { const f = $(w, sel); f.value = text; f.dispatchEvent(new w.Event("input", { bubbles: true })); };
+const pick = (from, keys) => Object.fromEntries(keys.map(k => [k, from[k]]));
 const submit = (w, sel) => $(w, sel).dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true }));
 const toasts = (w) => $$(w, ".toast:not(.leaving)").map(t => t.querySelector(".toast-text").textContent);
 const pill = (w, theme) => { $(w, "#themeBtn").click(); $(w, `[data-theme-choice="${theme}"]`).click(); };
 const looks = (w) => [$(w, "#themeName").textContent, w.document.documentElement.dataset.theme, $(w, '#f-theme [aria-checked="true"]').dataset.value].join();
 const unsaved = (w) => !$(w, "#saveTray").hidden;
+const row = (w, key) => $(w, `[data-setting~="${key}"]`).closest(".s-row"), says = (w, key) => row(w, key).querySelector(".field-error").textContent;
+const put = (w, key, value) => { const f = $(w, "#f-" + key); if (f.type === "checkbox") f.click(); else if (f.matches("[role=radiogroup]")) f.querySelector(`[data-value="${value}"]`).click(); else type(w, "#f-" + key, value); };
+const holds = (w, key) => { const f = $(w, "#f-" + key); return f.type === "checkbox" ? f.checked : f.matches("[role=radiogroup]") ? f.querySelector("[aria-checked=true]").dataset.value : f.value; };
+const open = (w) => $$(w, ".s-section:not([hidden])").map(s => s.dataset.section).join();
+const visit = async (w, name) => { w.location.hash = name; w.dispatchEvent(new w.Event("hashchange")); await nextTurn(); };
+const back = (w, key) => row(w, key).querySelector(".s-row-back");
 const answer = (w, changes) => ({ success: true, settings: { ...API.settings, ...changes } });
 
 (async () => {
@@ -77,13 +92,16 @@ const answer = (w, changes) => ({ success: true, settings: { ...API.settings, ..
     let sent = await post(w);
     ok("other settings need no password", !box() && !("password" in sent.body) && sent.body.changes.display_name === "Maya R.");
     sent.answer(answer(w, { display_name: "Maya R." })); await settle(w);
-    type(w, "#f-email", ` ${API.saved.settings.email} `); $(w, "#saveBtn").click(); await nextTurn();
-    ok("a new address asks for the password first", box() && !w.__posts.length && $(w, "#addressNew").textContent === API.saved.settings.email);
+    type(w, "#f-email", ` ${API.saved.settings.email} `); $(w, "#saveBtn").click();
+    sent = await post(w);
+    ok("a new address is sent without its spaces", !box() && sent.body.changes.email === API.saved.settings.email && !("password" in sent.body), sent.body);
+    sent.answer(API.asked, 403); await until(box);
+    ok("...and the server wants the password first", box() && $(w, "#addressNew").textContent === API.saved.settings.email && $(w, '[data-error-for="email_password"]').hidden && toasts(w).join() === "Setting saved.", toasts(w));
     submit(w, "#addressForm"); await nextTurn();
     ok("...an empty one isn't sent", box() && !w.__posts.length && $(w, '[data-error-for="email_password"]').textContent === "Enter your password.");
     $(w, "#addressCancel").click();
     ok("...cancel keeps what was typed", !box() && unsaved(w) && $(w, "#f-email").value.trim() === API.saved.settings.email);
-    $(w, "#saveBtn").click(); type(w, field, "nope"); submit(w, "#addressForm");
+    $(w, "#saveBtn").click(); (await post(w)).answer(API.asked, 403); await until(box); type(w, field, "nope"); submit(w, "#addressForm");
     sent = await post(w);
     ok("...it goes along with the address", sent.body.password === "nope" && sent.body.changes.email === API.saved.settings.email, sent.body);
     sent.answer(API.wrong, 403); await settle(w);
@@ -92,9 +110,10 @@ const answer = (w, changes) => ({ success: true, settings: { ...API.settings, ..
     (await post(w)).answer({ ...API.saved, settings: { ...API.saved.settings, display_name: "Maya R." } }); await settle(w);
     ok("the right one: saved, and the page shows the new address everywhere", !box() && !unsaved(w) && $(w, "#loggedInAs").textContent === API.saved.settings.email);
     ok("...and says what comes next", toasts(w).pop() === `Your address is ${API.saved.settings.email} now. Open the link we’ve sent there to confirm it.`, toasts(w));
-    type(w, "#f-email", "taken@example.com"); $(w, "#saveBtn").click(); type(w, field, "right"); submit(w, "#addressForm");
+    ok("...without an Undo: the mail is on its way", !$$(w, ".toast:not(.leaving)").pop().querySelector(".toast-action"));
+    type(w, "#f-email", "taken@example.com"); $(w, "#saveBtn").click(); (await post(w)).answer(API.asked, 403); await until(box); type(w, field, "right"); submit(w, "#addressForm");
     (await post(w)).answer({ error: "Some settings need attention.", fields: { email: "That email is already used by another account." } }, 400); await settle(w);
-    ok("an address somebody else has: it says so at the field", !box() && $(w, '[data-error-for="email"]').textContent === "That email is already used by another account." && unsaved(w));
+    ok("an address somebody else has: it says so at the field", !box() && says(w, "email") === "That email is already used by another account." && unsaved(w), says(w, "email"));
     ok("no script errors", !w.__errors.length, w.__errors);
   }
   {
@@ -113,9 +132,6 @@ const answer = (w, changes) => ({ success: true, settings: { ...API.settings, ..
     ok("Google Calendar says when it was synced", $(w, "#gcalPill").textContent === "Connected" && /^Synced [A-Z][a-z]{2} \d+, \d+:\d\d (AM|PM)$/.test($(w, "#gcalDetail").textContent) && !$(w, "#gcalSync").hidden, $(w, "#gcalDetail").textContent);
     ok("the other calendars are listed, with what is wrong with them", $$(w, "#otherCalendars li").map(li => li.textContent).join() === "Canvas" + API.feed_error && $(w, "#otherCalendars li").classList.contains("is-off"), $(w, "#otherCalendars").textContent);
     ok("the use of the day", $(w, "#aiUsageText").textContent === "0 of 50 requests used today. You get new ones at midnight.");
-    $(w, '[data-reset-section="ai"]').click();
-    ok("restoring the defaults asks in a sentence", $(w, "#confirmTitle").textContent === "Restore the defaults for “Syllabix AI”?");
-    $(w, "#confirmDialog").close("cancel");
     for (const [what, removed, says] of [["completed-tasks", 3, "3 tasks deleted."], ["achievements", 1, "1 badge deleted."], ["chat-history", 0, "There was nothing to delete."]]) {
       $(w, `[data-clear="${what}"]`).click(); $(w, "#confirmDialog").close("ok");
       const sent = await post(w); sent.answer({ success: true, removed }); await until(() => toasts(w).includes(says));
@@ -137,6 +153,245 @@ const answer = (w, changes) => ({ success: true, settings: { ...API.settings, ..
     ok("...it stays until it is used", toasts(w).join() === says, toasts(w));
     $(w, "#saveBtn").click(); (await post(w)).answer({ error: "Again." }, 403, { "X-Page-Outdated": "1" }); await until(() => toasts(w).includes("Again."));
     ok("...and comes only once", toasts(w).filter(t => t === says).length === 1);
+  }
+
+  /* ===== one section at a time ===== */
+  {
+    const w = load(); await settle(w);
+    const names = $$(w, "[data-nav]").map(a => a.dataset.nav);
+    ok("without an address: the first section, and on a phone the list", open(w) === "profile" && $(w, "#settingsShell").dataset.open === "" && w.document.title === "Settings — Syllabix", open(w));
+    for (const name of names) {
+      await visit(w, "#" + name);
+      const title = $(w, `[data-section="${name}"] h2`);
+      ok(`#${name} opens its section and nothing else`, open(w) === name && $(w, "[data-nav][aria-current=true]").dataset.nav === name && w.document.title === title.textContent + " · Settings — Syllabix" && w.document.activeElement === title, [open(w), w.document.title]);
+    }
+    await visit(w, "");
+    ok("back to the list", $(w, "#settingsShell").dataset.open === "");
+    await visit(w, "#%E0%A4%A");
+    ok("an address that is none does no harm", open(w) === "profile");
+    ok("no script errors", !w.__errors.length, w.__errors);
+  }
+  {
+    let w = load("password", { at: "#extend_mins" }); await settle(w);
+    ok("the address of a setting: its section is open, and its fold", open(w) === "focus" && row(w, "extend_mins").closest("details").open && w.document.activeElement.id === "f-extend_mins" && w.location.hash === "#focus", [open(w), w.location.hash]);
+    w = load("password", { at: "#dashboard_show_streak" }); await settle(w);
+    ok("...also for one that shares its row", open(w) === "dashboard");
+  }
+
+  /* ===== every control: read, saved, and back ===== */
+  {
+    const w = load(); await settle(w);
+    const { settings, defaults } = JSON.parse($(w, "#settings-data").textContent), other = {};
+    ok("a new account has changed nothing", $(w, "#changedCount").textContent === "0" && $(w, "#onlyChanged").disabled && $$(w, ".s-row-back:not([hidden])").length === 0 && !unsaved(w), $(w, "#changedCount").textContent);
+    for (const key of Object.keys(defaults)) {
+      if (["work_days", "day_hours", "ai_keep_days"].includes(key)) continue;           // (they are looked at below)
+      const f = $(w, "#f-" + key), now = holds(w, key);
+      const choices = f.matches("select") ? [...f.options].map(o => o.value) : f.matches("[role=radiogroup]") ? [...f.querySelectorAll("[role=radio]")].map(b => b.dataset.value) : null;
+      const next = choices ? choices.find(c => c !== now) : f.type === "time" ? "13:15" : f.type === "date" ? "2027-01-11" : ["number", "range"].includes(f.type) ? String(Number(f.min) + (Number(now) === Number(f.min) ? Number(f.step) : 0)) : "Something else";
+      put(w, key, next); await nextTurn();
+      other[key] = f.type === "checkbox" ? !settings[key] : typeof settings[key] === "number" ? Number(next) : next;
+    }
+    const total = Object.keys(other).length, rows = new Set(Object.keys(other).map(key => row(w, key))).size, counted = () => $(w, "#changedCount").textContent;
+    ok("every one can be changed", $(w, "#saveTrayText").textContent === `${total} unsaved changes` && counted() === String(rows) && total > 85 && rows > 60, [$(w, "#saveTrayText").textContent, counted()]);
+    $(w, "#onlyChanged").click();
+    ok("...the list of them has as many as the button says", $(w, "#searchStatus").textContent === `${rows} changed settings`, [$(w, "#searchStatus").textContent, counted()]);
+    $(w, "#onlyChanged").click();
+    ok("...each says that it isn't saved, and has a way back", $$(w, ".s-row.is-dirty").length === $$(w, ".s-row-back:not([hidden])").length && $$(w, "[data-nav] .dirty-dot:not([hidden])").length === 8, [$$(w, ".s-row.is-dirty").length, $$(w, ".s-row-back:not([hidden])").length, $$(w, "[data-nav] .dirty-dot:not([hidden])").length]);
+    $(w, "#saveBtn").click();
+    let sent = await post(w);
+    ok("...and all of them are sent, as what they are", JSON.stringify(Object.entries(sent.body.changes).sort()) === JSON.stringify(Object.entries(other).sort()), Object.entries(sent.body.changes).filter(([k, v]) => other[k] !== v));
+    ok("...while it says so", $(w, "#saveBtn").disabled && $(w, "#saveBtn").textContent === "Saving…");
+    sent.answer(answer(w, other)); await until(() => toasts(w).includes(`${total} settings saved.`));
+    ok("saved: nothing is left to save, and they all count as changed", !unsaved(w) && counted() === String(rows) && toasts(w).join() === `${total} settings saved.`, toasts(w));
+    ok("...the other pages of this tab know it at once", w.APP_PREFS.calendar_view === other.calendar_view && w.APP_PREFS.message_seconds === other.message_seconds && !("ai_about" in w.APP_PREFS));
+    $$(w, ".toast-action").find(b => b.textContent === "Undo").click();
+    sent = await post(w);
+    ok("Undo sends what was there before", JSON.stringify(Object.entries(sent.body.changes).sort()) === JSON.stringify(Object.entries(pick(settings, Object.keys(other))).sort()), sent.body.changes);
+    sent.answer(answer(w, {})); await until(() => toasts(w).includes("Undone."));
+    ok("...and it is as it was", $(w, "#changedCount").textContent === "0" && !unsaved(w) && Object.keys(other).every(k => String(holds(w, k)) === String(settings[k])), Object.keys(other).filter(k => String(holds(w, k)) !== String(settings[k])));
+    ok("no script errors", !w.__errors.length, w.__errors);
+  }
+  {
+    const w = load(); await settle(w);
+    put(w, "extend_mins", "10"); $(w, "#saveBtn").click();
+    const sent = await post(w); put(w, "extend_mins", "12"); put(w, "late_days", "5");
+    sent.answer(answer(w, { extend_mins: 10 })); await settle(w);
+    ok("what is typed while it saves is kept", holds(w, "extend_mins") === "12" && holds(w, "late_days") === "5" && $(w, "#saveTrayText").textContent === "2 unsaved changes", [holds(w, "extend_mins"), $(w, "#saveTrayText").textContent]);
+    $(w, "#discardBtn").click();
+    ok("discard goes back to what is saved", holds(w, "extend_mins") === "10" && holds(w, "late_days") === "3" && !unsaved(w) && toasts(w).includes("Changes discarded."));
+  }
+
+  /* ===== back to the default ===== */
+  {
+    const w = load("password", { saved: { default_focus_mins: 50, work_start: "06:00", theme: "glass", typeface: "device", sound_enabled: false, day_hours: { 5: ["10:00", "18:00"] }, review_target: 95, ai_language: "es", deepwork_mins: 80, focus_sound: "rain", rest_start: "18:00", rest_end: "19:00" }, at: "#focus" }); await settle(w);
+    const label = (key) => back(w, key).title;
+    ok("the way back says where to", [label("default_focus_mins"), label("work_start"), label("theme"), label("typeface"), label("sound_enabled"), label("review_target"), label("ai_language"), label("deepwork_mins"), label("rest_start"), label("day_hours")].join("; ") ===
+      "Back to 25 min; Back to 8:00 AM to 10:00 PM; Back to Calm Obsidian; Back to Syllabix; Back to on; Back to 90%; Back to The one I write in; Back to 90 min focus, 15 min break; Back to none; Back to how it was at first",
+      [label("default_focus_mins"), label("work_start"), label("theme"), label("typeface"), label("sound_enabled"), label("review_target"), label("ai_language"), label("deepwork_mins"), label("rest_start"), label("day_hours")]);
+    ok("...to a screen reader with the name of the setting", back(w, "default_focus_mins").getAttribute("aria-label") === "Focus length: Back to 25 min");
+    back(w, "default_focus_mins").click();
+    ok("one goes back, and the focus stays there", holds(w, "default_focus_mins") === "25" && unsaved(w) && back(w, "default_focus_mins").hidden && w.document.activeElement.id === "f-default_focus_mins", w.document.activeElement.id);
+    $(w, '[data-restore="focus"]').click();
+    ok("a section goes back, the others stay", holds(w, "deepwork_mins") === "90" && holds(w, "sound_enabled") === true && holds(w, "work_start") === "06:00" && $(w, '[data-restore="focus"]').disabled, holds(w, "work_start"));
+    ok("...and says what it did", toasts(w).pop() === "3 settings went back to how they were at first. Save to keep that.", toasts(w));
+    $(w, '[data-restore="all"]').click();
+    ok("all of them", $(w, "#changedCount").textContent === "0" && holds(w, "theme") === "obsidian" && $(w, '[data-day="5"] select').value === "usual" && $(w, '[data-restore="all"]').disabled);
+    $(w, "#saveBtn").click();
+    const sent = (await post(w)).body.changes;
+    ok("...is saved like everything else", Object.keys(sent).length === 12 && JSON.stringify(sent.day_hours) === "{}" && !("display_name" in sent), sent);
+    ok("no script errors", !w.__errors.length, w.__errors);
+  }
+
+  /* ===== mistakes ===== */
+  {
+    const w = load("password", { at: "#planner" }); await settle(w);
+    put(w, "deepwork_mins", ""); put(w, "late_days", "99"); put(w, "default_subject", "Bio");
+    $(w, "#saveBtn").click();
+    const sent = await post(w);
+    ok("an empty number is sent as nothing, and the server says what is wrong", sent.body.changes.deepwork_mins === "" && sent.body.changes.late_days === 99);
+    sent.answer({ error: "Some settings need attention.", fields: { deepwork_mins: "Enter a whole number.", late_days: "Enter a number from 1 to 30." } }, 400); await settle(w);
+    ok("...at the settings, the first of them in sight", says(w, "late_days") === "Enter a number from 1 to 30." && says(w, "deepwork_mins") === "Enter a whole number." && open(w) === "planner" && w.document.activeElement.id === "f-late_days" && $(w, "#f-late_days").getAttribute("aria-invalid") === "true", [open(w), w.document.activeElement.id]);
+    ok("...and nothing is lost", $(w, "#saveTrayText").textContent === "3 unsaved changes" && toasts(w).pop() === "Some settings need attention.");
+    put(w, "late_days", "9");
+    ok("the message goes with the next change", says(w, "late_days") === "" && !$(w, "#f-late_days").hasAttribute("aria-invalid"));
+    $(w, "#saveBtn").click(); (await post(w)).answer({ error: "Some settings need attention.", fields: { deepwork_mins: "Enter a whole number." } }, 400); await settle(w);
+    ok("one in another section and in a fold: both open", open(w) === "focus" && row(w, "deepwork_mins").closest("details").open && w.location.hash === "#focus", open(w));
+    put(w, "sound_enabled"); put(w, "chime_times", "77");
+    ok("a setting that doesn't count now is out of the way", row(w, "chime_times").classList.contains("is-idle"));
+    $(w, "#saveBtn").click(); (await post(w)).answer({ error: "Some settings need attention.", fields: { chime_times: "Enter a number from 1 to 5." } }, 400); await settle(w);
+    ok("...but comes back with its mistake", row(w, "chime_times").classList.contains("has-error"));
+    $(w, "#saveBtn").click(); (await post(w)).cut(); await settle(w);
+    ok("no connection: everything stays as it is", unsaved(w) && toasts(w).pop() === "Syllabix can’t be reached. Check your connection.");
+    ok("no script errors", !w.__errors.length, w.__errors);
+  }
+
+  /* ===== the study week ===== */
+  {
+    const w = load(); await settle(w);
+    const day = (n) => $(w, `[data-day="${n}"]`), kind = (n, value) => { const s = day(n).querySelector("select"); s.value = value; s.dispatchEvent(new w.Event("input", { bubbles: true })); };
+    const time = (n, i, value) => { const f = day(n).querySelectorAll("input")[i]; f.value = value; f.dispatchEvent(new w.Event("input", { bubbles: true })); };
+    const bars = (n) => [...day(n).querySelectorAll(".week-bar i:not(.is-best)")].map(b => [parseFloat(b.style.left) * 14.4, parseFloat(b.style.width) * 14.4].map(Math.round).join("+")).join();
+    const best = (n) => [...day(n).querySelectorAll(".week-bar .is-best")].map(b => [parseFloat(b.style.left) * 14.4, parseFloat(b.style.width) * 14.4].map(Math.round).join("+")).join();
+    ok("every day has the usual hours", day(0).querySelector(".week-hours").textContent === "8:00 AM to 10:00 PM" && bars(0) === "480+840" && best(0) === "540+180" && $(w, "#weekSummary").textContent === "98 h a week to plan in, and never more than 4 h of it a day.", [bars(0), best(0), $(w, "#weekSummary").textContent]);
+    kind(6, "none");
+    ok("a day without study", bars(6) === "" && day(6).querySelector(".week-hours").textContent === "Free" && /^84 h/.test($(w, "#weekSummary").textContent), $(w, "#weekSummary").textContent);
+    kind(5, "own");
+    ok("a day with its own hours starts with the usual ones", [...day(5).querySelectorAll("input")].map(f => f.value).join() === "08:00,22:00" && day(5).dataset.kind === "own");
+    time(5, 0, "10:00"); time(5, 1, "14:00");
+    ok("...and shows what is typed", bars(5) === "600+240" && best(5) === "600+120", [bars(5), best(5)]);
+    put(w, "rest_start", "12:00"); put(w, "rest_end", "13:00");
+    ok("the free time is cut out of every day", bars(0) === "480+240,780+540" && bars(5) === "600+120,780+60", [bars(0), bars(5)]);
+    $(w, "#saveBtn").click();
+    const sent = await post(w);
+    ok("both halves of the week are sent", sent.body.changes.work_days === "0,1,2,3,4,5" && JSON.stringify(sent.body.changes.day_hours) === '{"5":["10:00","14:00"]}', sent.body.changes);
+    sent.answer({ error: "Some settings need attention.", fields: { day_hours: "Saturday: Finish time must be after the start time." } }, 400); await settle(w);
+    ok("a mistake in it is said below it", says(w, "day_hours") === "Saturday: Finish time must be after the start time." && w.document.activeElement.closest("[data-day]") !== null);
+    kind(5, "usual"); kind(5, "own");
+    ok("its hours come back when it gets its own again", [...day(5).querySelectorAll("input")].map(f => f.value).join() === "10:00,14:00");
+    back(w, "day_hours").click();
+    ok("the whole week goes back at once", bars(6) === "480+240,780+540" && day(5).dataset.kind === "usual");
+    $$(w, "[data-preset]").find(b => b.textContent === "After school").click();
+    ok("a preset fills several at once", holds(w, "work_start") === "15:30" && bars(0) === "930+360" && bars(6) === "600+120,780+300" && day(6).dataset.kind === "own", [bars(0), bars(6)]);
+    put(w, "time_format", "24h");
+    ok("times are in the chosen format", day(0).querySelector(".week-hours").textContent === "15:30 to 21:30" && $$(w, "#weekScale span").map(s => s.textContent).join() === "0,6,12,18,24", $$(w, "#weekScale span").map(s => s.textContent));
+    for (let n = 0; n < 7; n++) kind(n, "none");
+    ok("nothing left: it says so", $(w, "#weekSummary").textContent === "There is no time left to plan study in.");
+    ok("no script errors", !w.__errors.length, w.__errors);
+  }
+
+  /* ===== search, and what the student has changed ===== */
+  {
+    const w = load("password", { saved: { late_days: 7, focus_checkin: false, deepwork_mins: 80 } }); await settle(w);
+    const rows = () => $$(w, ".s-section:not([hidden]) .s-row:not([hidden])").filter(r => !r.closest("[hidden]")).map(r => r.dataset.row), status = () => $(w, "#searchStatus").hidden ? "" : $(w, "#searchStatus").textContent;
+    type(w, "#settingsSearch", "  Chime ");
+    ok("the search finds a setting by a word", rows().join() === "sound_enabled,sound_volume,chime_times" && status() === "3 settings for “Chime”", [rows(), status()]);
+    ok("...with its group and section, and no others", open(w) === "focus" && $$(w, ".s-group:not([hidden])").length === 1 && $$(w, "[data-nav]:not(.is-hidden)").map(a => a.dataset.nav).join() === "focus");
+    type(w, "#settingsSearch", "gray");
+    ok("...or by a word that isn't on the page", rows().join() === "accent", rows());
+    type(w, "#settingsSearch", "quick burst");
+    ok("...also in a fold", rows().join() === "focus_timer,quickburst_mins" && $(w, "details").open, rows());
+    type(w, "#settingsSearch", "calendar");
+    ok("the name of a section finds all of it", ["calendar_view", "event_minutes", "google"].every(r => rows().includes(r)));
+    type(w, "#settingsSearch", "qwertz");
+    ok("nothing found: it says so", rows().length === 0 && status() === "Nothing matches “qwertz”. Try a broader word like “timer” or “password”.", status());
+    $(w, "#settingsSearch").dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    ok("Esc ends the search", open(w) === "profile" && status() === "" && $(w, "#settingsSearch").value === "" && !$(w, "details").open);
+    $(w, "#onlyChanged").click();
+    ok("only what the student has changed", rows().join() === "late_days,focus_checkin,deepwork_mins" && status() === "3 changed settings" && open(w) === "planner,focus", [rows(), status()]);
+    type(w, "#settingsSearch", "deep");
+    ok("...and in that a word", rows().join() === "deepwork_mins" && status() === "1 changed setting for “deep”", [rows(), status()]);
+    type(w, "#settingsSearch", "newsletter");
+    ok("...or nothing", rows().length === 0 && status() === "Nothing for “newsletter” is changed.", status());
+    $(w, '[data-nav="focus"]').click(); await visit(w, "#focus");
+    ok("a section of the list ends both", open(w) === "focus" && $(w, "#onlyChanged").getAttribute("aria-pressed") === "false" && status() === "");
+    ok("a fold says how many are changed in it", $(w, ".fold-count").textContent === "1 changed" && !$(w, ".fold-count").hidden);
+    w.document.body.dispatchEvent(new w.KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true }));
+    ok("/ goes to the search", w.document.activeElement.id === "settingsSearch");
+    put(w, "late_days", "4"); w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "s", ctrlKey: true, bubbles: true, cancelable: true }));
+    ok("Ctrl S saves", (await post(w)).body.changes.late_days === 4);
+    ok("no script errors", !w.__errors.length, w.__errors);
+  }
+
+  /* ===== the look, before it is saved ===== */
+  {
+    const w = load("password", { dark: true }), html = w.document.documentElement; await settle(w);
+    put(w, "theme", "auto"); put(w, "night_theme", "midnight");
+    ok("“Like my device” shows what that is now", html.dataset.theme === "midnight" && !row(w, "night_theme").classList.contains("is-idle"), html.dataset.theme);
+    put(w, "accent", "pink"); put(w, "typeface", "readable"); put(w, "interface_size", "large"); put(w, "high_contrast"); put(w, "reduce_motion"); put(w, "keyboard_shortcuts");
+    ok("everything else, too", [html.dataset.accent, html.dataset.typeface, html.dataset.interfaceSize, html.dataset.highContrast, html.dataset.reduceMotion, html.dataset.keyboardShortcuts].join() === "pink,readable,large,true,true,false" && !w.__posts.length);
+    $(w, "#discardBtn").click();
+    ok("discarded: as before", html.dataset.theme === "obsidian" && [html.dataset.accent, html.dataset.typeface, html.dataset.interfaceSize, html.dataset.highContrast].join() === "theme,syllabix,default,false" && row(w, "night_theme").classList.contains("is-idle"));
+    const day = load("password", { saved: { theme: "auto" } }); await settle(day);
+    ok("by day it is Modern Light", day.document.documentElement.dataset.theme === "modern" && $(day, "#themeName").textContent === "Modern Light", day.document.documentElement.dataset.theme);
+  }
+
+  /* ===== sounds, messages, chats ===== */
+  {
+    const w = load(); await settle(w); w.__noNews = true;
+    put(w, "notify_timer_end"); await settle(w);
+    ok("notifications that the browser refuses stay off", !holds(w, "notify_timer_end") && !unsaved(w) && toasts(w).pop() === "Notifications aren’t allowed, so this stays off." && /^Notifications are blocked/.test($(w, "#notifyStatus").textContent));
+  }
+  {
+    const w = load("password", { saved: { focus_sound: "fire", focus_sound_volume: 30 } }), players = []; await settle(w);
+    const Player = w.HTMLMediaElement.prototype.play; w.HTMLMediaElement.prototype.play = function () { players.push([this.getAttribute("src"), this.volume].join(" ")); return Player.call(this); };
+    $(w, "#testSound").click(); await settle(w);
+    ok("Listen plays the chosen sound as loud as set", players.join() === "/static/audio/fire.mp3 0.3" && $(w, "#testSound").textContent === "Stop", players);
+    put(w, "focus_sound", "cafe"); await settle(w);
+    ok("...goes along with another choice", players.pop() === "/static/audio/cafe.mp3 0.3", players);
+    await visit(w, "#general");
+    ok("...and ends in another section", $(w, "#testSound").textContent === "Listen");
+    w.__noSound = true; $(w, "#testSound").click(); await settle(w);
+    ok("a sound that doesn't play: it says so", $(w, "#testSound").textContent === "Listen" && toasts(w).pop() === "That sound doesn’t play right now. Try another one.");
+    const rung = []; w.SPChime.play = (volume, times) => { rung.push([volume, times].join()); return rung.length < 2; };
+    put(w, "sound_volume", "80"); put(w, "chime_times", "3"); $(w, "#testChime").click();
+    ok("the chime can be tried as it is set", rung.join() === "80,3");
+    $(w, "#testChime").click();
+    ok("...without a sound device it says so", toasts(w).pop() === "Your browser couldn’t play the sound.");
+    put(w, "sound_volume", "0"); $(w, "#testChime").click();
+    ok("...at 0% as well", rung.length === 2 && toasts(w).pop() === "The volume is at 0%.");
+    ok("no script errors", !w.__errors.length, w.__errors);
+  }
+  {
+    const w = load("password", { saved: { message_seconds: 12 } }); await settle(w);
+    w.SPToast.show("Hello"); w.SPToast.error("Oh no"); w.pass(11900);
+    ok("messages stay as long as set", toasts(w).join() === "Hello,Oh no");
+    w.pass(200);
+    ok("...and then go, errors later", toasts(w).join() === "Oh no", toasts(w));
+    w.pass(7200);
+    ok("...", toasts(w).length === 0, toasts(w));
+  }
+  {
+    const w = load(); await settle(w);
+    put(w, "ai_keep_days", "30"); $(w, "#saveBtn").click(); await until(() => $(w, "#confirmDialog").open);
+    ok("chats that would be deleted: it asks first", $(w, "#confirmTitle").textContent === "Delete chats that are older than 30 days?" && !w.__posts.length);
+    $(w, "#confirmDialog").close("cancel"); await nextTurn();
+    ok("...no: nothing is saved, and the choice stays to be changed", !w.__posts.length && unsaved(w));
+    $(w, "#saveBtn").click(); await until(() => $(w, "#confirmDialog").open); $(w, "#confirmDialog").close("ok");
+    const sent = await post(w); sent.answer(answer(w, { ai_keep_days: "30" })); await until(() => toasts(w).length);
+    ok("...yes: saved, without an Undo that couldn't bring them back", sent.body.changes.ai_keep_days === "30" && toasts(w).join() === "Setting saved." && !$(w, ".toast-action"));
+    put(w, "ai_keep_days", "forever"); $(w, "#saveBtn").click();
+    ok("keeping them for longer needs no question", (await post(w)).body.changes.ai_keep_days === "forever" && !$(w, "#confirmDialog").open);
+    ok("no script errors", !w.__errors.length, w.__errors);
   }
 
   console.log(`\n${pass} passed, ${fail} failed`);

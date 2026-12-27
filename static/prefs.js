@@ -22,20 +22,16 @@
     }
     window.APP_PREFS = prefs;
 
+    /* What partials/look.html has written for the saved settings, for others: a preview, or a change that was just saved. */
+    var LOOK = ["night_theme", "accent", "typeface", "interface_size", "high_contrast", "reduce_motion", "keyboard_shortcuts"];
     function apply(p) {
-        if (!p) return;
-        if (p.authenticated && p.theme) {
-            // The account's saved theme wins over this browser's. Unknown/retired
-            // ids (e.g. "nordic") are ignored; the server already maps them.
-            var known = !window.AppTheme || window.AppTheme.isValid(p.theme);
-            if (known) {
-                root.setAttribute("data-theme", p.theme);
-                try { localStorage.setItem("appTheme", p.theme); } catch (_) { /* private mode */ }
-            }
-        }
-        root.setAttribute("data-interface-size", p.interface_size || "default");
-        root.setAttribute("data-reduce-motion", p.reduce_motion ? "true" : "false");
+        LOOK.forEach(function (key) { if (key in p) root.setAttribute("data-" + key.replace("_", "-"), String(p[key])); });
+        // The account's saved theme wins over this browser's. Unknown/retired ids (e.g. "nordic") are ignored; the server already maps them.
+        if (p.authenticated && p.theme && window.AppTheme && window.AppTheme.isValid(p.theme)) window.AppTheme.set(p.theme, { persist: false });
     }
+
+    /* How much larger than drawn everything is (hub.css). Whoever writes a place on the screen, such as the mouse's, into a style divides by it. */
+    function size() { return parseFloat(getComputedStyle(root).getPropertyValue("--size")) || 1; }
 
     function csrfToken() {
         var meta = document.querySelector('meta[name="csrf-token"]');
@@ -95,7 +91,7 @@
         number: function (n) { return Number(n).toLocaleString("en-US"); }
     };
 
-    window.AppPrefs = { apply: apply, save: save, formatTime: formatTime };
+    window.AppPrefs = { apply: apply, save: save, size: size, formatTime: formatTime };
     apply(prefs);
 })();
 

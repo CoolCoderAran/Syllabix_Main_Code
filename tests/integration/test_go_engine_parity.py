@@ -8,6 +8,7 @@ import json
 import random
 import socket
 import threading
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -18,6 +19,7 @@ import energy
 import engine_client
 import lisp_engine
 import mcts_scheduler
+import study_hours
 import symbolic_policy
 from lisp_engine import LispError, compile_program, validate_program
 from support.lisp_programs import programs, random_rule
@@ -283,6 +285,22 @@ def test_rebalance_and_rescue_over_http_use_the_sidecar(both, client, seed):
     for path, key in (("/api/intelligence/rebalance", "options"), ("/api/rescue/propose", "plans")):
         want, got = both(lambda: client.post(path, json={}).get_json())
         assert got["success"] and len(got[key]) and got.keys() == want.keys()
+
+
+def test_both_keep_to_the_hours_of_each_day(both, client, seed):
+    """An engine only knows one pair of hours for all days. What is closed on some comes as something on the calendar (study_hours.py)."""
+    changes = {"work_days": "0,1,2,3,5", "day_hours": {"2": ["18:00", "21:00"], "5": ["13:00", "16:00"]}, "rest_start": "12:00", "rest_end": "14:00", "max_daily_minutes": 600}
+    settings = client.post("/api/settings", json={"changes": changes}).get_json()["settings"]
+    for i in range(8):
+        seed.task(client.user_id, f"Task {i}", subject="Math", estimated_minutes=300, priority=1 + i % 3)
+    for path, key in (("/api/intelligence/rebalance", "options"), ("/api/rescue/propose", "plans")):
+        for answer in both(lambda: client.post(path, json={}).get_json()):
+            blocks = [tuple(datetime.fromisoformat(block[edge]) for edge in ("start", "end")) for plan in answer[key] for block in plan.get("option", plan)["blocks"]]
+            assert len(blocks) >= 10 and {start.weekday() for start, _end in blocks} <= {0, 1, 2, 3, 5}
+            assert key == "plans" or {2, 5} <= {start.weekday() for start, _end in blocks}                    # the days with their own hours aren't left out
+            for start, end in blocks:
+                begins = start.hour * 60 + start.minute
+                assert any(a <= begins and begins + (end - start).total_seconds() / 60 <= b for a, b in study_hours.windows(settings, start.weekday())), (path, start, end)
 
 
 # --------------------------------------------------------------------------- when things go wrong

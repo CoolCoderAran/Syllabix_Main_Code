@@ -19,6 +19,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 import overdue as late_tasks
+import study_hours
 import trust
 from scheduling_data import STUDY_BLOCK_SOURCES, task_deadline
 from timezones import clock, day_label, hour_label, minutes_of_day, to_local, utc_text
@@ -158,7 +159,7 @@ def _events_by_day(conn, user_id, tz, now, days, use_24h):
 
 
 def _timeline(events, work_start, work_end, now_min, use_24h):
-    """The hours that a day shows: the working hours, wider if something begins earlier or ends later that day."""
+    """The hours that a day shows: the study hours, wider if something begins earlier or ends later that day."""
     first = min([work_start] + [e["start_min"] for e in events if not e["went_on"]]) // 60
     last = -(-max([work_end] + [e["end_min"] for e in events]) // 60)          # ceil to the hour
     last = min(24, max(last, first + 6))
@@ -193,23 +194,25 @@ def fetch_active_tasks(conn, user_id):
 
 def build(conn, user_id, tz, now, settings, active_tasks):
     use_24h = settings["time_format"] == "24h"
-    work_start, work_end = minutes_of_day(settings["work_start"]), minutes_of_day(settings["work_end"])
-
     today = now.date()
     days = [today + timedelta(days=i) for i in range(7)]
+    hours = {d: study_hours.windows(settings, d.weekday()) for d in days}
+    usual = minutes_of_day(settings["work_start"]), minutes_of_day(settings["work_end"])
     now_min = now.hour * 60 + now.minute
     timed, whole = _events_by_day(conn, user_id, tz, now, days, use_24h)
 
     def free_minutes(day, lo, hi):
-        """Working time from ``lo`` to ``hi`` that no event takes."""
-        lo, hi = max(lo, work_start), min(hi, work_end)
-        return 0 if hi <= lo or any(e["busy"] for e in whole[day]) else hi - lo - busy_minutes(timed[day], lo, hi)
+        """Study hours from ``lo`` to ``hi`` that no event takes."""
+        if any(e["busy"] for e in whole[day]):
+            return 0
+        open_ = [(max(lo, start), min(hi, end)) for start, end in hours[day]]
+        return sum(end - start - busy_minutes(timed[day], start, end) for start, end in open_ if start < end)
 
     # ---- tasks -----------------------------------------------------------------
     views = [_task_view(t, tz, today, use_24h) for t in active_tasks]
     late = sorted((v for v in views if v["due_at"] and v["due_at"].date() < today), key=lambda v: (v["due_at"], v["priority"]))
     planned = late_tasks.planned_tasks(conn, user_id, now) if late else {}
-    waiting_ids = late_tasks.split([{**v, "completed": False} for v in late], today, planned)[1]
+    waiting_ids = late_tasks.split([{**v, "completed": False} for v in late], today, planned, settings["late_days"])[1]
     waiting = [v for v in late if v["id"] in waiting_ids]
     overdue = [v for v in late if v["id"] not in waiting_ids and planned.get(v["id"], today) == today]
     by_day = {d: [] for d in days}
@@ -221,7 +224,8 @@ def build(conn, user_id, tz, now, settings, active_tasks):
 
     week = []
     for i, d in enumerate(days):
-        timeline = _timeline(timed[d], work_start, work_end, now_min if i == 0 else None, use_24h)
+        first, last = (hours[d][0][0], hours[d][-1][1]) if hours[d] else usual
+        timeline = _timeline(timed[d], first, last, now_min if i == 0 else None, use_24h)
         first_min = timeline["first_min"]
         # What went on since yesterday and is over before the first hour shown stands above the hours.
         early = [e for e in timed[d] if e["went_on"] and e["end_min"] <= first_min]

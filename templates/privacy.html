@@ -19,7 +19,7 @@
 {% block title %}Privacy Policy{% endblock %}
 {% block description %}What Syllabix collects, how it is used, and the controls you have. Your syllabi, schedules, and voice transcripts are never sold or used to train public AI models.{% endblock %}
 {% block heading %}Privacy Policy{% endblock %}
-{% block version %}3.2{% endblock %}
+{% block version %}3.3{% endblock %}
 
 {% block related %}
 <a href="/terms" class="lg-btn">Read the Terms of Service</a>
@@ -45,7 +45,7 @@
 
 <h3>2.1 Account &amp; authentication data</h3>
 <ul>
-    <li><strong>Account details:</strong> username, email address, display name, time zone, and your profile and display preferences.</li>
+    <li><strong>Account details:</strong> username, email address, display name, time zone, and what you choose in your settings, such as your study hours and the look of the pages.</li>
     <li><strong>Credentials:</strong> your password, stored only as a salted hash. We never store or see your password in readable form.</li>
     <li><strong>Verification status:</strong> whether your email address has been verified, where email verification is enabled.</li>
     <li><strong>Google login</strong> (only if you choose “Continue with Google”): Google tells us your name, your email address, and the number of your Google Account. We ask for nothing else, and Google does not tell us your password. This login gives us no access to your Google Calendar: that is a separate permission (see 2.5).</li>
@@ -62,9 +62,9 @@
 
 <h3>2.3 Syllabix AI interaction data</h3>
 <ul>
-    <li><strong>Your messages</strong> to the Syllabix AI assistant and the task and calendar context sent with them so that it can plan accurately.</li>
+    <li><strong>Your messages</strong> to the Syllabix AI assistant and the task and calendar context sent with them so that it can plan accurately. In your settings you choose whether your tasks and deadlines, how full your week is, and your focus times are sent. Your study hours and what you write about yourself there (“About you”) are sent as well.</li>
     <li><strong>Request counts:</strong> we log the time of each AI request, including each use of the microphone in Syllabix AI, to enforce fair-use limits. The content is not part of these logs.</li>
-    <li><strong>Chat history:</strong> your conversations with the assistant (your messages and its replies) are stored in our database with your account, so that you can continue them on any device. You can delete one of them or all of them at any time (see Section 8).</li>
+    <li><strong>Chat history:</strong> your conversations with the assistant (your messages and its replies) are stored in our database with your account, so that you can continue them on any device. You can delete one of them or all of them at any time, or have old ones deleted automatically (see Section 8).</li>
 </ul>
 
 <h3 id="voice">2.4 Voice input (optional)</h3>
@@ -88,7 +88,7 @@
 <h3>2.6 Newsletter &amp; transactional email</h3>
 <ul>
     <li>If you subscribe to our newsletter, we store the email address you submit. If we send you email, we use an email delivery provider (for example, Resend) to do so.</li>
-    <li>Every marketing email will include a way to unsubscribe, and you can also ask us to remove you at any time (see Section 9). We send transactional messages, such as security or account notices, only when needed.</li>
+    <li>Every marketing email will include a way to unsubscribe. You can also switch the newsletter off in your settings or ask us to remove you at any time (see Section 9). We send transactional messages, such as security or account notices, only when needed.</li>
 </ul>
 
 <h3>2.7 Communications</h3>
@@ -173,7 +173,7 @@
 <h2 id="retention">8. Data Retention &amp; Deletion</h2>
 <p class="c"><span class="n">8.1</span><strong>While your account is active.</strong> We keep your account data and User Content for as long as your account remains active.</p>
 <p class="c"><span class="n">8.2</span><strong>Delete your account yourself.</strong> You can permanently delete your account from your account settings. You will be asked to confirm by typing DELETE and, if your account has a password, by entering it. Deletion removes your account, tasks, events, rules, focus history, notes, Syllabix AI conversations, preferences, connected calendars with their keys and passwords, and your newsletter subscription from our primary database. If you would rather we do it for you, contact us using Section 13 and we will verify your request and complete it.</p>
-<p class="c"><span class="n">8.3</span><strong>Items you delete along the way.</strong> Tasks and events you delete inside the app may be retained in a hidden state until your account is deleted. If you want something removed sooner, contact us. Syllabix AI conversations are not kept that way: the ones you delete in the assistant, or all at once in your account settings, are removed from our primary database immediately.</p>
+<p class="c"><span class="n">8.3</span><strong>Items you delete along the way.</strong> Tasks and events you delete inside the app may be retained in a hidden state until your account is deleted. If you want something removed sooner, contact us. Syllabix AI conversations are not kept that way: the ones you delete in the assistant, or all at once in your account settings, are removed from our primary database immediately. You can also choose there to keep conversations for only 90, 30, or 7 days after their last message. Older ones are then deleted when you open Syllabix AI, and at the latest when our server next starts.</p>
 <p class="c"><span class="n">8.4</span><strong>Backups and logs.</strong> Copies that exist only in provider-managed backups are overwritten in the ordinary backup cycle. We may retain limited records where needed to meet legal obligations, resolve disputes, or keep the Service secure.</p>
 <p class="c"><span class="n">8.5</span><strong>Disconnecting a calendar.</strong> When you remove a calendar (Google, Outlook, iCloud, or a calendar link) in the Service, we delete its access keys, password, or address from our database, and with them the events that came from it. What you made in Syllabix stays. You can also take the permission back in your Google, Microsoft, or Apple account.</p>
 <p class="c"><span class="n">8.6</span><strong>Voice recordings.</strong> We do not store them. A recording made in Syllabix AI is in our server’s memory only until AssemblyAI has answered. The text is stored only if you send it, as part of your chat history.</p>

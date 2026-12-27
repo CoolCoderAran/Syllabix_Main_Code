@@ -141,8 +141,8 @@ def test_guests_are_not_shown_what_they_cannot_use(guest, client):
     theirs, mine = guest.raw.get("/settings").get_data(as_text=True), client.raw.get("/settings").get_data(as_text=True)
     assert "is-demo" in theirs and "Logged in as" not in theirs and "@demo.invalid</strong>" not in theirs
     assert "settings-page is-demo" not in mine and "Logged in as" in mine
-    hidden = re.findall(r'(?:data-row|id)="([a-z_]+)"[^>]*data-own-account', theirs)
-    assert set(hidden) == {"username", "email", "member_since", "integrations", "security"}
+    hidden = re.findall(r'data-(?:row|section)="([a-z_]+)"[^>]*data-own-account', theirs)
+    assert set(hidden) == {"username", "email", "newsletter_subscribed", "member_since", "google", "calendars", "security", "delete_account"}
     assert 'data-demo="true"' in guest.raw.get("/calendar").get_data(as_text=True)
     assert 'data-demo="false"' in client.raw.get("/calendar").get_data(as_text=True)
 

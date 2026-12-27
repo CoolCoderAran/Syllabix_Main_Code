@@ -3,7 +3,7 @@
    ========================================================================== */
 
 .ai-body {
-    min-height: 100vh;
+    min-height: var(--vh100);
     display: flex;
     flex-direction: column;
 }
@@ -397,7 +397,7 @@
 /* ==========================================================================
    SYLLABIX POLISH — fit the chat inside the shared workspace shell
    ========================================================================== */
-.ws-ai .ws-main { height: 100vh; }
+.ws-ai .ws-main { height: var(--vh100); }
 .ws-ai .ws-page { display: flex; min-height: 0; max-width: none; padding-top: 20px; padding-bottom: 24px; }
 .ws-ai .ai-layout { flex: 1; min-height: 0; height: auto; max-width: none; padding: 0; gap: 20px; }
 
@@ -415,7 +415,7 @@
 
 /* Stacked layout (tablet / phone): the page scrolls, the chat keeps a comfortable fixed height */
 @media (max-width: 1100px) {
-    .ws-ai .ws-main { height: auto; min-height: 100vh; }
+    .ws-ai .ws-main { height: auto; min-height: var(--vh100); }
     .ws-ai .ai-layout { display: flex; flex-direction: column; gap: 16px; }
     .ws-ai .chat-card { height: min(72vh, 640px); min-height: 420px; flex: none; }
     .ws-ai .proposal-card { max-height: none; }

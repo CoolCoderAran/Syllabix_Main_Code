@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="{{ user_prefs.theme if user_prefs.authenticated else '' }}">
+<html lang="en" {% include 'partials/look.html' %}>
 <head>
     <meta charset="UTF-8">
     {% include 'partials/head_icons.html' %}
@@ -35,6 +35,9 @@
 {% macro battery(level) -%}
 <svg class="battery" viewBox="0 0 30 48" aria-hidden="true" focusable="false"><path d="M10 6V3a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v3z"/><rect class="battery-case" x="2.5" y="6.5" width="25" height="39" rx="6"/>{% for i in range(3) %}<rect{% if i > ('low', 'okay', 'high').index(level) %} class="is-empty"{% endif %} x="7" y="{{ 33 - 11 * i }}" width="16" height="8.5" rx="2.5"/>{% endfor %}</svg>
 {%- endmacro %}
+
+{# What the student has switched off in the settings. The scripts still find it. #}
+{% macro off(part) %}{% if not user_prefs['dashboard_show_' ~ part] %} hidden{% endif %}{% endmacro %}
 
 {# "1 h 15 min", with small units #}
 {% macro figure(minutes) -%}
@@ -121,7 +124,7 @@
                 <button type="button" class="btn btn-primary dict-send" id="dictSend">{{ icon('send') }} Add</button>
             </section>
 
-            {% if reset %}
+            {% if reset and user_prefs.dashboard_show_reset %}
             <!-- ------------------------------------------- last week, once a week -->
             <section class="reset-card" id="resetCard" aria-labelledby="resetTitle">
                 <div>
@@ -139,7 +142,7 @@
 
             <!-- -------------- the way to the panel: a tab at the edge of a wide screen, a row on others -->
             <button type="button" class="nudge{% if energy %} is-{{ energy.level }}{% endif %}{% if energy or not pending_tasks_count %} is-quiet{% endif %}"
-                    id="energyNudge" aria-controls="inspector" data-day="{{ today }}">
+                    id="energyNudge" aria-controls="inspector" data-day="{{ today }}"{{ off('energy') }}>
                 {{ battery(energy.level if energy else 'okay') }}
                 {% if energy %}<span class="nudge-answer">{{ energy.level | capitalize }} energy · {% if energy.minutes_left %}{{ energy.minutes_left | duration }}{% else %}nothing{% endif %} left today</span> <b class="nudge-answer">Change</b>
                 {% else %}<span class="nudge-tab">Energy today?</span><span class="nudge-row">How much energy do you have today?</span>{{ icon('chevron-right') }}
@@ -148,23 +151,23 @@
 
             <!-- ------------------------------------------------ five slim cards in one row -->
             <section class="metrics" aria-label="Today at a glance">
-                <div class="metric">
+                <div class="metric"{{ off('pending') }}>
                     <span class="metric-label">{{ icon('list-checks', 'ic ic-sm') }} <span>Pending<span class="wide-only"> tasks</span></span></span>
                     <span class="metric-value">{{ pending_tasks_count or 0 }}{% if estimated_workload_mins %}<small class="wide-only"> · {% if estimated_workload_mins < 60 %}{{ estimated_workload_mins }} min{% else %}{{ (estimated_workload_mins / 60) | round | int }} h{% endif %}</small>{% endif %}</span>
                 </div>
-                <div class="metric">
+                <div class="metric"{{ off('focus_today') }}>
                     <span class="metric-label">{{ icon('clock', 'ic ic-sm') }} <span>Focus<span class="wide-only"> today</span></span></span>
                     <span class="metric-value"><span class="wide-only metric-pair"><span>{{ figure(today_focus_mins) }}</span> <small>of {{ user_prefs.daily_goal_mins | duration }}</small></span><span class="slim-only">{{ today_focus_mins }}<small> min</small></span></span>
                 </div>
-                <div class="metric">
+                <div class="metric"{{ off('streak') }}>
                     <span class="metric-label">{{ icon('flame', 'ic ic-sm') }} Streak</span>
                     <span class="metric-value">{{ current_streak or 0 }}<small class="wide-only"> day{{ '' if current_streak == 1 else 's' }}</small></span>
                 </div>
-                <div class="metric">
+                <div class="metric"{{ off('events_today') }}>
                     <span class="metric-label">{{ icon('calendar-days', 'ic ic-sm') }} <span>Events<span class="wide-only"> today</span></span></span>
                     <span class="metric-value">{{ today_events_count or 0 }}</span>
                 </div>
-                <div class="metric">
+                <div class="metric"{{ off('completed') }}>
                     <span class="metric-label">{{ icon('circle-check', 'ic ic-sm') }} <span class="wide-only">Completed</span><span class="slim-only">Done</span></span>
                     <span class="metric-value">{{ (completion_rate or 0) | round | int }}<small>%</small></span>
                     <span class="bar" aria-hidden="true"><span style="width: {{ completion_rate or 0 }}%"></span></span>
@@ -238,7 +241,7 @@
                                 <p class="empty">Nothing on the calendar. Plenty of room to study.</p>
                                 {% endif %}
                                 {% else %}
-                                <p class="empty">Calendar events are hidden. Turn them on under Settings → Appearance.</p>
+                                <p class="empty">Calendar events are hidden. Turn them on under <a class="link" href="/settings#dashboard">Settings → Dashboard</a>.</p>
                                 {% endif %}
                             </div>
 
@@ -304,7 +307,7 @@
         </div>
 
         <!-- Energy today: one tap plans the day for it (backend/energy.py) -->
-        <section class="insp-section" id="energy" aria-labelledby="energyTitle">
+        <section class="insp-section" id="energy" aria-labelledby="energyTitle"{{ off('energy') }}>
             <div class="insp-title"><h3 id="energyTitle">{{ icon('zap', 'ic ic-sm') }} Energy today</h3></div>
             <p class="energy-ask" id="energyAsk">How much energy do you have today?</p>
             <div class="energy-levels" role="group" aria-labelledby="energyAsk">
@@ -321,7 +324,7 @@
         </section>
 
         <!-- 72-hour deadline pressure -->
-        <section class="insp-section" id="pressure" aria-labelledby="pressureTitle">
+        <section class="insp-section" id="pressure" aria-labelledby="pressureTitle"{{ off('pressure') }}>
             <div class="insp-title">
                 <h3 id="pressureTitle">{{ icon('gauge', 'ic ic-sm') }} Deadline pressure · 3 days</h3>
                 {% if pressure %}<span class="chip chip-{{ pressure.level }}">{{ pressure.label }}</span>{% endif %}
@@ -356,7 +359,7 @@
 
         <!-- Pacing advice (rule-based from the same context Syllabix AI sees) -->
         {% if terra %}
-        <section class="insp-section" aria-labelledby="pacingTitle" data-slot="pacing">
+        <section class="insp-section" aria-labelledby="pacingTitle" data-slot="pacing"{{ off('pacing') }}>
             <div class="insp-title">
                 <h3 id="pacingTitle">{{ icon('wand-sparkles', 'ic ic-sm') }} Pacing advice</h3>
                 <span class="chip chip-steady">{{ terra.study_mode_label }}</span>
@@ -367,7 +370,7 @@
         {% endif %}
 
         <!-- Focus velocity -->
-        <section class="insp-section" aria-labelledby="velocityTitle" data-slot="focus-velocity">
+        <section class="insp-section" aria-labelledby="velocityTitle" data-slot="focus-velocity"{{ off('velocity') }}>
             <div class="insp-title">
                 <h3 id="velocityTitle">{{ icon('activity', 'ic ic-sm') }} Focus · last 7 days</h3>
                 {% if velocity and velocity.delta_pct is not none %}
@@ -398,7 +401,7 @@
         </section>
 
         <!-- Next up -->
-        <section class="insp-section" id="nextUp" aria-labelledby="nextTitle">
+        <section class="insp-section" id="nextUp" aria-labelledby="nextTitle"{{ off('next_up') }}>
             <div class="insp-title"><h3 id="nextTitle">{{ icon('play', 'ic ic-sm') }} Next up</h3></div>
             {% if next_up_task %}
             <p class="next-title">{{ next_up_task.title }}</p>
@@ -420,6 +423,7 @@
             <p class="ai-text">{{ ai_suggestion_text }}</p>
         </section>
         {% endif %}
+        <p class="insp-empty">You’ve turned everything off that could be here. Pick what you want to see under <a class="link" href="/settings#dashboard">Settings → Dashboard</a>.</p>
     </aside>
 </div>
 

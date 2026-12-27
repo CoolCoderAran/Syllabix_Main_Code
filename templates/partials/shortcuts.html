@@ -6,6 +6,7 @@
             <h2 id="shortcutsTitle">Keyboard shortcuts</h2>
             <button type="button" class="icon-btn" id="shortcutsClose" aria-label="Close" autofocus><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-x"/></svg></button>
         </header>
+        {% if not user_prefs.keyboard_shortcuts %}<p class="kbd-off">You’ve turned the single letters and signs off. <a href="/settings#keyboard_shortcuts">Turn them on</a></p>{% endif %}
         <div class="kbd-groups">{% include 'partials/shortcut_groups.html' %}</div>
         {% if active_page != 'docs' %}<p class="kbd-foot">Quick-add and <code>/rule</code> examples are in the <a href="/docs">quick start guide</a>.</p>{% endif %}
     </div>

@@ -1,22 +1,17 @@
-"""Load scheduler inputs from PostgreSQL and manage scheduling preferences.
-
-Working hours are owned by settings_store (Settings -> AI: ``work_start``/``work_end``) so the
-assistant's prompt and the optimizer can never disagree; ``user_schedule_prefs`` only holds the
-scheduler-specific knobs (working days, peak hours, buffers, block size, daily cap, horizon,
-semester start).
-"""
+"""Load scheduler inputs from PostgreSQL. The student's preferences for them are settings like all others (settings_store.py,
+section "scheduling")."""
 from __future__ import annotations
 
 import hashlib
 import json
 import math
-import re
 from datetime import date, datetime, time, timedelta, timezone
 
 import settings_store
+import study_hours
 import telemetry_engine
 from mcts_scheduler import CalendarEvent, SchedulerConfig, TaskSpec
-from timezones import minutes_of_day, parse_day, parse_utc, user_zone, utc_text
+from timezones import minutes_of_day, parse_utc, user_zone, utc_text
 
 # Event sources that are Syllabix-owned study blocks ('ai' is what this repo's AI schedule
 # writes). Only these are ever moved or deleted by the optimizer; every other event is the user's.
@@ -24,21 +19,6 @@ STUDY_BLOCK_SOURCES = ("ai", "syllabix")
 # Tasks mirrored from external calendars are appointments, not work to schedule.
 EXCLUDED_TASK_SUBJECTS = ("Google Calendar",)
 
-DEFAULT_PREFS = {
-    "work_start": "08:00",
-    "work_end": "22:00",
-    "work_days": "0,1,2,3,4,5,6",
-    "peak_start": "09:00",
-    "peak_end": "12:00",
-    "buffer_minutes": 15,
-    "block_minutes": 50,
-    "max_daily_minutes": 240,
-    "horizon_days": 14,
-    "semester_start_date": None,
-}
-SCHEDULER_KEYS = ("work_days", "peak_start", "peak_end", "buffer_minutes", "block_minutes",
-                  "max_daily_minutes", "horizon_days", "semester_start_date")
-MIN_BUFFER_MINUTES = 10
 MAX_TASKS = 60
 
 # MCTS budget: 500-2000 iterations, 250-500 ms wall clock (whichever is hit first).
@@ -47,105 +27,10 @@ MIN_BUDGET_MS, MAX_BUDGET_MS, DEFAULT_BUDGET_MS = 250, 500, 400
 
 
 def get_prefs(conn, user_id):
-    prefs = dict(DEFAULT_PREFS)
-    profile = settings_store.get_ai_profile(conn, user_id)
-    for key in ("work_start", "work_end"):
-        if profile.get(key):
-            prefs[key] = str(profile[key])[:5]
-    row = conn.execute("SELECT * FROM user_schedule_prefs WHERE user_id = %s", (user_id,)).fetchone()
-    if row:
-        for key in SCHEDULER_KEYS:
-            if row[key] is not None:
-                prefs[key] = row[key]
-    if isinstance(prefs["semester_start_date"], date):
-        prefs["semester_start_date"] = prefs["semester_start_date"].isoformat()
-    return prefs
-
-
-def validate_prefs(data, current=None):
-    """Validate a (partial) prefs payload. Returns (prefs, error)."""
-    prefs = dict(current or DEFAULT_PREFS)
-    hhmm = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
-    for key in ("work_start", "work_end", "peak_start", "peak_end"):
-        if key in data and data[key] is not None:
-            value = str(data[key]).strip()
-            if not hhmm.match(value):
-                return None, f"{key} must be HH:MM (24-hour)."
-            prefs[key] = value
-    if minutes_of_day(prefs["work_end"]) - minutes_of_day(prefs["work_start"]) < 30:
-        return None, "Working hours must span at least 30 minutes."
-    if minutes_of_day(prefs["peak_end"]) <= minutes_of_day(prefs["peak_start"]):
-        return None, "Peak end must be after peak start."
-
-    if "work_days" in data and data["work_days"] is not None:
-        raw = data["work_days"]
-        items = raw if isinstance(raw, list) else str(raw).split(",")
-        try:
-            days = sorted({int(str(x).strip()) for x in items if str(x).strip() != ""})
-        except ValueError:
-            return None, "work_days must be weekday numbers (Monday = 0)."
-        if not days or any(d < 0 or d > 6 for d in days):
-            return None, "Pick at least one working day (Monday = 0 … Sunday = 6)."
-        prefs["work_days"] = ",".join(str(d) for d in days)
-
-    bounds = {
-        "buffer_minutes": (MIN_BUFFER_MINUTES, 120),
-        "block_minutes": (15, 180),
-        "max_daily_minutes": (30, 960),
-        "horizon_days": (1, 60),
-    }
-    for key, (lo, hi) in bounds.items():
-        if key in data and data[key] not in (None, ""):
-            try:
-                value = int(data[key])
-            except (TypeError, ValueError):
-                return None, f"{key} must be a whole number."
-            if not lo <= value <= hi:
-                if key == "buffer_minutes" and value < lo:
-                    return None, f"Buffer between blocks must be at least {MIN_BUFFER_MINUTES} minutes."
-                return None, f"{key} must be between {lo} and {hi}."
-            prefs[key] = value
-
-    if "semester_start_date" in data:
-        raw = data["semester_start_date"]
-        if raw in (None, ""):
-            prefs["semester_start_date"] = None
-        else:
-            try:
-                prefs["semester_start_date"] = parse_day(raw).isoformat()
-            except ValueError:
-                return None, "semester_start_date must be YYYY-MM-DD."
-    return prefs, None
-
-
-def save_prefs(conn, user_id, prefs):
-    """Persist prefs of :func:`validate_prefs`. Working hours go to settings_store; the rest to
-    user_schedule_prefs. Caller commits."""
-    profile = settings_store.get_ai_profile(conn, user_id)
-    hours = {k: prefs[k] for k in ("work_start", "work_end") if str(profile.get(k))[:5] != prefs[k]}
-    if hours:
-        settings_store.apply_changes(conn, user_id, hours)
-    conn.execute(
-        """INSERT INTO user_schedule_prefs
-               (user_id, work_days, peak_start, peak_end, buffer_minutes, block_minutes,
-                max_daily_minutes, horizon_days, semester_start_date, updated_at)
-           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-           ON CONFLICT (user_id) DO UPDATE SET
-               work_days = EXCLUDED.work_days,
-               peak_start = EXCLUDED.peak_start,
-               peak_end = EXCLUDED.peak_end,
-               buffer_minutes = EXCLUDED.buffer_minutes,
-               block_minutes = EXCLUDED.block_minutes,
-               max_daily_minutes = EXCLUDED.max_daily_minutes,
-               horizon_days = EXCLUDED.horizon_days,
-               semester_start_date = EXCLUDED.semester_start_date,
-               updated_at = EXCLUDED.updated_at""",
-        (
-            user_id, prefs["work_days"], prefs["peak_start"], prefs["peak_end"],
-            prefs["buffer_minutes"], prefs["block_minutes"], prefs["max_daily_minutes"],
-            prefs["horizon_days"], prefs["semester_start_date"], datetime.now(timezone.utc),
-        ),
-    )
+    """The settings that plans are made with. The start of the semester is None if there is none."""
+    settings = settings_store.get_settings(conn, user_id) or settings_store.defaults()
+    prefs = {key: settings[key] for key, spec in settings_store.SETTINGS.items() if spec["section"] == "scheduling"}
+    return {**prefs, "semester_start_date": prefs["semester_start_date"] or None}
 
 
 # ---------------------------------------------------------------------------
@@ -400,19 +285,22 @@ def load_inputs(conn, user_id, now=None, overrides=None):
         ))
         if is_study and r["planner_task_id"] and start >= now_utc:
             existing.append((r["planner_task_id"], start, end))
+    events += [CalendarEvent(id=study_hours.CLOSED_ID, start=start, end=end, title="Outside your study hours")
+               for start, end in study_hours.closed(prefs, now, horizon_days, prefs["buffer_minutes"])]
+    work_start, work_end, work_days = study_hours.widest(prefs)
 
     cfg = SchedulerConfig(
         tz=tz,
         now=now,
         horizon_days=horizon_days,
-        work_start=minutes_of_day(prefs["work_start"]),
-        work_end=minutes_of_day(prefs["work_end"]),
-        work_days=tuple(int(d) for d in str(prefs["work_days"]).split(",") if d.strip()),
+        work_start=work_start,
+        work_end=work_end,
+        work_days=work_days,
         peak_start=minutes_of_day(prefs["peak_start"]),
         peak_end=minutes_of_day(prefs["peak_end"]),
-        buffer_minutes=max(MIN_BUFFER_MINUTES, int(prefs["buffer_minutes"])),
-        block_minutes=int(prefs["block_minutes"]),
-        max_daily_minutes=int(prefs["max_daily_minutes"]),
+        buffer_minutes=prefs["buffer_minutes"],
+        block_minutes=prefs["block_minutes"],
+        max_daily_minutes=prefs["max_daily_minutes"],
         iterations=_clamp(overrides.get("iterations"), MIN_ITERATIONS, MAX_ITERATIONS, DEFAULT_ITERATIONS),
         time_budget_ms=_clamp(overrides.get("time_budget_ms"), MIN_BUDGET_MS, MAX_BUDGET_MS, DEFAULT_BUDGET_MS),
         seed=(user_id * 1_000_003 + day0.toordinal()) % (2 ** 31),

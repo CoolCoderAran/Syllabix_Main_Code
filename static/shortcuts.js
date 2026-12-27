@@ -1,5 +1,7 @@
 /* The "Keyboard shortcuts" window (partials/shortcuts.html). "?" opens and closes it on every signed-in page, and so
- * does any [data-shortcuts-open] button. Its content comes from guide.SHORTCUTS. */
+ * does any [data-shortcuts-open] button. Its content comes from guide.SHORTCUTS.
+ * Whoever switches the shortcuts off in the settings (voice control types single letters, for example) has none of a single letter or
+ * sign on any page. */
 (function () {
     "use strict";
     var dialog = document.getElementById("shortcuts");
@@ -17,6 +19,10 @@
     /* On window and in the capture phase, so that this runs before every page's own shortcuts: while the window is open,
      * "N" must not create an event behind it, and Esc must not close a second thing. (Esc itself is the browser's.) */
     window.addEventListener("keydown", function (e) {
+        if ((window.APP_PREFS || {}).keyboard_shortcuts === false && e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey && !isTyping(e.target)) {
+            e.stopPropagation();
+            return;
+        }
         var isHotkey = e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat;
         if (dialog.open) {
             e.stopPropagation();

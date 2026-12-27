@@ -66,7 +66,8 @@
 
 /* ---------------------------------------------------------------- metrics */
 /* Five slim cards, always in one row. */
-.metrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; container-type: inline-size; }
+.metrics { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; container-type: inline-size; }         /* as many as the student wants to see */
+.metrics:not(:has(> :not([hidden]))) { display: none; }
 .metric {
     position: relative; display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 11px 13px 12px; overflow: hidden; white-space: nowrap;
     background: var(--bg-surface); border: 1px solid var(--border-hairline); border-radius: 12px;
@@ -203,6 +204,8 @@
 /* -------------------------------------------------------------- inspector */
 .insp-head { display: flex; align-items: center; justify-content: space-between; padding: 26px 28px 22px; }
 .insp-head h2 { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; color: var(--text-primary); }
+.insp-empty { display: none; padding: 26px 28px; border-top: 1px solid var(--border-hairline); color: var(--text-muted); }
+.ws-inspector:not(:has(> .insp-section:not([hidden]))) .insp-empty { display: block; }
 .insp-section { padding: 26px 28px; border-top: 1px solid var(--border-hairline); display: flex; flex-direction: column; gap: 14px; }
 .insp-title { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .insp-title h3 { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--text-primary); }
