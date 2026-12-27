@@ -10,9 +10,10 @@ Until then, somebody may have set the account up with an address that isn't thei
   browser has shown is remembered (``remember``) until the password is entered next (``password_was_right``).
 * A new password by mail ends every other way into the account (``take_over``).
 
-One way back stays open on purpose. When an account gets a new address, the old one is sent a link that works for a week
-(app.restore_address), whatever has happened since. For somebody whose account was stolen it is the only way back, and a thief could
-end it with a new password by mail.
+One way back goes on working, whatever has happened since: the link that an old address gets when a new one has taken its place
+(app.restore_address). For somebody whose account was stolen it is the only one, and a thief could end it with a new password by mail.
+It can't be kept for an account that somebody else moves in to: a new address waits until whoever is logged in to the account has
+opened the link that went there (settings_store.take_new_address), so nobody can put an address there that they don't read.
 """
 from __future__ import annotations
 

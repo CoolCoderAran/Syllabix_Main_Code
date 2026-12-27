@@ -453,13 +453,39 @@
     // ------------------------------------------------------------------
     /** The answer to a request that has sent some of the draft. What was changed again since then stays as it is. */
     function adopt(settings, sent) {
+        const banner = $("#spvb");                              // it speaks of the address that waited until now
+        if (banner && (settings.email !== server.email || settings.new_email !== server.new_email)) banner.hidden = true;
         server = settings;
         if ($("#loggedInAs")) $("#loggedInAs").textContent = settings.email || settings.username;
         const name = settings.display_name || settings.username;                    // as partials/app_rail.html has it
         $(".rail-account-name").textContent = name;
+        showNewAddress();
         $(".rail-account .avatar").textContent = [...name][0].toUpperCase();
         Object.keys(window.APP_PREFS).forEach(key => { if (key in settings) window.APP_PREFS[key] = settings[key]; });      // as other pages get them
         fill(pick(settings, Object.keys(sent).filter(key => same(draft[key], sent[key]))));
+    }
+
+    /** An address that waits until the link that went there is opened. Until then the old one counts, and that is what the field shows. */
+    let watching = false;
+    function showNewAddress() {
+        const line = $("#newAddress");
+        if (!line) return;                                      // a guest, or somebody who logs in with Google and has no password yet
+        line.hidden = !server.new_email;
+        $("#newAddressIs").textContent = server.new_email;
+        if (!server.new_email || watching) return;
+        watching = true;
+        window.SPShell.keepFresh(lookAgain, lookAgain);
+    }
+
+    /** The link is opened in another tab, or on the phone. Whoever comes back here finds that it has worked, and not an old address to save. */
+    async function lookAgain() {
+        const before = server;
+        if (!before.new_email || saving) return;
+        try {
+            const { settings } = await api("/api/settings");
+            if (server !== before || saving) return;            // something was saved in the meantime
+            adopt(settings, pick(before, Object.keys(before).filter(key => !same(before[key], settings[key]))));
+        } catch (_) { /* no connection: the page stays as it is */ }
     }
 
     /* What Undo can't take back: the email to a new address, a chat that was deleted. */
@@ -483,7 +509,10 @@
             const result = await api("/api/settings", password ? { changes, password } : { changes });
             adopt(result.settings, changes);
             addressDialog.close();
-            if (keys.includes("email")) {
+            if (keys.includes("email") && server.new_email) {
+                toast(result.confirmation_sent ? `Open the link we’ve sent to ${server.new_email}. Then that’s your address.`
+                    : `Confirm ${server.new_email}, and it’s your address: the top of the next page has a link for that.`, "success");
+            } else if (keys.includes("email")) {
                 toast(`Your address is ${server.email} now. ` + (result.confirmation_sent ? "Open the link we’ve sent there to confirm it."
                     : "Please confirm it: the top of the next page has a link for that."), "success");
             } else {
@@ -537,6 +566,14 @@
     });
     $("#address-password").addEventListener("input", () => clearErrors(addressDialog));
     $("#addressCancel").addEventListener("click", () => addressDialog.close());
+    if ($("#keepAddress")) $("#keepAddress").addEventListener("click", async () => {
+        try {
+            adopt((await api("/api/settings", { changes: { email: server.email } })).settings, {});
+            toast(`Your address stays ${server.email}.`, "success");
+        } catch (error) {
+            toast(error.message, "error");
+        }
+    });
 
     $("#saveBtn").addEventListener("click", () => save());
     $("#discardBtn").addEventListener("click", () => {
@@ -1046,6 +1083,7 @@
     renderDevice();
     if (!window.APP_PREFS.demo) loadDevices();                  // (a guest has none)
     $$(".is-demo [data-own-account]").forEach(el => el.remove());      // everything above has what it needs, and the search won't find them
+    showNewAddress();
     fill(pick(server, [...controls.keys()]));
     go();
 })();

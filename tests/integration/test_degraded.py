@@ -75,7 +75,7 @@ def test_the_dashboard_without_knowing_whether_the_address_is_verified(student, 
         assert r.status_code == 200
         return "/resend-verification" in r.get_data(as_text=True)
     assert asks_to_verify()
-    times_out("SELECT email, email_verified FROM users")
+    times_out("SELECT email, email_verified, new_email FROM users")
     assert not asks_to_verify()
 
 

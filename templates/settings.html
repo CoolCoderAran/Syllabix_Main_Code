@@ -172,6 +172,8 @@
 {% set shell_title = 'Settings' %}
 {% set shell_sub = 'Set Syllabix up the way you study' %}
 {% include 'partials/page_open.html' %}
+{% set waits = address_to_confirm() %}
+{% set unconfirmed = waits and not waits.until_then %}
 
     <div class="settings-area">
     <div class="settings-shell" id="settingsShell">
@@ -217,6 +219,10 @@
                 {% call row('email', 'Email', 'Used for account recovery, reminders and the newsletter, never shared.', 'e-mail address contact', own_account=true) %}
                     {% if has_password %}
                     {{ text('email', type='email', autocomplete='email') }}
+                    <div class="hint-line" id="newAddress" hidden>
+                        <p class="hint" role="status">We’ve sent a link to <strong id="newAddressIs"></strong>. Open it in a browser where you’re logged in, and that’s your address. Until then it stays as it is.</p>
+                        <button type="button" class="sbtn sbtn-secondary" id="keepAddress">Keep the old one</button>
+                    </div>
                     {% else %}
                     <output class="static-value" id="f-email">{{ settings_data.email }}</output>
                     <p class="hint">To change it, set a password first, with <a href="/forgot-password">Forgot password</a>. You log in with Google, so this account has none yet.</p>
@@ -340,7 +346,7 @@
                         <option value="never">Never</option>
                     </select>
                     {% if not mail_ready %}<p class="hint">Syllabix can’t send mail at the moment.</p>
-                    {% elif email_unverified() %}<p class="hint">Only to an address that you’ve confirmed. The top of the page has a link for that.</p>{% endif %}
+                    {% elif unconfirmed %}<p class="hint">Only to an address that you’ve confirmed. The top of the page has a link for that.</p>{% endif %}
                 {% endcall %}
                 {% endcall %}
 
@@ -884,7 +890,11 @@
     <dialog id="addressDialog" class="dialog" aria-labelledby="addressTitle">
         <form class="dialog-body" id="addressForm" autocomplete="off" novalidate>
             <h3 id="addressTitle">Change your email address?</h3>
+            {% if mail_ready and not unconfirmed %}
+            <p>We’ll send a link to <strong id="addressNew"></strong>. Once you’ve opened it, emails about your account go there, also when you forget your password. Enter your password, so that we know it’s you.</p>
+            {% else %}
             <p>Emails about your account will go to <strong id="addressNew"></strong>, also when you forget your password. Enter your password, so that we know it’s you.</p>
+            {% endif %}
             <div class="stack-item">
                 <input type="text" name="username" value="{{ settings_data.username }}" autocomplete="username" hidden>
                 <label class="mini-label" for="address-password">Your password</label>
@@ -893,7 +903,7 @@
             </div>
             <div class="dialog-actions">
                 <button type="button" class="sbtn sbtn-quiet" id="addressCancel">Cancel</button>
-                <button type="submit" class="sbtn sbtn-primary" id="addressSubmit">Change address</button>
+                <button type="submit" class="sbtn sbtn-primary" id="addressSubmit">{{ 'Send the link' if mail_ready and not unconfirmed else 'Change address' }}</button>
             </div>
         </form>
     </dialog>

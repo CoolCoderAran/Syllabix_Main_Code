@@ -1,9 +1,16 @@
-Confirm your email address
+{% if new %}Confirm your new email address
+
+You want to use this address for your Syllabix account. Open this link in a browser where you're logged in, and that's your address from then on:
+
+{{ cta_url }}
+
+This link expires in 48 hours. Until you open it, your account keeps the address it has. If you haven't asked for this, somebody has mistyped theirs, and you can ignore this email.
+{% else %}Confirm your email address
 
 A Syllabix account uses this email address. Confirm it, so that we can reach you here about your account, for example if you ever forget your password:
 
 {{ cta_url }}
 
 This link expires in 48 hours. If you don't know Syllabix, somebody has mistyped their address, and you can ignore this email.
---
+{% endif %}--
 Syllabix. Built for students.

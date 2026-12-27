@@ -469,6 +469,12 @@ def _first_page(user_id):
     return "/" + settings_store.get_settings(db.get_db(), user_id)["start_page"]
 
 
+def _page_that_asked():
+    """...or back to the one that has just asked for it (verify_email). To be read before the login: the new session forgets it."""
+    asked = session.get("log_in_for")
+    return asked["page"] if asked and time.time() - asked["ts"] < 15 * 60 else None
+
+
 @app.route("/")
 def home():
     if has_account():
@@ -709,8 +715,9 @@ def login():
 
     throttle.release("login_id", identifier)
     ownership.password_was_right(conn, row["id"])           # before the new session forgets what this browser has shown
+    back = _page_that_asked()
     _start_session(row["id"], row["username"], row["session_version"])
-    first_page = _first_page(row["id"])
+    first_page = back or _first_page(row["id"])
     return jsonify({"success": True, "redirect": first_page}) if wants_json() else redirect(first_page)
 
 
@@ -933,17 +940,18 @@ def google_signin_callback():
     if user_id is None:
         return _google_fail("We couldn’t create your account. Please try again.")
 
+    back = _page_that_asked()
     _start_session(user_id, username, session_version)
-    return redirect(_first_page(user_id))
+    return redirect(back or _first_page(user_id))
 
 
 # ---------------------------------------------------------------------------
 # Email verification (deferred: never blocks access to the app)
 # ---------------------------------------------------------------------------
 
-def _verify_page(state, status=200):
+def _verify_page(state, status=200, email=None):
     return make_response(
-        render_template("verify_email.html", state=state,
+        render_template("verify_email.html", state=state, email=email,
                         logged_in=has_account()),
         status,
     )
@@ -957,15 +965,26 @@ def verify_email(token):
     if status != "ok":
         return _verify_page("invalid", 400)
 
-    conn = db.get_db()
+    conn, user_id = db.get_db(), get_authenticated_user_id()
+    moved = settings_store.take_new_address(conn, user_id, email)
+    if moved:
+        return _verify_page("moved", email=email)
+    if moved is None:
+        return _verify_page("taken", 409, email=email)
     row = conn.execute(
         """UPDATE users SET email_verified = TRUE, verified_by_owner = verified_by_owner OR id IS NOT DISTINCT FROM %s
             WHERE lower(email) = %s RETURNING verified_by_owner""",
-        (get_authenticated_user_id(), email),
+        (user_id, email),
     ).fetchone()
     conn.commit()
     if row is None:
-        return _verify_page("invalid", 400)
+        if conn.execute("SELECT 1 FROM users WHERE new_email = %s", (email,)).fetchone() is None:
+            return _verify_page("invalid", 400)
+        # An account waits for this address, but not the one that is open here. Only whoever can open it may finish that.
+        if has_account():
+            return _verify_page("another_account", 403, email=email)
+        session["log_in_for"] = {"page": request.path, "ts": int(time.time())}
+        return _verify_page("log_in", email=email)
     if not row["verified_by_owner"]:            # opened on another device, or by somebody who has never heard of this account
         ownership.remember(email)
     return _verify_page("ok")
@@ -982,13 +1001,13 @@ def resend_verification():
 
     conn = db.get_db()
     row = conn.execute(
-        "SELECT email, email_verified FROM users WHERE id = %s", (user_id,)
+        "SELECT email, email_verified, new_email FROM users WHERE id = %s", (user_id,)
     ).fetchone()
     if row is None or not row["email"]:
         if wants_json():
             return api_error("No email address on this account.", "NO_EMAIL", 400)
         return _verify_page("invalid", 400)
-    if row["email_verified"]:
+    if row["email_verified"] and not row["new_email"]:
         if wants_json():
             return jsonify({"success": True, "verified": True,
                             "message": "Your email is already verified."})
@@ -1003,7 +1022,7 @@ def resend_verification():
         response.headers["Retry-After"] = str(wait)
         return response
 
-    sent = email_service.send_verification_email(row["email"])
+    sent = email_service.send_verification_email(row["new_email"] or row["email"], new=bool(row["new_email"]))
     if wants_json():
         if not sent:
             return api_error("Email isn’t available right now. Please try again later.",
@@ -1014,24 +1033,27 @@ def resend_verification():
 
 @app.context_processor
 def inject_email_state():
-    """Lets any template (e.g. the dashboard) call ``email_unverified()``: the address that waits to be confirmed, or "".
+    """Lets any template (e.g. the dashboard) call ``address_to_confirm()``: the ``address`` that waits to be confirmed and, if it is a
+    new one, the address that counts ``until_then``. None if there is nothing to confirm.
 
     Lazy on purpose: the query only runs where a template actually calls it.
     """
-    def email_unverified():
+    def address_to_confirm():
         user_id = get_authenticated_user_id()
         if user_id is None or is_guest():
-            return ""
+            return None
         try:
             row = db.get_db().execute(
-                "SELECT email, email_verified FROM users WHERE id = %s", (user_id,)
+                "SELECT email, email_verified, new_email FROM users WHERE id = %s", (user_id,)
             ).fetchone()
         except Exception:
             db.get_db().rollback()
-            return ""
-        return row["email"] or "" if row and not row["email_verified"] else ""
+            return None
+        if row and row["new_email"]:
+            return {"address": row["new_email"], "until_then": row["email"]}
+        return {"address": row["email"], "until_then": None} if row and row["email"] and not row["email_verified"] else None
 
-    return {"email_unverified": email_unverified}
+    return {"address_to_confirm": address_to_confirm}
 
 
 @app.route("/restore-address/<token>", methods=["GET", "POST"])

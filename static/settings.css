@@ -301,6 +301,8 @@ select.field { cursor: pointer; }
 }
 
 .hint { margin: 0; font-size: 0.8rem; color: var(--text-muted); }
+.hint strong { color: var(--text-title); overflow-wrap: anywhere; }
+.hint-line { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .field-error { margin: 0; font-size: 0.82rem; font-weight: 600; color: var(--danger); }
 
 /* ---------- Switch ---------- */

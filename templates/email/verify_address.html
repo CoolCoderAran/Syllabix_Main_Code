@@ -1,12 +1,21 @@
 {% extends "email/base.html" %}
 {% from "email/_macros.html" import button %}
-{% block title %}Confirm your email address{% endblock %}
-{% block preheader %}One click, and “Forgot password” can reach you here.{% endblock %}
+{# new: the account has another address until this link is opened. Otherwise it is the only one it has. #}
+{% block title %}Confirm your {{ 'new ' if new }}email address{% endblock %}
+{% block preheader %}{{ 'Open the link where you’re logged in, and it’s done.' if new else 'One click, and “Forgot password” can reach you here.' }}{% endblock %}
 {% block heading %}Is this you?{% endblock %}
 {% block body %}
+{% if new %}
+<p style="margin:0 0 22px;">You want to use this address for your Syllabix account. Open this link in a browser where you&rsquo;re logged in, and that&rsquo;s your address from then on.</p>
+{% else %}
 <p style="margin:0 0 22px;">A Syllabix account uses this email address. Confirm it, so that we can reach you here about your account, for example if you ever forget your password.</p>
+{% endif %}
 {{ button(cta_url, 'Confirm this address') }}
 <p style="margin:0 0 6px;font-size:13px;">Or paste this link into your browser:</p>
 <p style="margin:0 0 22px;font-size:12px;word-break:break-all;"><a href="{{ cta_url }}" style="color:#C7D2FE;">{{ cta_url }}</a></p>
+{% if new %}
+<p style="margin:0;font-size:12px;color:#71717A;">This link expires in 48 hours. Until you open it, your account keeps the address it has. If you haven&rsquo;t asked for this, somebody has mistyped theirs, and you can ignore this email.</p>
+{% else %}
 <p style="margin:0;font-size:12px;color:#71717A;">This link expires in 48 hours. If you don&rsquo;t know Syllabix, somebody has mistyped their address, and you can ignore this email.</p>
+{% endif %}
 {% endblock %}
