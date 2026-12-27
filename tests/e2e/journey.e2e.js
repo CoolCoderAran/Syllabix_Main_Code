@@ -4,7 +4,7 @@
  * -> Rescue my week -> Syllabix AI and "Clear chat history" -> Analytics (heatmap, energy chart, badges), with zero
  * console errors throughout.
  *   node tests/e2e/journey.e2e.js <base-url> <email> <password>                                          */
-const { open, check, drain, api, finish } = require("./lib");
+const { open, check, drain, api, settled, finish } = require("./lib");
 const [base, email, password] = process.argv.slice(2);
 setTimeout(() => { console.log("FAIL watchdog: the journey hung"); process.exit(2); }, 240000).unref();
 
@@ -392,6 +392,28 @@ setTimeout(() => { console.log("FAIL watchdog: the journey hung"); process.exit(
     check("all 12 achievement badges render", (await page.locator("#anBadgeGroups .an-badge, #anBadgeGroups [data-badge]").count()) >= 12);
     check("the focus KPI shows the finished session", /\d/.test(await page.locator("#kpiFocus").innerText()));
     clean("analytics");
+
+    /* ---- a computer that others use as well: logged out is logged out ---- */
+    await page.goto(base + "/planner");
+    await page.click('.pl-view[data-view="active"]');
+    await page.waitForSelector(".pl-row");
+    await Promise.all([page.waitForURL(/\/login/), page.locator(".rail-logout button").click()]);
+    await page.goBack();
+    await settled(page);
+    check("after logging out, the Back button shows no task any more", /\/login/.test(page.url()) && !(await page.locator(".pl-row").count()), page.url());
+    clean("logged out");
+    if (process.env.E2E_FULL_BROWSER === "1") {                  // the slim browser keeps no page in memory
+      const shared = await open(base, { width: 1440, height: 900 }, { profile: true }), there = shared.page;
+      const back = async () => { await there.evaluate(() => { window.before = true; history.back(); }); await there.waitForFunction(() => !window.before); await settled(there); };
+      const enter = async () => { await there.goto(base + "/login"); await there.fill("#email", email); await there.fill("#password", password);
+        await Promise.all([there.waitForURL(/\/dashboard$/), there.press("#password", "Enter")]); };
+      await enter(); await back();
+      check("after logging in, the Back button doesn't bring the password back", /\/dashboard$/.test(there.url()) && !(await there.locator("#password").count()), there.url());
+      await there.goto(base + "/planner"); await there.click('.pl-view[data-view="active"]'); await there.waitForSelector(".pl-row");
+      await Promise.all([there.waitForURL(/\/login/), there.locator(".rail-logout button").click()]); await back();
+      check("...nor the tasks after logging out", /\/login/.test(there.url()) && !(await there.locator(".pl-row").count()), there.url());
+      await shared.close("journey_shared");
+    }
   } catch (err) {
     check("journey ran to the end", false, err.stack || err);
   } finally {

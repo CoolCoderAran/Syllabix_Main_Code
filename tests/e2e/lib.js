@@ -20,9 +20,9 @@ function check(name, ok, detail) {
   return ok;
 }
 
-/** profile: a browser that remembers, like a student's own. (In the other kind no app can be installed.) */
+/** profile: a browser that remembers, like a student's own, also the pages for its Back button. (In the other kind no app can be installed.) */
 async function open(base, viewport, { isMobile = false, javaScriptEnabled = true, args = [], userAgent, profile = false } = {}) {
-  const program = { args, ...(process.env.E2E_FULL_BROWSER === "1" ? { channel: "chromium" } : {}) };
+  const program = { args, ...(process.env.E2E_FULL_BROWSER === "1" ? { channel: "chromium" } : {}), ...(profile ? { ignoreDefaultArgs: ["--disable-back-forward-cache"] } : {}) };
   const device = { viewport, isMobile, hasTouch: isMobile, javaScriptEnabled, deviceScaleFactor: 1, userAgent, timezoneId: "America/New_York", locale: "en-US" };
   const browser = profile ? null : await chromium.launch(program);
   const context = profile ? await chromium.launchPersistentContext("", { ...program, ...device }) : await browser.newContext(device);
