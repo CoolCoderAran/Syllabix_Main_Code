@@ -15,14 +15,15 @@ const script = f => fs.readFileSync(S + f, "utf8");
 const MINUTE = 60000, HOUR = 60 * MINUTE;
 const iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
 
-/** opts: prefs, storage (what the browser remembers), active (the session on the server), search, worker, offline */
+/** opts: prefs, storage (what the browser remembers), active (the session on the server), search, worker, offline, away (addresses that answer
+ *  with an error page), slow (what is loaded waits for w.__release()) */
 function load(opts = {}, page = PAGE, scripts = ["theme-boot.js", "theme.js", "prefs.js", "shell.js", "toast.js", "notify.js", "study.js"]) {
   const errors = [], vc = new VirtualConsole();
   vc.on("jsdomError", e => errors.push(e.message)); vc.on("error", e => errors.push(String(e)));
   const html = page.replace(/<script src="[^"]*"><\/script>/g, "").replace(/(<script type="application\/json" id="app-prefs">)(.*?)(<\/script>)/s,
     (_all, a, json, z) => a + JSON.stringify({ ...JSON.parse(json), sound_enabled: false, ...opts.prefs }) + z);
   const w = new JSDOM(html, { runScripts: "dangerously", url: "http://localhost/focus" + (opts.search || ""), pretendToBeVisual: true, virtualConsole: vc }).window;
-  w.__errors = errors; w.__asked = []; w.__active = opts.active || null; w.__notes = opts.notes || ""; w.__told = [];
+  w.__errors = errors; w.__asked = []; w.__active = opts.active || null; w.__notes = opts.notes || ""; w.__told = []; w.__away = opts.away || [];
   w.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
   w.HTMLMediaElement.prototype.play = function () { this.__plays = true; return this.__broken ? Promise.reject(new Error("no sound")) : Promise.resolve(); };
   w.HTMLMediaElement.prototype.pause = function () { this.__plays = false; };
@@ -31,6 +32,7 @@ function load(opts = {}, page = PAGE, scripts = ["theme-boot.js", "theme.js", "p
   if (opts.worker) w.Worker = class { constructor(url) { this.url = url; w.__worker = this; } terminate() { this.over = true; } };
   if (opts.told) w.Notification = Object.assign(class { constructor(title) { w.__told.push(title); } }, { permission: "granted" });
   heldPosts(w, (url) => { w.__asked.push(url); if (w.__offline) throw new TypeError("Failed to fetch");
+    if (w.__away.includes(url)) return 502;
     return url === "/focus/active" ? { active: w.__active } : url === "/focus/notes" ? { note: w.__notes } : API[url] || { error: "unexpected " + url }; });
   const get = w.fetch; w.fetch = (...a) => { try { return get(...a); } catch (e) { w.__loading = 0; return Promise.reject(e); } };
   pageClock(w);
@@ -43,6 +45,7 @@ function load(opts = {}, page = PAGE, scripts = ["theme-boot.js", "theme.js", "p
   /** so much later; every timer that is due runs once, as after a sleep */
   w.later = (ms) => { w.__jump(ms); for (const t of [...every.values()]) if (t.ms <= ms) t.run(); };
   if (opts.offline) w.__offline = true;
+  if (opts.slow) w.__delay = true;
   scripts.forEach(f => { const tag = w.document.createElement("script"); tag.textContent = script(f); w.document.body.append(tag); });      // (the test can look into them)
   return w;
 }
@@ -237,10 +240,10 @@ const beat = async (w, data) => { w.later(30000); const sent = await post(w, "he
     write("Buy index cards"); w.dispatchEvent(new w.Event("pagehide"));
     let sent = await post(w, "notes");
     ok("leaving at once loses nothing", sent.url === "/focus/notes" && sent.body.note === "Buy index cards" && w.__kept === true, [sent.url, sent.body, w.__kept]);
-    sent.answer({ success: true }); await settle(w);
+    sent.answer({ success: true, note: "Buy index cards" }); await settle(w);
     write("Buy index cards and pens"); w.eval("saveFocusNotes()"); sent = await post(w, "notes"); sent.cut(); await settle(w);
     ok("without a connection it says so", /^You’re offline/.test(text(w, "#notesState")) && $(w, "#notesState").classList.contains("is-error"), text(w, "#notesState"));
-    w.__notes = "from the phone"; w.later(2000); come(w, false); (await post(w, "notes")).answer({ success: true }); await settle(w); come(w, true); await settle(w);
+    w.__notes = "from the phone"; w.later(2000); come(w, false); (await post(w, "notes")).answer({ success: true, note: pad.value }); await settle(w); come(w, true); await settle(w);
     ok("what was saved here and changed on the phone since is shown", pad.value === "from the phone", pad.value);
     write("typing…"); w.later(2000); w.__notes = "newer"; w.eval("loadFocusNotes()"); await settle(w);
     ok("...but never over something that is being written", pad.value === "typing…", pad.value);
@@ -260,6 +263,91 @@ const beat = async (w, data) => { w.later(30000); const sent = await post(w, "he
     $(w, "#audioFire").__broken = true; sound("fire").click(); await settle(w);
     ok("a sound that doesn't play says so", /^That sound doesn’t play/.test(text(w, "#fxStatus")), text(w, "#fxStatus"));
     ok("no script errors", !w.__errors.length, w.__errors);
+  }
+
+  /* ===== nothing that was done is lost ===== */
+  {
+    const pad = (w) => $(w, "#brainDumpNotes"), write = (w, v) => { pad(w).value = v; pad(w).dispatchEvent(new w.Event("input", { bubbles: true })); };
+    const w = load({ notes: "Ask about the lab", away: ["/focus/notes"] }); await settle(w);
+    write(w, "Buy pens"); w.eval("saveFocusNotes()"); let sent = await post(w, "notes");
+    ok("a notepad that couldn't be loaded never writes over what is stored", sent.body.add === true && sent.body.note === "Buy pens", sent.body);
+    write(w, "Buy blue pens"); sent.answer({ success: true, note: "Ask about the lab\nBuy pens" }); await settle(w);
+    ok("...it goes below that, also what was changed meanwhile", pad(w).value === "Ask about the lab\nBuy blue pens", pad(w).value);
+    w.eval("saveFocusNotes()"); sent = await post(w, "notes");
+    ok("...and from then on all of it is saved as usual", sent.body.note === "Ask about the lab\nBuy blue pens" && !sent.body.add, sent.body);
+    sent.answer({}, 502); await settle(w);
+    ok("a server that is away for a moment: it says so in words", text(w, "#notesState") === "Not saved yet. That didn’t work. Please try again.", text(w, "#notesState"));
+    w.pass(15000); sent = await post(w, "notes");
+    ok("...and it is tried again", sent.body.note === "Ask about the lab\nBuy blue pens", sent.body);
+    sent.answer({ success: true, note: sent.body.note }); await settle(w);
+    ok("...until it is saved", text(w, "#notesState") === "Saved" && !$(w, "#notesState").classList.contains("is-error"));
+
+    const slow = load({ notes: "From yesterday", slow: true }); await nextTurn(); write(slow, "Quick thought"); slow.__release(); await settle(slow);
+    ok("somebody who types before the notes are there keeps what they have typed", pad(slow).value === "Quick thought", pad(slow).value);
+    slow.dispatchEvent(new slow.Event("pagehide")); sent = await post(slow, "notes");
+    ok("...and what was there before", sent.body.add === true && sent.body.note === "Quick thought", sent.body);
+
+    const twice = load(); await settle(twice); $(twice, "#btnPrimary").click(); $(twice, "#btnPrimary").click(); await nextTurn();
+    ok("two quick clicks on Start focus start one session", twice.__posts.filter(p => p.url === "/focus/start").length === 1, twice.__posts.map(p => p.url));
+    (await post(twice, "start")).answer({ error: "Not now." }, 503); await settle(twice); $(twice, "#btnPrimary").click();
+    ok("...and after a refusal it can be pressed again", (await post(twice, "start")).url === "/focus/start");
+
+    const kept = () => (JSON.parse(done.localStorage.sp_focus_pending || "[]")).map(p => p.url).join(), again = async (...answer) => { done.dispatchEvent(new done.Event("online")); (await post(done, "complete")).answer(...answer); await settle(done); };
+    const done = load(); await settle(done); await start(done); done.later(25 * MINUTE); (await post(done, "complete")).answer({}, 502); await settle(done);
+    ok("a finished session that the server can't take right now is kept", kept() === "/focus/complete" && /^Saved on this device\./.test(text(done, "#fxStatus")), [kept(), text(done, "#fxStatus")]);
+    await again({}, 503); ok("...also if it still can't", kept() === "/focus/complete", kept());
+    await again({ error: "Please log in again.", code: "AUTH_REQUIRED" }, 401); ok("...or if the student has logged out in another tab", kept() === "/focus/complete", kept());
+    await again({ success: true, minutes: 25 }); ok("...and counts as soon as it can", kept() === "", kept());
+    const ended = load(); await settle(ended); await start(ended); ended.later(25 * MINUTE); (await post(ended, "complete")).answer({}, 502); await settle(ended);
+    ended.__active = session(25 * MINUTE, { id: API.started.session_id, planned_minutes: 25 }); $(ended, "#btnEnd").click(); await settle(ended); ended.later(2000); come(ended, false); come(ended, true); (await post(ended, "complete")).answer({}, 502); await settle(ended);
+    ok("...meanwhile it doesn't begin again, although the server still thinks that it is running", /^idle/.test(shows(ended)) && !ended.localStorage.sp_focus_live && !ended.__posts.some(p => p.url === "/focus/complete"), [shows(ended), ended.__posts.map(p => p.url)]);
+    const late = load(); await settle(late); await start(late); late.later(25 * MINUTE); (await post(late, "complete")).answer({}, 502); await settle(late); $(late, "#btnEnd").click(); await settle(late);
+    late.__active = session(25 * MINUTE, { id: API.started.session_id, planned_minutes: 25 }); late.later(2000); late.__delay = true; late.dispatchEvent(new late.Event("online")); sent = await post(late, "complete");
+    await nextTurn(); late.__release(1); await nextTurn(); await nextTurn();                     // (/healthz: the server is there)
+    late.__active = null; sent.answer({ success: true, minutes: 25 }); await nextTurn(); await nextTurn(); late.__release(); await settle(late);
+    ok("...nor when the server hears of it at the same moment", /^idle/.test(shows(late)) && !late.localStorage.sp_focus_live && !late.__posts.some(p => p.url === "/focus/complete"), [shows(late), late.__posts.map(p => p.url)]);
+    const old = (days) => ({ sp_focus_pending: JSON.stringify([{ url: "/focus/complete", payload: { session_id: 1 }, at: iso(Date.now() - days * 24 * HOUR) }]) });
+    const over = load({ storage: old(0) }); (await post(over, "complete")).answer({ error: "This focus session has already ended." }, 409); await settle(over);
+    const stuck = load({ storage: old(2) }); (await post(stuck, "complete")).answer({}, 500); await settle(stuck);
+    ok("what is over already, or hasn't worked for days, doesn't keep the rest waiting", !over.localStorage.sp_focus_pending && !stuck.localStorage.sp_focus_pending, [over.localStorage.sp_focus_pending, stuck.localStorage.sp_focus_pending]);
+
+    const live = JSON.stringify({ session_id: 5, started_at: iso(Date.now() - 3 * MINUTE), total_paused_seconds: 0, paused_at: null, planned_minutes: 25, kind: "pomodoro", mode: "pomodoro", task_id: null });
+    const away = load({ storage: { sp_focus_live: live }, away: ["/focus/active"] }); await settle(away);
+    ok("a page that is loaded while the server is away goes on with its session", /^running \| Focus time \| (22:0|21:5)/.test(shows(away)) && !!away.localStorage.sp_focus_live, shows(away));
+    ok("...and says why", text(away, "#fxStatus") === "Syllabix can’t be reached right now. The session goes on here and is saved later.", text(away, "#fxStatus"));
+
+    const list = (w) => text(w, "#fxQueueList"), lost = load({ away: ["/focus/cockpit"] }); await settle(lost);
+    ok("a list that didn't load doesn't say that there is nothing", list(lost) === "Your tasks didn’t load. Try again", list(lost));
+    { const full = API["/focus/cockpit"]; API["/focus/cockpit"] = { ...full, queue: [] }; lost.__away = []; $(lost, "#fxQueueList button").click(); await settle(lost); API["/focus/cockpit"] = full;
+      ok("...if there really is nothing, it says that", /^Nothing scheduled\./.test(list(lost)), list(lost)); lost.__away = ["/focus/cockpit"]; await lost.eval("loadCockpit(null)"); await settle(lost); }
+    lost.__away = []; $(lost, "#fxQueueList button").click(); await settle(lost);
+    ok("...and can be loaded once more", $$(lost, ".fx-qitem").length === API["/focus/cockpit"].queue.length, list(lost));
+
+    const past = load({ away: ["/get_recent_sessions"] }); await settle(past);
+    ok("...nor does the history load for ever", text(past, "#sessionHistory") === "Your sessions can’t be shown right now.", text(past, "#sessionHistory"));
+    past.__away = []; past.later(2000); come(past, false); come(past, true); await settle(past);
+    ok("...and it is there as soon as it can be", $$(past, "#sessionHistory > li").length === API["/get_recent_sessions"].length && !/right now/.test(text(past, "#sessionHistory")), text(past, "#sessionHistory"));
+    past.__away = ["/get_recent_sessions"]; past.later(2000); come(past, false); come(past, true); await settle(past);
+    ok("...what is there stays when it can't be renewed", $$(past, "#sessionHistory > li").length === API["/get_recent_sessions"].length);
+    const step = load({ search: "?task_id=" + API.task }); await settle(step); step.eval(`FX.task = { ...${JSON.stringify(API.with_task.task)}, subtasks: [{ id: 77, title: "Outline", completed: false }] }; renderContext()`);
+    $(step, "#fxSubs input").click(); await until(() => step.__posts.some(p => p.url === "/planner/toggle/77")); const ticked = step.__posts.find(p => p.url === "/planner/toggle/77");
+    ok("ticking a step says that it is done, not that it is the other way round", !!ticked && ticked.body.completed === true, ticked && ticked.body);
+
+    const queue = API["/focus/cockpit"], open = load(); await settle(open); API["/focus/cockpit"] = { ...queue, queue: [{ ...queue.queue[0], title: "Since then" }] };
+    open.later(5 * MINUTE); open.pass(5 * MINUTE); await settle(open); API["/focus/cockpit"] = queue;
+    ok("a page that just stays open finds out what has changed", list(open).startsWith("Since then"), list(open));
+    const back = load(); await settle(back); API["/focus/cockpit"] = { ...queue, queue: [{ ...queue.queue[0], title: "Added on the phone" }] };
+    back.later(2000); come(back, false); come(back, true); await settle(back);
+    ok("back on the page, the list is the one of now", list(back).startsWith("Added on the phone"), list(back));
+    API["/focus/cockpit"] = { ...queue, queue: [{ ...queue.queue[0], title: "Five minutes later" }] }; back.later(5 * MINUTE); back.pass(5 * MINUTE); await settle(back);
+    ok("...also if it was open all the time", list(back).startsWith("Five minutes later"), list(back));
+    API["/focus/cockpit"] = { ...queue, queue: [{ ...queue.queue[0], title: "And ten" }] }; back.later(5 * MINUTE); back.pass(5 * MINUTE); await settle(back); API["/focus/cockpit"] = queue;
+    ok("...for however long", list(back).startsWith("And ten"), list(back));
+
+    const rest = load({ prefs: { focus_timer: "countdown" }, search: "?task_id=" + API.task }); await settle(rest); await start(rest, 45); rest.later(45 * MINUTE); (await post(rest, "complete")).answer({ success: true, minutes: 45 }); await settle(rest);
+    API["/focus/cockpit"] = { ...queue, task: API.with_task.task }; await rest.eval(`loadCockpit(${API.task})`); await settle(rest); API["/focus/cockpit"] = queue;
+    ok("after a countdown the break is still offered when the task is loaded again", /^break-idle \| Break \|/.test(shows(rest)), shows(rest));
+    ok("no script errors", ![w, slow, twice, done, late, over, stuck, away, lost, step, back, rest].some(v => v.__errors.length), [w, slow, twice, done, over, stuck, away, lost, step, back, rest].map(v => v.__errors));
   }
 
   /* ===== after a session ===== */

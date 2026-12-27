@@ -147,9 +147,19 @@ def test_what_is_due_together_is_announced_together():
     assert told(who, at(16)) == [("2 things are due at 5:00 PM", "Lab report and Essay"), ("Due at 6:00 PM: Quiz", "")]
 
 
+def test_a_deadline_without_a_time_is_the_day():
+    """11:59 PM is what no time means, and nobody has ever said it to Syllabix."""
+    who = student("due_soon", tasks=[("Essay", at(23, 59, day=1), "History")], due_soon_minutes="1440", quiet_hours=False)
+    [notice] = reminders.plan(who, at(23, 59))
+    assert (notice.title, notice.body, notice.discreet) == ("Due tomorrow: Essay", "History", "Something is due tomorrow")
+    who = student("due_soon", tasks=[("Essay", at(23, 59)), ("Quiz", at(23, 59))], due_soon_minutes="180")
+    [notice] = reminders.plan(who, at(21))
+    assert (notice.title, notice.body, notice.discreet) == ("2 things are due today", "Essay and Quiz", "2 things are due today")
+
+
 def test_midnight_is_announced_before_the_quiet_hours():
     who = student("due_soon", tasks=[("Essay", at(23, 59))], due_soon_minutes="60")                 # 10:59 PM would be in them
-    assert times(who, at(12)) == ["Mon 21:59"] and told(who, at(21, 59)) == [("Due at 11:59 PM: Essay", "")]
+    assert times(who, at(12)) == ["Mon 21:59"] and told(who, at(21, 59)) == [("Due today: Essay", "")]
     assert told(who, at(22, 10)) == []                          # nobody has looked in time. It stays quiet all the same
     assert times(student("due_soon", tasks=[("Essay", at(23, 59))], due_soon_minutes="60", quiet_hours=False), at(12)) == ["Mon 22:59"]
 

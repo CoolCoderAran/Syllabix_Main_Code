@@ -54,6 +54,19 @@ setTimeout(() => { console.log("FAIL watchdog: the first visit hung"); process.e
     }
     check("the week is full of classes and study blocks", days === 7 && blocks >= 20 && study >= 2, `${days} days, ${blocks} events, ${study} study blocks`);
     check("every block in the timeline shows its name, however short it is", flat.length === 0, flat.join(", "));
+    /* Whatever is on right now lies under the line of the current time. (Drawn here, because at night there is none.) */
+    await page.locator(".week-day").nth(1).click();
+    const hit = await page.evaluate(() => {
+      const event = document.querySelector(".day-panel:not([hidden]) .tl-event"), line = document.createElement("div");
+      event.scrollIntoView({ block: "center" });
+      line.className = "tl-now";
+      line.style.top = event.offsetTop + event.offsetHeight / 2 + "px";
+      event.after(line);
+      const box = event.getBoundingClientRect(), top = document.elementFromPoint(box.left + box.width / 2, line.getBoundingClientRect().top + 1);
+      line.remove();
+      return event.contains(top) ? "" : top.className;
+    });
+    check("the line of the current time doesn't catch the click on what is under it", hit === "", hit);
     clean("dashboard");
 
     /* ---- Planner ---- */

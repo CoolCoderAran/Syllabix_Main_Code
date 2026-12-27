@@ -34,10 +34,12 @@ const FX = {
     kind: "pomodoro",                  // pomodoro | countdown | flowtime
     task: null,                        // /focus/cockpit task context
     queue: [],
+    missing: false,                    // it couldn't be loaded: then nobody knows whether there is anything in it
     taskId: null,
     countdownEdited: false,
     flowBreak: null,
     heartbeat: null,
+    starting: false,
     acts: 0,                           // what was done here so far: an answer from before that is out of date
     looked: 0,
     driftDismissed: null,
@@ -56,6 +58,7 @@ const PENDING_KEY = MINE + "pending";
 const BREAK_KEY = MINE + "break";
 const KIND_KEY = "sp_focus_kind";
 const HEARTBEAT_MS = 30000;
+const PENDING_FOR = 24 * 60 * 60000;
 
 const csrf = document.querySelector('meta[name="csrf-token"]')?.content || "";
 const $ = id => document.getElementById(id);
@@ -65,7 +68,7 @@ const $ = id => document.getElementById(id);
  * server (offline, DNS, dropped Wi-Fi) rejects with error.network = true.
  */
 function postJSON(url, payload, leaving) {
-    return fetch(url, {
+    return answerOf(fetch(url, {
         method: "POST",
         keepalive: !!leaving,               // the page may be gone before the answer comes
         headers: {
@@ -74,41 +77,20 @@ function postJSON(url, payload, leaving) {
             "X-Requested-With": "XMLHttpRequest"
         },
         body: JSON.stringify(payload)
-    }).catch(err => {
-        const e = new Error("You’re offline.");
-        e.network = true;
-        e.cause = err;
-        throw e;
-    }).then(async response => {
-        let data = {};
-        try {
-            data = await response.json();
-        } catch (_) {
-            // Non-JSON error page (e.g. proxy timeout); fall through to generic message.
-        }
-        if (!response.ok) {
-            const e = new Error(data.error || data.message || `Request failed (HTTP ${response.status}).`);
-            e.status = response.status;
-            e.code = data.code;
-            e.data = data;
-            throw e;
-        }
-        return data;
-    });
+    }));
 }
 
-async function getJSON(url) {
-    const response = await fetch(url, { headers: { "X-Requested-With": "XMLHttpRequest" } });
-    let data = {};
-    try { data = await response.json(); } catch (_) { /* empty */ }
-    if (!response.ok) {
-        const e = new Error(data.error || `Request failed (HTTP ${response.status}).`);
-        e.status = response.status;
-        e.data = data;
-        throw e;
-    }
-    return data;
+function getJSON(url) { return answerOf(fetch(url, { headers: { "X-Requested-With": "XMLHttpRequest" } })); }
+
+async function answerOf(request) {
+    const response = await request.catch(cause => { throw Object.assign(new Error("You’re offline."), { network: true, cause }); });
+    const data = await response.json().catch(() => ({}));                  // (an error page, for example of a proxy)
+    if (response.ok) return data;
+    throw Object.assign(new Error(data.error || data.message || "That didn’t work. Please try again."), { status: response.status, code: data.code, data });
 }
+
+/** Is it only the way to the server, the server itself for a moment, or a login that has ended? Then the same request can still work later. */
+function worksLater(error) { return error.network || [401, 403, 429].includes(error.status) || error.status >= 500; }
 
 // ---------- time ----------
 // The server's clock counts: two devices then show the same time left, even if the clock of one of them is wrong.
@@ -158,46 +140,45 @@ function saveLive() {
     });
 }
 
-// A pause / resume / complete / abandon that couldn't reach the server is replayed in order.
+// A pause / resume / complete / abandon that couldn't reach the server is replayed in order. What doesn't work for a whole day never will.
 function queuePending(url, payload) {
     const list = storeGet(PENDING_KEY, []);
     list.push({ url, payload, at: new Date().toISOString() });
     storeSet(PENDING_KEY, list.slice(-20));
 }
 
-async function postOrQueue(url, payload) {
+async function postOrQueue(url, payload, keeps = error => error.network) {
     try {
         return await postJSON(url, payload);
     } catch (error) {
-        if (!error.network) throw error;
+        if (!keeps(error)) throw error;
         queuePending(url, payload);
         return { queued: true };
     }
 }
 
-let flushing = false;
-async function flushPending() {
-    if (flushing) return;
-    flushing = true;
-    try {
-        let list = storeGet(PENDING_KEY, []);
-        const waiting = list.length;
-        while (list.length) {
-            try {
-                await postJSON(list[0].url, list[0].payload);
-            } catch (error) {
-                if (error.network) break;          // still offline: keep the rest for later
-                // 4xx: already applied from another tab / expired; drop it
-            }
-            list = list.slice(1);
-            storeSet(PENDING_KEY, list.length ? list : null);
+let flushing = null;
+/** Whoever asks for this while it is under way waits for the same one. */
+function flushPending() {
+    flushing = flushing || replay().finally(() => { flushing = null; });
+    return flushing;
+}
+async function replay() {
+    let list = storeGet(PENDING_KEY, []);
+    const waiting = list.length;
+    while (list.length) {
+        try {
+            await postJSON(list[0].url, list[0].payload);
+        } catch (error) {
+            if (worksLater(error) && Date.now() - Date.parse(list[0].at) < PENDING_FOR) break;         // this and the rest are kept
+            // else it is over already, for example because of another tab: drop it
         }
-        if (waiting && !list.length) {
-            loadStats();
-            loadHistory();
-        }
-    } finally {
-        flushing = false;
+        list = list.slice(1);
+        storeSet(PENDING_KEY, list.length ? list : null);
+    }
+    if (waiting && !list.length) {
+        loadStats();
+        loadHistory();
     }
 }
 
@@ -434,17 +415,18 @@ function tickTimer() {
 }
 
 async function startTimer() {
-    if (isRunning) return;
+    if (isRunning || FX.starting) return;
 
     try {
         if (!isBreak && !activeSessionId) {
             const planned = getFocusMinutes();
             ownSound(true);                                     // before the answer: Safari only plays what a click has begun
+            FX.starting = true;                                 // (a second click means the same session)
             const data = await postJSON("/focus/start", {
                 task_id: FX.taskId || null,
                 mode: serverMode(),
                 planned_minutes: planned
-            });
+            }).finally(() => { FX.starting = false; });
             timeIs(data);
             FX.acts++;
             activeSessionId = data.session_id;
@@ -553,8 +535,8 @@ async function resetTimer() {
 
     if (activeSessionId && !isBreak) {
         try {
-            const res = await postOrQueue("/focus/abandon", { session_id: activeSessionId });
-            setStatus(res.queued ? "Abandoned. That’s saved as soon as you’re back online." : "Session abandoned. That’s fine, the next one counts again.");
+            const res = await postOrQueue("/focus/abandon", { session_id: activeSessionId }, worksLater);
+            setStatus(res.queued ? "Abandoned. That’s saved as soon as Syllabix can be reached." : "Session abandoned. That’s fine, the next one counts again.");
         } catch (error) {
             setStatus(error.message, true);
         }
@@ -597,9 +579,9 @@ async function sessionFinished() {
             session_id: sessionId,
             note: $("brainDumpNotes")?.value || "",
             client_active_seconds: elapsed
-        });
+        }, worksLater);
         if (response.queued) {
-            setStatus("Saved on this device. It counts as soon as you’re back online.");
+            setStatus("Saved on this device. It counts as soon as Syllabix can be reached.");
         } else if (response.success) {
             loadStats();
             loadHistory();
@@ -696,26 +678,28 @@ function adoptSession(s, fromLocal) {
 }
 
 async function restoreActiveSession() {
-    let active = null;
-    let offline = false;
+    await flushPending();                                   // first of all, the server has to know what was done here
+    let active = null, offline = "";
     try {
-        const response = await fetch("/focus/active");
-        if (response.ok) active = (await response.json()).active;
+        active = (await getJSON("/focus/active")).active;
         timeIs(active);
-    } catch (_) {
-        offline = true;
+    } catch (error) {
+        offline = error.network ? "You’re offline. The session goes on here and is saved when you’re back."
+            : "Syllabix can’t be reached right now. The session goes on here and is saved later.";
     }
     if (activeSessionId) return;                            // one was started here meanwhile
+    const id = active && active.id;                         // finished here, and the server hasn't heard of it yet: that is over
+    if (id && storeGet(PENDING_KEY, []).some(p => p.payload.session_id === id && /complete|abandon/.test(p.url))) active = null;
     const local = storeGet(LIVE_KEY, null);
     if (offline && local && local.session_id) {
-        active = local;                                    // no network: trust this device's copy
-        setStatus("You’re offline. The session goes on here and is saved when you’re back.");
-    } else if (!active && local) {
+        active = local;                                    // no answer: trust this device's copy
+        setStatus(offline);
+    } else if (!offline && !active && local) {
         storeSet(LIVE_KEY, null);                          // ended in another tab
     }
     if (!active) return;
     try {
-        adoptSession(active, offline);
+        adoptSession(active, !!offline);
         if (isBreak) stopTicking();                         // a session that began on another device ends the break here
         isBreak = isRunning = false;
         storeSet(BREAK_KEY, null);
@@ -804,9 +788,12 @@ function follow(session) {
 function lookAgain() {
     if (document.hidden || Date.now() - FX.looked < 1000) return;       // (a window that comes to the front says so twice)
     FX.looked = Date.now();
-    if (activeSessionId) sendHeartbeat();
-    else if (!isBreak) restoreActiveSession();
     loadFocusNotes();
+    if (activeSessionId) { sendHeartbeat(); return; }
+    if (!isBreak) restoreActiveSession();
+    loadCockpit(FX.taskId);
+    loadStats();
+    loadHistory();
 }
 
 function hideDrift() {
@@ -927,7 +914,9 @@ function renderQueue() {
                 item.minutes ? el("span", { class: "fx-qest", text: TEXT.duration(item.minutes) }) : null)))));
     if (!FX.queue.length) {
         const hasTasks = $("taskSelect").options.length > 1;
-        list.append(el("li", { class: "fx-qempty" }, hasTasks ? "Nothing scheduled. Pick a task below, or just press Start focus."
+        list.append(el("li", { class: "fx-qempty" }, FX.missing
+            ? ["Your tasks didn’t load. ", el("button", { type: "button", class: "fx-change", onclick: () => loadCockpit(FX.taskId), text: "Try again" })]
+            : hasTasks ? "Nothing scheduled. Pick a task below, or just press Start focus."
             : ["No tasks yet. Press Start focus for a free session, or ", el("a", { href: "/planner", text: "add a task" }), "."]));
     }
 }
@@ -965,7 +954,7 @@ function renderSubtasks() {
 async function toggleSubtask(sub, box) {
     box.disabled = true;
     try {
-        const data = await postJSON(`/planner/toggle/${sub.id}`, {});
+        const data = await postJSON(`/planner/toggle/${sub.id}`, { completed: !sub.completed });
         sub.completed = !!(data.task && data.task.completed);
     } catch (error) {
         box.checked = sub.completed;
@@ -981,8 +970,10 @@ async function loadCockpit(taskId) {
         const data = await getJSON("/focus/cockpit" + (taskId ? `?task_id=${encodeURIComponent(taskId)}` : ""));
         FX.queue = data.queue || [];
         FX.task = data.task || null;
+        FX.missing = false;
     } catch (error) {
-        if (error.status === 404) {
+        FX.missing = error.status !== 404;
+        if (!FX.missing) {
             FX.task = null;
             FX.taskId = null;
             FX.queue = (error.data && error.data.queue) || FX.queue;
@@ -993,7 +984,7 @@ async function loadCockpit(taskId) {
     if (c && c.applied_minutes && !FX.countdownEdited && !activeSessionId) {
         const box = $("fxCountdownMins");
         if (box) box.value = c.applied_minutes;
-        if (FX.kind === "countdown") loadMode();
+        if (FX.kind === "countdown" && !isBreak) loadMode();
     }
     renderQueue();
     renderContext();
@@ -1239,13 +1230,15 @@ function dayOf(iso) {
 }
 
 async function loadHistory() {
+    const list = $("sessionHistory");
     let sessions;
     try {
         sessions = await getJSON("/get_recent_sessions");
     } catch (_) {
+        const first = list.querySelector("[data-loading]");
+        if (first) first.textContent = "Your sessions can’t be shown right now.";
         return;
     }
-    const list = $("sessionHistory");
     if (!sessions.length) {
         list.replaceChildren(el("li", { class: "fx-history-empty", text: "Finish a session and it shows up here." }));
         return;
@@ -1266,32 +1259,39 @@ function noteOf(note) {
 }
 
 // ---------- notepad ----------
-const NOTES = { saved: "", timer: null };
+// saved: what the server has. null until that is known: then nothing is written over it, what is typed here goes below it.
+const NOTES = { saved: null, timer: null };
 
 async function loadFocusNotes() {
     const box = $("brainDumpNotes");
     try {
         const data = await getJSON("/focus/notes");
-        if (box.value !== NOTES.saved) return;              // the student is writing: that counts
+        if (box.value !== (NOTES.saved || "")) return;      // the student is writing: that counts
         NOTES.saved = data.note || "";
         if (box.value !== NOTES.saved) box.value = NOTES.saved;
     } catch (_) { /* no connection */ }
 }
 
 async function saveFocusNotes(leaving) {
-    const box = $("brainDumpNotes"), text = box.value, state = $("notesState");
+    const box = $("brainDumpNotes"), text = box.value, state = $("notesState"), unknown = NOTES.saved === null;
     clearTimeout(NOTES.timer);
     NOTES.timer = null;
-    if (text === NOTES.saved) return;
+    if (text === (NOTES.saved || "")) return;
     try {
-        await postJSON("/focus/notes", { note: text }, leaving === true);
-        NOTES.saved = text;
+        NOTES.saved = (await postJSON("/focus/notes", { note: text, add: unknown }, leaving === true)).note;
+        const above = NOTES.saved.slice(0, NOTES.saved.length - text.length);           // (what was there already)
+        if (unknown && above) {
+            const at = above.length + box.selectionStart;
+            box.value = above + box.value;
+            box.setSelectionRange(at, at);
+        }
         state.textContent = "Saved";
         state.classList.remove("is-error");
     } catch (error) {
-        state.textContent = error.network ? "You’re offline. This is saved as soon as you’re back." : `Not saved. ${error.message}`;
+        const again = worksLater(error);
+        state.textContent = error.network ? "You’re offline. This is saved as soon as you’re back." : `Not saved${again ? " yet" : ""}. ${error.message}`;
         state.classList.add("is-error");
-        if (error.network) NOTES.timer = setTimeout(saveFocusNotes, 15000);
+        if (again) NOTES.timer = setTimeout(saveFocusNotes, 15000);
     }
 }
 
@@ -1352,10 +1352,11 @@ document.addEventListener("DOMContentLoaded", () => {
     $("fxCheckinSkip")?.addEventListener("click", closeCheckin);
     document.querySelectorAll(".fx-tab").forEach(tab => tab.addEventListener("click", () => switchTab(tab.dataset.tab)));
     document.addEventListener("keydown", onKeydown);
-    window.addEventListener("online", async () => { await flushPending(); lookAgain(); });
+    window.addEventListener("online", flushPending);
     window.addEventListener("pagehide", () => { saveLive(); saveFocusNotes(true); });
-    document.addEventListener("visibilitychange", () => { keepAwake(); if (document.hidden) saveFocusNotes(true); else lookAgain(); });
+    document.addEventListener("visibilitychange", () => { keepAwake(); if (document.hidden) saveFocusNotes(true); });
     window.addEventListener("focus", lookAgain);
+    window.SPShell.keepFresh(lookAgain, lookAgain);
 
     if (PREFS.focus_timer in MODES) $("modeSelect").value = PREFS.focus_timer;
     else FX.kind = [PREFS.focus_timer, storeGet(KIND_KEY, null), "pomodoro"].find(kind => ["pomodoro", "countdown", "flowtime"].includes(kind));
@@ -1366,6 +1367,6 @@ document.addEventListener("DOMContentLoaded", () => {
     loadCockpit(FX.taskId);
     loadStats();
     loadHistory();
-    flushPending().then(restoreActiveSession).then(restoreBreak);
+    restoreActiveSession().then(restoreBreak);
     initFocusNotes();
 });

@@ -275,7 +275,7 @@ def test_a_calendar_that_is_switched_off_is_off_here_too(make_client, seed, sql)
 
     def shown():
         page = c.raw.get("/dashboard").get_data(as_text=True)
-        return "Chemistry" in page, c.get("/api/calendar/stats").get_json()["next_72h"]["pressure"]["capacity_hours"]
+        return "Chemistry" in page, c.get("/api/calendar/stats").get_json()["next_72h"]["pressure"]["capacity_minutes"]
     before = shown()
     sql("UPDATE calendar_connections SET is_visible = FALSE WHERE id = %s", school)
     after = shown()
@@ -294,6 +294,17 @@ def test_hiding_events_changes_what_is_shown_but_not_the_numbers(make_client, se
     shown, numbers = page()
     c.post("/api/settings", json={"changes": {"dashboard_show_events": False}})
     assert shown and page() == (False, numbers)
+
+
+def test_the_work_beside_due_today_is_what_is_due_today(make_client, seed):
+    """The minutes of what is listed above it, "From earlier", were in there, too."""
+    c = make_client("America/New_York")
+    today = datetime.now(TZ).date()
+    for title, days, minutes in (("Late", -1, 90), ("Now", 0, 30), ("Also now", 0, 20), ("Tomorrow", 1, 45)):
+        seed.task(c.user_id, title, due_date=(today + timedelta(days=days)).isoformat(), due_time="23:59", estimated_minutes=minutes)
+    page = " ".join(c.raw.get("/dashboard").get_data(as_text=True).split())
+    assert "From earlier" in page and re.findall(r'<p class="group-label">Due (\w+) <span>· (.*?)</span>', page)[0] == ("today", "50 min")
+    assert re.search(r'<span class="wd-counts">(\d) tasks', page)[1] == "3"                    # there is still that much to do today
 
 
 def test_the_suggestion_for_a_day_with_events_but_no_tasks(make_client, seed):

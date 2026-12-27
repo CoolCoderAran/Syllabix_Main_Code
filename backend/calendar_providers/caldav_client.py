@@ -35,7 +35,7 @@ def _ts(dt: datetime) -> str:
 
 class CalDAVClient:
     def __init__(self, username: str, password: str):
-        self._auth = (username, password)
+        self._auth = (username.encode(), password.encode())         # (else only what is in Latin-1 could be sent)
         self.root = config.apple_caldav_url()
 
     # -- transport ------------------------------------------------------------

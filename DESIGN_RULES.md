@@ -132,7 +132,17 @@ was taken back. So the first rule is about looking.
     guide still knows the way.
 34. **An honest button.** It says “Download” only where a press installs the app. Where no website can do that, on an iPhone for
     example, it says “Show me how”, and there are the steps for this phone.
-35. **Nothing old.** The app shows what is true now, or says that there is no connection. It never shows a copy as if it were today's plan.
+35. **Nothing old.** A page shows what is true now. Whoever comes back to it, from the phone or the next morning, finds what has changed
+    since (`SPShell.keepFresh`). Without a connection the app says so. It never shows a copy as if it were today's plan.
+
+## When something goes wrong
+
+36. **Nothing gets lost.** What a student has done or typed stays until the server has it, and never takes the place of something that
+    just couldn't be loaded.
+37. **Say it, and how to go on.** A list that didn't load isn't an empty one, and doesn't load for ever: it says so, with “Try again”. A switch
+    that couldn't be saved goes back, with a word why. Nobody has to read an error number.
+38. **Nothing stays behind.** Computers are shared. After logging out, no Back button shows that student's pages, and none brings a password
+    back into its field. So browsers may only keep pages that are the same for everybody (`add_security_headers` in `backend/app.py`).
 
 ## What is tested
 
@@ -153,7 +163,9 @@ was taken back. So the first rule is about looking.
 | 21, 22, 23 | `tests/integration/test_voice.py`, `tests/e2e/voice.e2e.js` (with a real recorder), and the suites of the bars |
 | 24, 25 | `tests/unit/test_settings_list.py`, `tests/integration/test_settings_page.py` (the page and the list say the same) and `tests/integration/test_settings_effects.py` |
 | 33, 34 | `tests/e2e/jsdom/install.test.js` in every kind of browser, `tests/e2e/install.e2e.js` for what is on the screen |
-| 35 | `tests/e2e/install.e2e.js` cuts the connection, `tests/e2e/jsdom/notify.test.js` has the service worker |
+| 35 | `tests/e2e/install.e2e.js` cuts the connection, `tests/e2e/jsdom/notify.test.js` has the service worker, and the suite of every page comes back to it after a while |
+| 36, 37 | The suites in `tests/e2e/jsdom/`: for each page a server that is away, slow or says no |
+| 38 | `tests/integration/test_security.py`, and `tests/e2e/journey.e2e.js` presses the Back button |
 | 16, 26, 27 | `tests/e2e/settings.e2e.js` in a browser, at every size of the interface, and `tests/e2e/jsdom/settings.test.js` for every single control |
 
 How the levels plan a day is in `backend/energy.py`, and what is stored in `backend/energy_api.py`.

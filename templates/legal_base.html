@@ -57,7 +57,7 @@
                 <!-- Desktop: sticky table of contents -->
                 <aside class="lg-toc" aria-label="Table of contents">
                     <p class="lg-toc-title">On this page</p>
-                    <nav>
+                    <nav aria-label="On this page">
                         {% for id, label in toc %}
                         <a href="#{{ id }}" data-toc-link>{{ loop.index }}. {{ label }}</a>
                         {% endfor %}

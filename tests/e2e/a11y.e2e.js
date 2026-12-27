@@ -127,7 +127,13 @@ async function viewports() {
       check(`laptop: what ${name} has in the side bar gets some room`, room >= least && !over, `${room}px, ${over} parts overlap`);
     }
     if (size === "desktop") {
-      let page;
+      let page = await visit("calendar");
+      await page.click("#inspectorToggle");
+      await page.waitForSelector(".cmp-row .val");
+      const lines = await page.evaluate(() => { document.querySelectorAll(".cmp-row .val").forEach(v => { v.textContent = "45 h 15 min"; }); return [...document.querySelectorAll(".cmp-row .val")].map(v => v.getBoundingClientRect().height / parseFloat(getComputedStyle(v).lineHeight)); });
+      check("the calendar's panel: how long a week was stands in one line", lines.length === 2 && lines.every(n => n < 1.5), lines.join());
+      const [bar, last] = await page.evaluate(() => [".cal-topbar", "#inspectorToggle"].map(s => document.querySelector(s).getBoundingClientRect().right));
+      check("...and the buttons beside it stay on the right", bar - last < 60, bar + " " + last);
       for (const name of SETTINGS) for (const width of [1180, 1024, 980]) {
         page = await visit("settings, " + name);
         await page.setViewportSize({ width, height: 768 });
@@ -137,9 +143,40 @@ async function viewports() {
           return text.width >= 250 && (text.right <= control.left + 1 || text.bottom <= control.top + 1) ? [] : [`${row.dataset.row}: ${Math.round(text.width)}px`];
         })));
       }
+      page = await visit("planner");
+      for (const width of [900, 1024, 1280]) for (const large of ["default", "xlarge"]) {
+        await page.setViewportSize({ width, height: 768 });
+        await page.evaluate(large => document.documentElement.setAttribute("data-interface-size", large), large);
+        const cut = async on => page.locator(on + " .pl-badges").evaluateAll(all => all.flatMap(box => {
+          const from = box.getBoundingClientRect().left - 1;
+          return [...box.children].filter(badge => badge.getBoundingClientRect().width && badge.getBoundingClientRect().left < from).map(badge => badge.textContent.trim());
+        }));
+        await page.mouse.move(2, 2);
+        none(`${width} pixels wide, interface size ${large}: no badge of a task loses its beginning`, await cut(".pl-row"));
+        const lost = [];
+        for (const n of [0, 1, 2]) { await page.locator(".pl-row").nth(n).hover({ position: { x: 90, y: 12 } }); lost.push(...await cut(".pl-row:hover")); }
+        none("...nor when the mouse is on it", lost);
+        const places = () => page.locator(".pl-row").first().evaluate(row => {
+          const [bar, tick, title] = [row, ...[".pl-select", ".pl-title"].map(s => row.querySelector(s))].map(e => e.getBoundingClientRect().left / document.body.currentCSSZoom);
+          return { narrow: getComputedStyle(row.querySelector(".pl-title")).webkitLineClamp === "3", tick: tick - bar, title: title - bar };
+        });
+        await page.mouse.move(2, 2);
+        const before = await places();
+        if (before.narrow) {
+          await page.locator(".pl-row").first().hover({ position: { x: 90, y: 12 } });
+          const under = await places();
+          check("...where a task has two lines, the mouse brings a tick box that has its place, and nothing moves", under.title === before.title && under.tick >= 7, JSON.stringify([before, under]));
+        }
+        check("...and the calm line above them has room for its words", await page.locator(".pl-risk-main > div").evaluate(words => words.getBoundingClientRect().width / document.body.currentCSSZoom) >= 250);
+      }
       await page.setViewportSize(viewport);
     }
     if (size === "phone") {
+      const small = await visit("calendar");
+      await small.setViewportSize({ width: 320, height: 640 });
+      const room = await small.locator(".cal-title").evaluate(title => title.clientWidth);
+      check("the smallest phone: the calendar has room for its name", room >= 80, room + "px");
+      await small.setViewportSize(viewport);
       const [left, right] = await (await visit("calendar")).evaluate(() => { const r = document.querySelector(".wk-col.is-today").getBoundingClientRect(); return [r.left, r.right]; });
       check("phone: the calendar's week opens where today can be seen", left >= 0 && right <= viewport.width, `${left} to ${right}`);
     }

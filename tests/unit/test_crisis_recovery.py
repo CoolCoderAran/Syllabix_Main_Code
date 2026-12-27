@@ -51,6 +51,17 @@ def test_overloaded_week_flags_deadlines_and_pace():
     assert f["summary"]["spike_days"] == 0                                   # the scheduler itself never fills a day beyond the limit
 
 
+def test_what_is_late_already_is_not_what_makes_the_week_too_full():
+    """One worksheet that was due an hour ago made the page say "This week is fuller than it fits", in an empty week."""
+    late = m.TaskSpec(1, "Worksheet", 30, deadline=NOW - timedelta(hours=1))
+    essay = m.TaskSpec(2, "Essay", 60, deadline=NOW + timedelta(days=5))
+    alone = cr.forecast([late, essay], [], cfg(), sustainable_minutes=180)["summary"]
+    assert (alone["at_risk"], alone["late"], alone["rescue_recommended"], alone["headline"]) == (1, 1, True, "1 deadline is over")
+    crowd = [m.TaskSpec(i, f"Problem set {i}", 400, deadline=NOW + timedelta(days=2)) for i in (3, 4)]
+    both = cr.forecast([late, *crowd], [], cfg(), sustainable_minutes=180)["summary"]
+    assert (both["at_risk"], both["late"], both["headline"]) == (3, 1, "2 deadlines at risk; 1 deadline is over")
+
+
 def test_planned_blocks_drive_the_load_view():
     """A day is too full above the student's own daily limit (240 minutes here), not already above their usual pace: Syllabix
     used to call the days overloaded that it had just planned itself."""

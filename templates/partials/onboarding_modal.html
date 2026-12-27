@@ -8,7 +8,7 @@
     ('balanced', 'Balanced campus life', 'Keep time to recover alongside coursework.', 'sprout'),
 ] %}
 <div class="ob-overlay" id="onboarding" {% if not show_onboarding %}hidden{% endif %}
-     data-required="{{ 'true' if show_onboarding else 'false' }}" data-current="{{ study_mode or '' }}">
+     data-required="{{ 'true' if show_onboarding else 'false' }}">
     <div class="ob-dialog" role="dialog" aria-modal="true" aria-labelledby="obTitle" aria-describedby="obDesc" tabindex="-1">
         <button type="button" class="icon-btn ob-close" id="obClose" aria-label="Close" {% if show_onboarding %}hidden{% endif %}>
             <svg class="ic" aria-hidden="true" focusable="false"><use href="#i-x"/></svg>

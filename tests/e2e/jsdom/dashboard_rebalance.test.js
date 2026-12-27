@@ -8,7 +8,7 @@ const OUT = (process.env.SYLLABIX_JSDOM_FIXTURES || path.join(__dirname, ".out")
 setTimeout(() => { console.log("WATCHDOG: hung"); process.exit(2); }, 30000).unref();
 let pass = 0, fail = 0;
 const ok = (n, c, x) => { c ? pass++ : fail++; console.log((c ? "PASS " : "FAIL ") + n + (!c && x !== undefined ? "  [" + x + "]" : "")); };
-const { nextTurn, until, heldPosts, fakeSpeech } = require("./wait");
+const { nextTurn, until, heldPosts, fakeSpeech, pageClock } = require("./wait");
 const strip = (html) => html.replace(/<script src="[^"]*"><\/script>/g, "");
 const BEFORE = strip(fs.readFileSync(OUT + "rebal_before.html", "utf8"));
 const AFTER = fs.readFileSync(OUT + "rebal_after.html", "utf8");
@@ -39,7 +39,7 @@ function load(routes, { page = BEFORE, speech = false, mouse = true } = {}) {
 const happy = {
   "POST /api/intelligence/rebalance": (j) => j(API.preview),
   "POST /api/intelligence/rebalance/apply": (j) => j(API.apply),
-  "GET /dashboard": () => ({ ok: true, status: 200, text: async () => AFTER }),
+  "GET /dashboard": () => ({ ok: true, status: 200, text: async () => AFTER }), "GET /healthz": (j) => j({ status: "ok" }),
 };
 const status = (w) => w.document.getElementById("rebalanceStatus");
 const studyTitles = (w) => [...w.document.querySelectorAll(".tl-event strong")].map(e => e.textContent).filter(t => t.startsWith("Study"));
@@ -97,6 +97,9 @@ const studyTitles = (w) => [...w.document.querySelectorAll(".tl-event strong")].
     ok("stale plan: tells the student to try again", status(w).classList.contains("is-error") && /Press “Rebalance week” again/.test(status(w).textContent));
   }
   {
+    const odd = load({ ...happy, "POST /api/intelligence/rebalance": () => ({ ok: false, status: 502, json: async () => JSON.parse("<html>") }) });
+    odd.document.getElementById("rebalanceBtn").click(); await until(() => status(odd).classList.contains("is-error"));
+    ok("an error page of a proxy: no number, but what to do", status(odd).textContent === "That didn’t work. Please try again.", status(odd).textContent);
     const w = load({ ...happy, "POST /api/intelligence/rebalance": () => Promise.reject(new TypeError("Failed to fetch")) });
     const btn = w.document.getElementById("rebalanceBtn");
     btn.click(); await until(() => !btn.disabled);
@@ -109,6 +112,54 @@ const studyTitles = (w) => [...w.document.querySelectorAll(".tl-event strong")].
     const btn = w.document.getElementById("rebalanceBtn");
     btn.click(); await until(() => !btn.disabled);
     ok("empty plan: friendly message, no apply", status(w).textContent === "No open tasks need study time right now." && w.__calls.length === 1);
+  }
+
+  /* ===== back after a while ===== */
+  {
+    const w = load(happy), d = w.document, rows = () => d.querySelectorAll("#schedule .tl-event").length, before = rows(), seen = () => d.dispatchEvent(new w.Event("visibilitychange"));
+    const gets = () => w.__calls.filter(c => c.method === "GET" && c.url === "/dashboard").length, reloads = () => w.__errors.filter(e => /navigation/.test(e)).length;
+    seen(); await until(() => rows() > before);
+    ok("what was planned on another device is there when the student comes back", rows() > before && !reloads(), [before, rows()]);
+    const asked = gets(), looks = () => w.__calls.filter(c => c.url === "/healthz").length, before2 = looks(); Object.defineProperty(d, "hidden", { value: true, configurable: true }); seen(); await nextTurn(); await nextTurn();
+    ok("...nothing is asked for a page that nobody looks at", gets() === asked && looks() === before2, [gets(), looks()]);
+    delete d.hidden; w.dispatchEvent(new w.Event("online")); await until(() => gets() > asked);
+    ok("...but when the connection is back", gets() === asked + 1);
+    const now = w.Date.now(); w.Date.now = () => now + 24 * 3600000;
+    d.getElementById("dictInput").value = "Read chapter 4"; seen(); await until(() => gets() > asked + 1);
+    ok("a new day: nobody loses what they are typing", !reloads() && gets() === asked + 2);
+    d.getElementById("dictInput").value = ""; d.getElementById("feedback").setAttribute("open", ""); seen(); await until(() => gets() > asked + 2); d.getElementById("feedback").removeAttribute("open");
+    ok("...or have open", !reloads() && gets() === asked + 3);
+    seen(); await until(() => reloads());
+    ok("...otherwise the page begins the new day", reloads() === 1 && gets() === asked + 3, w.__errors);
+    { let there = false; const early = load({ ...happy, "GET /healthz": (j) => there ? j({ status: "ok" }) : Promise.reject(new TypeError("Failed to fetch")) }); pageClock(early);
+      const today = early.Date.now(), reloaded = () => early.__errors.filter(e => /navigation/.test(e)).length, tries = () => early.__calls.filter(c => c.url === "/healthz").length, at = [];
+      const pass = async (seconds) => { const before = tries(); early.pass(seconds * 1000); for (let i = 0; i < 4; i++) await nextTurn(); return tries() - before; };
+      early.Date.now = () => today + 24 * 3600000; early.document.dispatchEvent(new early.Event("visibilitychange")); await pass(0);
+      ok("a phone that has just woken up has no connection yet: the page stays", tries() === 1 && !reloaded() && !early.__calls.some(c => c.url === "/dashboard"), early.__calls.map(c => c.url));
+      for (let s = 5; s <= 600; s += 5) if (await pass(5)) at.push(s);
+      ok("...and looks again soon, then more and more rarely", at.join() === "5,15,35,75,155,315", at);
+      early.dispatchEvent(new early.Event("online")); await pass(0); const now = tries();
+      ok("...at once if there may be one, but not twice as often from then on", now === 8 && !await pass(290) && !reloaded(), [now, tries()]);
+      there = true; await pass(10); await until(reloaded);
+      ok("...and begins the new day as soon as there is one", reloaded() === 1, early.__errors);
+      there = false; early.dispatchEvent(new early.Event("online")); await pass(0);
+      ok("...and if the connection is lost once more, it looks again as soon as the first time", await pass(5) === 1); }
+    { const gone = load({ ...happy, "GET /dashboard": () => ({ ok: true, status: 200, redirected: true, url: "http://localhost/login", text: async () => "<h1>Log in</h1>" }) }), said = () => [...gone.document.querySelectorAll(".toast")].map(t => t.textContent);
+      gone.document.dispatchEvent(new gone.Event("visibilitychange")); await until(() => said().length);
+      ok("logged out in another tab: this one says so, and helps", said().length === 1 && /^You’ve logged out or in again since you opened this page\..*Reload$/.test(said()[0]), said()); }
+    const cut = load({ ...happy, "GET /dashboard": () => Promise.reject(new TypeError("Failed to fetch")) }); cut.document.dispatchEvent(new cut.Event("visibilitychange")); await until(() => cut.__calls.length); await nextTurn(); await nextTurn();
+    ok("without a connection the page stays as it is, without a word", !cut.__errors.length && !cut.document.querySelector(".toast"), cut.__errors);
+  }
+
+  /* ===== the card of the Weekly Reset ===== */
+  {
+    const read = (name) => fs.readFileSync(OUT + name, "utf8"), AFTERWARDS = read("reset_card_after.html"), page = strip(read("reset_card.html"));
+    const routes = { ...happy, "GET /dashboard": () => ({ ok: true, status: 200, text: async () => routes.page }), page: AFTERWARDS }, w = load(routes, { page }), left = () => w.document.querySelector("#resetCard p:not(.eyebrow)").textContent;
+    ok("the example: three tasks are left over", /^3 tasks from before this week are still open/.test(left()), left());
+    w.document.dispatchEvent(new w.Event("visibilitychange")); await until(() => !/^3/.test(left()));
+    ok("the card of the Weekly Reset knows when one of them is done", /^2 tasks from before this week are still open/.test(left()), left());
+    routes.page = AFTERWARDS.replace(/<section class="reset-card"[\s\S]*?<\/section>/, ""); w.document.dispatchEvent(new w.Event("visibilitychange")); await until(() => w.document.getElementById("resetCard").hidden);
+    ok("...and goes when the reset was done on another device", w.document.getElementById("resetCard").hidden && !w.__errors.length, w.__errors);
   }
 
   /* ===== tasks: ticked and added at once, taken back if the server refuses ===== */

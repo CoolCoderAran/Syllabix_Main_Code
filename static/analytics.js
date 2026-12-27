@@ -59,16 +59,18 @@
         node.replaceChildren.apply(node, duration(minutes).split(" ").map(function (part, i) { return i % 2 ? el("small", { text: " " + part + " " }) : part; }));
     }
 
-    async function answer(res) {
-        var data = {};
+    async function answer(request) {
+        var data = {}, res = await request.catch(function (e) {
+            throw e.name === "AbortError" ? e : new Error("Couldn’t reach the server. Check your connection and try again.");
+        });
         try { data = await res.json(); } catch (e) { /* non-JSON */ }
-        if (!res.ok) throw new Error(data.error || "Request failed (" + res.status + ")");
+        if (!res.ok) throw new Error(data.error || "That didn’t work. Please try again.");
         return data;
     }
-    async function getJSON(url, signal) { return answer(await fetch(url, { headers: { "X-Requested-With": "XMLHttpRequest" }, signal: signal })); }
-    async function postJSON(url, body) {
-        return answer(await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf,
-                                                                    "X-Requested-With": "XMLHttpRequest" }, body: JSON.stringify(body) }));
+    function getJSON(url, signal) { return answer(fetch(url, { headers: { "X-Requested-With": "XMLHttpRequest" }, signal: signal })); }
+    function postJSON(url, body) {
+        return answer(fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf,
+                                                              "X-Requested-With": "XMLHttpRequest" }, body: JSON.stringify(body) }));
     }
 
     // ------------------------------------------------------------------ tooltip
@@ -120,18 +122,19 @@
         $("anExportJson").href = "/api/analytics/export?format=json&" + query();
     }
 
-    async function loadSummary() {
+    /* again: what is shown is only renewed (shell.js), so nothing says that it is loading, or that it couldn't be */
+    async function loadSummary(again) {
         if (state.inflight) state.inflight.abort();
         var ctl = new AbortController();
         state.inflight = ctl;
-        $("anHub").classList.add("is-loading");
+        if (!again) $("anHub").classList.add("is-loading");
         syncUrl();
         try {
             var data = await getJSON("/api/analytics/summary?" + query(), ctl.signal);
             state.summary = data;
             render(data);
         } catch (e) {
-            if (e.name === "AbortError") return;
+            if (e.name === "AbortError" || (again && state.summary)) return;
             $("anContext").textContent = e.message || "Your progress can’t be loaded right now.";
             $("anContext").classList.add("is-error");
         } finally {
@@ -262,9 +265,6 @@
             if (!c.future) {
                 var label = dayLabel(c.date) + " · " + (c.minutes ? duration(c.minutes) + " of focus" : "No focus") +
                     (c.tasks ? " · " + count(c.tasks, "task") + " done" : "");
-                var title = svg("title", {});
-                title.textContent = label;
-                r.appendChild(title);
                 r.addEventListener("mousemove", function (e) { showTip(label, e.clientX, e.clientY); });
                 r.addEventListener("mouseleave", hideTip);
             }
@@ -456,7 +456,7 @@
     function badgeRow(b) {
         var tiers = b.track === "streak" ? el("span", { class: "an-tier", text: ["I", "II", "III"][b.tier - 1] || "" }) : null;
         var row = el("li", { class: "an-badge" + (b.unlocked ? " is-unlocked" : "") + (b.new ? " is-new" : ""), "data-badge": b.id },
-            el("span", { class: "an-badge-ic" }, icon(b.unlocked ? b.icon : b.icon)),
+            el("span", { class: "an-badge-ic" }, icon(b.icon)),
             el("div", { class: "an-badge-body" },
                 el("p", { class: "an-badge-name" }, el("span", { text: b.name }), tiers),
                 el("p", { class: "an-badge-desc", text: b.unlocked ? b.desc : b.hint }),
@@ -524,6 +524,7 @@
         try {
             renderBadges(await getJSON("/api/achievements"));
         } catch (e) {
+            if (state.badges) return;
             $("anBadgeGroups").replaceChildren(el("p", { class: "an-empty", text: e.message || "Your badges can’t be loaded right now." }));
         }
     }
@@ -613,5 +614,7 @@
         }
         loadSummary();
         loadBadges();
+        var renew = function () { loadSummary(true); loadBadges(); };
+        window.SPShell.keepFresh(renew, renew);
     });
 })();

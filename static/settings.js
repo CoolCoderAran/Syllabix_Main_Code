@@ -20,6 +20,8 @@
 
     const $ = (selector, root) => (root || document).querySelector(selector);
     const $$ = (selector, root) => Array.from((root || document).querySelectorAll(selector));
+    const zone = () => TEXT.zone(server.timezone);                // days and times are the student's own, wherever this device is
+    const dayOf = (at, options) => TEXT.date(new Date(at), { ...options, ...zone() });
     const csrfToken = () => (document.querySelector('meta[name="csrf-token"]') || {}).content || "";
     const pick = (from, keys) => Object.fromEntries(keys.map(key => [key, from[key]]));
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -222,7 +224,8 @@
             el.className = "seg seg-" + segment.kind;
             el.style.flexGrow = String(segment.minutes);
             el.style.flexBasis = "0";
-            if (segment.minutes / total >= 0.04) el.textContent = `${segment.minutes}m`;
+            el.title = TEXT.duration(segment.minutes);
+            if (segment.minutes / total >= 0.04) el.textContent = segment.minutes;          // (the sentence below says that they are minutes)
             return el;
         }));
 
@@ -277,7 +280,7 @@
         if (!zone) { el.textContent = ""; return; }
         try {
             const text = new Intl.DateTimeFormat("en-US", {
-                timeZone: zone, weekday: "short", hour: "numeric", minute: "2-digit", hour12: draft.time_format !== "24h", timeZoneName: "short"
+                timeZone: zone, weekday: "short", hour: "numeric", minute: "2-digit", hourCycle: draft.time_format === "24h" ? "h23" : "h12", timeZoneName: "short"
             }).format(new Date());
             el.textContent = `It’s ${text} there right now.`;
         } catch (_) {
@@ -452,6 +455,9 @@
     function adopt(settings, sent) {
         server = settings;
         if ($("#loggedInAs")) $("#loggedInAs").textContent = settings.email || settings.username;
+        const name = settings.display_name || settings.username;                    // as partials/app_rail.html has it
+        $(".rail-account-name").textContent = name;
+        $(".rail-account .avatar").textContent = [...name][0].toUpperCase();
         Object.keys(window.APP_PREFS).forEach(key => { if (key in settings) window.APP_PREFS[key] = settings[key]; });      // as other pages get them
         fill(pick(settings, Object.keys(sent).filter(key => same(draft[key], sent[key]))));
     }
@@ -613,7 +619,7 @@
 
     function deviceLine(found) {
         const line = document.createElement("li"), name = document.createElement("strong"), state = document.createElement("span"), button = document.createElement("button");
-        const day = at => TEXT.date(new Date(at), { month: "short", day: "numeric" });
+        const day = at => dayOf(at, { month: "short", day: "numeric" });
         name.textContent = found.name + (found.here ? " (this one)" : "");
         state.textContent = found.failing ? "Didn’t answer lately" : found.last_ok_at ? `Last notification ${day(found.last_ok_at)}` : `Turned on ${day(found.created_at)}`;
         Object.assign(button, { type: "button", className: "sbtn sbtn-quiet", textContent: "Remove" });
@@ -861,9 +867,9 @@
 
     /** "Synced Dec 25, 5:28 PM", or what is wrong with it. */
     function calendarState(connection) {
-        const at = connection.last_synced_at && new Date(connection.last_synced_at);
+        const at = connection.last_synced_at;
         if (connection.status !== "connected") return connection.last_error || "Needs your attention";
-        return at ? `${connection.is_file ? "Imported" : "Synced"} ${TEXT.date(at, { month: "short", day: "numeric" })}, ${TEXT.time(at)}` : "Not synced yet";
+        return at ? `${connection.is_file ? "Imported" : "Synced"} ${dayOf(at, { month: "short", day: "numeric" })}, ${TEXT.time(new Date(at), zone())}` : "Not synced yet";
     }
 
     async function loadCalendars() {
@@ -1034,8 +1040,7 @@
     // ------------------------------------------------------------------
     // Go
     // ------------------------------------------------------------------
-    const since = new Date(server.member_since);
-    $("#memberSince").textContent = isNaN(since) ? "—" : TEXT.date(since, { year: "numeric", month: "long", day: "numeric" });
+    $("#memberSince").textContent = server.member_since ? dayOf(server.member_since, { year: "numeric", month: "long", day: "numeric" }) : "—";
     loadUsage();
     loadCalendars();
     renderDevice();

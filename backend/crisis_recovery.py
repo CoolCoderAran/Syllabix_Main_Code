@@ -196,9 +196,12 @@ def forecast(tasks, events, cfg, sustainable_minutes=None, planned_by_day=None):
     at_risk = [x for x in deadlines if x["level"] != "low"]
     spikes = [x for x in load if x["spike"]]
     alerts = sum(1 for b in bottlenecks if b["severity"] == "alert")
+    late = sum(1 for x in at_risk if T[x["task_id"]].deadline <= now_abs)           # these are no risk any more: it is too late already
+    ahead = len(at_risk) - late
     headline = ("On track: no deadline is at risk in the next %d days." % H) if not at_risk and not spikes else \
         "; ".join(filter(None, [
-            f"{len(at_risk)} deadline{'s' if len(at_risk) != 1 else ''} at risk" if at_risk else None,
+            f"{count(ahead, 'deadline')} at risk" if ahead else None,
+            f"{count(late, 'deadline')} {'is' if late == 1 else 'are'} over" if late else None,
             f"{count(len(spikes), 'day')} over your limit" if spikes else None,
             f"{alerts} bottleneck{'s' if alerts != 1 else ''}" if alerts else None]))
     return {
@@ -209,7 +212,7 @@ def forecast(tasks, events, cfg, sustainable_minutes=None, planned_by_day=None):
         "required_daily_pace": {"minutes": int(round(pace)), "driver": pace_task,
                                 "alert": pace > cfg.max_daily_minutes},
         "bottlenecks": bottlenecks,
-        "summary": {"at_risk": len(at_risk), "high": sum(1 for x in at_risk if x["level"] == "high"),
+        "summary": {"at_risk": len(at_risk), "late": late, "high": sum(1 for x in at_risk if x["level"] == "high"),
                     "max_probability": max((x["probability"] for x in deadlines), default=0.0),
                     "spike_days": len(spikes), "bottlenecks": alerts,
                     "rescue_recommended": bool(at_risk or spikes), "headline": headline},

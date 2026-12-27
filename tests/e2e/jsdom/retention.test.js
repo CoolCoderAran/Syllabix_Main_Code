@@ -21,7 +21,7 @@ function load() {
   Object.assign(w.HTMLDialogElement.prototype, { showModal() { this.open = true; }, close() { this.open = false; } });          // jsdom has none
   heldPosts(w, () => w.page);
   pageClock(w);
-  for (const f of ["toast.js", "feedback.js", "weekly_reset.js"]) w.eval(fs.readFileSync(S + f, "utf8"));
+  for (const f of ["theme-boot.js", "theme.js", "prefs.js", "shell.js", "toast.js", "feedback.js", "weekly_reset.js"]) w.eval(fs.readFileSync(S + f, "utf8"));
   return w;
 }
 const $ = (w, s) => w.document.querySelector(s), $$ = (w, s) => [...w.document.querySelectorAll(s)];
@@ -54,6 +54,9 @@ const undo = (w) => $$(w, ".toast:not(.leaving) .toast-action").pop();
     sent.answer({ success: true }); await until(() => shown(w).length === 3);
     ok("undo: the task is back in its place", JSON.stringify(shown(w)) === JSON.stringify(all), shown(w));
 
+    w.page = AFTER; w.document.dispatchEvent(new w.Event("visibilitychange")); await until(() => shown(w).length === 2);
+    ok("moved on another device: it is gone here when the student comes back", shown(w).length === 2 && !shown(w).includes(API.moved), shown(w));
+    w.page = BEFORE; w.document.dispatchEvent(new w.Event("visibilitychange")); await until(() => shown(w).length === 3);
     $(w, '[name="archive"][value="all"]').click();
     ok("archive all: everything is gone at once", shown(w).length === 0);
     sent = await post(w);

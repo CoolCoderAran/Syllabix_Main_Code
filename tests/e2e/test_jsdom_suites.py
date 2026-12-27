@@ -197,8 +197,10 @@ def write_reset_fixtures(out, app, sql, make_user):
            for title, days in (("Old poem", 8), ("Older poem", 9), ("Oldest poem", 10))]
     c = signed_in(app, uid)
     open(os.path.join(out, "reset_before.html"), "w").write(c.get("/weekly-reset").get_data(as_text=True))
+    open(os.path.join(out, "reset_card.html"), "w").write(c.get("/dashboard").get_data(as_text=True))
     answer = c.post("/weekly-reset", json={"move": [ids[1]]}, headers={"X-CSRF-Token": "T", "X-Requested-With": "XMLHttpRequest"}).get_json()
     open(os.path.join(out, "reset_after.html"), "w").write(c.get("/weekly-reset").get_data(as_text=True))
+    open(os.path.join(out, "reset_card_after.html"), "w").write(c.get("/dashboard").get_data(as_text=True))
     assert answer["left"] == 2
     json.dump({"answer": answer, "id": ids[1], "moved": "Older poem"}, open(os.path.join(out, "reset_api.json"), "w"))
 
@@ -321,8 +323,8 @@ def fixtures(app, sql, make_user, tmp_path_factory):
     return out
 
 
-@pytest.mark.parametrize("suite, minimum", [("calendar", 198), ("onboarding_tour", 65), ("dashboard_rebalance", 85), ("dashboard_panel", 34), ("planner", 211), ("retention", 27),
-                                            ("assistant", 90), ("settings", 171), ("focus", 131), ("notify", 203), ("install", 58)])
+@pytest.mark.parametrize("suite, minimum", [("calendar", 218), ("onboarding_tour", 65), ("dashboard_rebalance", 102), ("dashboard_panel", 34), ("planner", 217), ("retention", 28),
+                                            ("assistant", 97), ("settings", 175), ("focus", 163), ("notify", 208), ("install", 58)])
 def test_jsdom_suite(node, jsdom_node, fixtures, suite, minimum):
     env = dict(jsdom_node, SYLLABIX_JSDOM_FIXTURES=fixtures)
     code, stdout, stderr = run_node(node, os.path.join(E2E, "jsdom", f"{suite}.test.js"), env=env, timeout=180)

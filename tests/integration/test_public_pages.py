@@ -48,6 +48,14 @@ def test_a_visitor_and_a_guest_of_the_demo_are_offered_an_account(anon, start_de
     assert not [link for link in found + guest if link[1] == "/dashboard"]
 
 
+@pytest.mark.parametrize("path", ["/", "/about", "/privacy", "/terms"])
+def test_every_menu_has_a_name_of_its_own(anon, path):
+    """A screen reader lists them. On the legal pages one was just "navigation"."""
+    menus = re.findall(r"<nav\b[^>]*>", anon.get(path).get_data(as_text=True))
+    names = [re.search(r'aria-label="([^"]+)"', menu) for menu in menus]
+    assert menus and all(names) and len({name[1] for name in names}) == len(menus), menus
+
+
 @pytest.mark.parametrize("path", ["/", "/about", "/privacy", "/terms", "/contact", "/login", "/no-such-page"])
 def test_the_year_is_this_year(anon, monkeypatch, path):
     """It was typed in, in four places."""

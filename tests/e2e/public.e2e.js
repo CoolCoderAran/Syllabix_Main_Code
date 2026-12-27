@@ -30,7 +30,7 @@ async function sample(page, label) {
   check(`${label}: and so does moving it`, await seen(page, "Stats, last 30 min") && await seen(page, "Ends at 12:30 AM"));
 }
 
-async function newsletter(page, label) {
+async function newsletter(page, label, problems) {
   const field = page.locator("#newsletter-email"), box = await field.boundingBox();
   check(`${label}: the newsletter field is one for a finger`, box.height >= 44 && box.width >= 180, JSON.stringify(box));
   const size = parseFloat(await field.evaluate(e => getComputedStyle(e).fontSize));
@@ -39,6 +39,12 @@ async function newsletter(page, label) {
   await page.getByRole("button", { name: "Subscribe" }).click();
   await page.getByText("Enter a valid email address").waitFor();
   await field.fill(`public-${label.replace(" ", "-")}@e2e.test`);
+  await page.route("**/subscribe", route => route.fulfill({ status: 502, contentType: "text/html", body: "<h1>Bad gateway</h1>" }), { times: 1 });
+  await page.getByRole("button", { name: "Subscribe" }).click();
+  await page.getByText(/That didn’t work|Couldn’t reach/).waitFor();
+  const said = await page.locator("#newsletter-status").innerText();
+  check(`${label}: a server that says no isn't blamed on the connection`, said === "That didn’t work. Please try again in a few minutes.", said);
+  drain(problems);                                                              // (the refusal is in the console)
   await page.getByRole("button", { name: "Subscribe" }).click();
   await page.getByText("on the list").waitFor();
   check(`${label}: somebody subscribes without leaving the page`, page.url() === base + "/", page.url());
@@ -111,7 +117,7 @@ async function keyboard(page, label) {
       }
       if (["/about", "/privacy", "/terms"].includes(path)) await underTheBar(page, `${label} ${path}`);
       if (label !== "desktop" && ["/", "/privacy"].includes(path)) await menu(page, `${label} ${path}`);
-      if (path === "/") await newsletter(page, label);
+      if (path === "/") await newsletter(page, label, problems);
       none(`${label} ${path}: a clean console, and nobody else's server`, drain(problems));
     }
     await close("public-" + label.replace(" ", "-"));

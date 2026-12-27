@@ -171,7 +171,7 @@ html:has(> .pl-body) { scroll-padding-top: 168px; }        /* the bar is sticky 
 .pl-selectbtn { display: none; }
 
 /* ------------------------------------------------------------------ list */
-.pl-list { display: flex; flex-direction: column; gap: 18px; }
+.pl-list { display: flex; flex-direction: column; gap: 18px; container-type: inline-size; }
 .pl-group-head { display: flex; align-items: center; gap: 8px; padding: 0 4px 6px; flex-wrap: wrap; }
 .pl-group-head h3 { font-size: 13px; font-weight: 700; color: var(--text-primary); letter-spacing: 0.01em; }
 .pl-group-count { font-size: 11.5px; font-weight: 700; color: var(--text-muted); padding: 1px 7px; border-radius: 99px; background: var(--bg-elevated); }
@@ -225,7 +225,10 @@ html:has(> .pl-body) { scroll-padding-top: 168px; }        /* the bar is sticky 
            background: var(--bg-elevated); color: var(--text-secondary); font-size: 11.5px; font-weight: 600; white-space: nowrap; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
 .pl-chip .ic { width: 12px; height: 12px; flex: none; }
 .pl-chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.pl-badges > * { flex: none; } .pl-badges > .pl-lock { flex: 0 1 auto; min-width: 26px; }        /* "Blocked by: …" gives way first */
+/* Where there isn't room for all of them, "Blocked by: …" and the name of a rule give way first, then the study block, the step and the course. A deadline never does. */
+.pl-badges > * { flex: none; }
+.pl-badges > :is(.pl-lock, .pl-rulechip) { flex: 0 99999 auto; min-width: 26px; } .pl-badges > .pl-rulechip { min-width: 24px; }
+.pl-badges > :is(.pl-slot, .pl-step, .pl-course) { flex: 0 1 auto; min-width: 26px; }
 .pl-row.is-selected :is(.pl-chip, .pl-course, .pl-due:not(.is-overdue), .pl-grip) { background-color: var(--bg-canvas); }
 .pl-row.is-selected :is(.pl-course, .pl-due, .pl-grip) { background-color: transparent; color: var(--text-secondary); }
 .pl-slot { color: var(--accent-text); background: var(--accent-soft); }
@@ -326,17 +329,46 @@ html:has(> .pl-body) { scroll-padding-top: 168px; }        /* the bar is sticky 
 /* ------------------------------------------------------------------ responsive */
 @media (max-width: 1279px) { .pl-bar { top: 82px; } }
 @media (max-width: 899px) {
-    .pl-risk { flex-wrap: wrap; }
-    .pl-risk-main { flex: 1 1 100%; }
     .pl-canvas { padding-top: 14px; }
     .pl-bar { top: 70px; }
     .pl-course, .pl-group-hint { display: none; }
 }
 @media (max-width: 640px) {
-    /* Two lines on phones: the whole title, then its badges. The check and Start Focus are always there; a tap
-       anywhere else opens the details, which have the other actions. */
+    .pl-risk-acts { width: 100%; }
+    .pl-risk .btn { flex: 1; }
+    .pl-add span { display: none; }
+    .pl-add { padding: 0 10px; }
+    .pl-fields { grid-template-columns: 1fr; }
+    .pl-load-bar { width: 44px; }
+    .pl-viewmeta { order: 3; flex-basis: 100%; }
+}
+/* No pointer that can hover (and no drag and drop, which needs a mouse): nothing waits for one. */
+@media (hover: none) {
+    .pl-grip { display: none; }
+    .pl-selectbtn { display: block; min-height: 28px; font-size: 13px; }
+    .pl-list:not(.has-selection, .is-selecting) .pl-row .pl-tick { width: 0; overflow: hidden; visibility: hidden; }
+    .pl-list:is(.has-selection, .is-selecting) .pl-row .pl-tick { width: auto; }
+    .pl-actions { width: auto; overflow: visible; opacity: 1; }
+    .pl-list .pl-select { width: 20px; height: 20px; }
+    .pl-list .pl-focus { height: 34px; }
+}
+@media (hover: none) and (min-width: 641px) {
+    .pl-row, .pl-row:hover, .pl-row:focus-within { grid-template-columns: 0 0 26px minmax(min(160px, 40%), 1fr) minmax(0, auto) auto; min-height: 48px; }
+    .pl-list:is(.has-selection, .is-selecting) .pl-row { grid-template-columns: 0 30px 26px minmax(min(160px, 40%), 1fr) minmax(0, auto) auto; }
+    .pl-actions .pl-act { width: 34px; height: 34px; }
+    .pl-course { display: none; }
+}
+@media (hover: none) and (max-width: 1100px) { .pl-actions [data-action="open"] { display: none; } }        /* a tap on the row does the same */
+@container (min-width: 641px) and (max-width: 740px) { .pl-row:is(:hover, :focus-within) .pl-badges > :is(.pl-ring, .pl-course) { display: none; } }        /* the buttons need the room */
+@container (max-width: 640px) {
+    /* Two lines where the list is narrow, which is on phones, but also on a small laptop with a large interface: the whole title, then its
+       badges. The check and Start Focus are always there; a tap anywhere else opens the details, which have the other actions. */
     .pl-row, .pl-row:hover, .pl-row:focus-within { grid-template-columns: 0 28px minmax(0, 1fr) auto; gap: 5px 6px; padding: 10px 8px 10px 4px; }
     .pl-list:is(.has-selection, .is-selecting) .pl-row { grid-template-columns: 28px 28px minmax(0, 1fr) auto; }
+    @media (hover: hover) {                 /* the mouse brings the tick box: its room is there all the time, so nothing moves */
+        .pl-row, .pl-row:hover, .pl-row:focus-within { grid-template-columns: 28px 28px minmax(0, 1fr) auto; }
+        .pl-list .pl-row .pl-tick { width: auto; }
+    }
     .pl-grip { display: none; }
     .pl-row .pl-tick { grid-column: 1; grid-row: 1 / span 2; }
     .pl-select { width: 18px; height: 18px; }
@@ -357,32 +389,8 @@ html:has(> .pl-body) { scroll-padding-top: 168px; }        /* the bar is sticky 
     .pl-focus { justify-content: center; width: 38px; height: 38px; padding: 0; border-radius: 10px; }
     .pl-focus .ic { width: 15px; height: 15px; }
     .pl-focus span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-    .pl-risk-acts { width: 100%; }
-    .pl-risk .btn { flex: 1; }
-    .pl-add span { display: none; }
-    .pl-add { padding: 0 10px; }
-    .pl-fields { grid-template-columns: 1fr; }
-    .pl-load-bar { width: 44px; }
-    .pl-viewmeta { order: 3; flex-basis: 100%; }
     .pl-due { font-size: 11.5px; }
 }
-/* No pointer that can hover (and no drag and drop, which needs a mouse): nothing waits for one. */
-@media (hover: none) {
-    .pl-grip { display: none; }
-    .pl-selectbtn { display: block; min-height: 28px; font-size: 13px; }
-    .pl-list:not(.has-selection, .is-selecting) .pl-row .pl-tick { width: 0; overflow: hidden; visibility: hidden; }
-    .pl-list:is(.has-selection, .is-selecting) .pl-row .pl-tick { width: auto; }
-    .pl-select { width: 20px; height: 20px; }
-    .pl-actions { width: auto; overflow: visible; opacity: 1; }
-    .pl-focus { height: 34px; }
-}
-@media (hover: none) and (min-width: 641px) {
-    .pl-row, .pl-row:hover, .pl-row:focus-within { grid-template-columns: 0 0 26px minmax(min(160px, 40%), 1fr) minmax(0, auto) auto; min-height: 48px; }
-    .pl-list:is(.has-selection, .is-selecting) .pl-row { grid-template-columns: 0 30px 26px minmax(min(160px, 40%), 1fr) minmax(0, auto) auto; }
-    .pl-actions .pl-act { width: 34px; height: 34px; }
-    .pl-course { display: none; }
-}
-@media (hover: none) and (max-width: 1100px) { .pl-actions [data-action="open"] { display: none; } }        /* a tap on the row does the same */
 @media (max-width: 380px) { .pl-toolbtn > span:not(.pl-count) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }      /* "Filter" and "Export" don't fit */
 
 /* ------------------------------------------------------------------ how long it really takes, reviews, the calm line */
@@ -400,9 +408,10 @@ html:has(> .pl-body) { scroll-padding-top: 168px; }        /* the bar is sticky 
 .pl-rate-btn:hover { border-color: var(--border-strong); }
 .pl-rate-btn.is-again { color: var(--danger); } .pl-rate-btn.is-hard { color: var(--warning); }
 .pl-rate-btn.is-good { color: var(--accent-text); } .pl-rate-btn.is-easy { color: var(--success); }
-.pl-risk { display: flex; align-items: center; justify-content: space-between; gap: 12px 18px; padding: 14px 16px; border-radius: 14px;
+.pl-risk { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 18px; padding: 14px 16px; border-radius: 14px;
            background: var(--bg-surface); border: 1px solid var(--border-hairline); color: var(--text-primary); }
-.pl-risk-main { display: flex; gap: 12px; min-width: 0; }
+.pl-risk-main { display: flex; flex: 1 1 290px; gap: 12px; min-width: 0; }          /* with less room for the words, the buttons go below them */
+@media (max-width: 899px) { .pl-risk-main { flex-basis: 100%; } }
 .pl-risk-main > .ic { flex: none; color: var(--accent-text); margin-top: 1px; }
 .pl-risk p, .pl-risk summary { margin-top: 2px; font-size: 13px; color: var(--text-secondary); }
 .pl-risk summary { width: fit-content; min-height: 28px; padding: 4px 0; cursor: pointer; }

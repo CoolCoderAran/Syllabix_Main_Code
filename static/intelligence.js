@@ -31,7 +31,7 @@
     }
 
     function fmtTime(iso) {
-        const d = new Date(iso), zone = profileTz ? { timeZone: profileTz } : {};
+        const d = new Date(iso), zone = TEXT.zone(profileTz);
         return `${TEXT.date(d, { weekday: "short", month: "short", day: "numeric", ...zone })}, ${TEXT.time(d, zone)}`;
     }
 

@@ -116,7 +116,7 @@ def test_the_queue_is_short_even_if_much_has_to_come_first(student):
 
 
 @pytest.mark.parametrize("days, due_time, label", [
-    (0, "23:30", "Due today 11:30 PM"), (1, None, "Due tomorrow"), (-1, "09:00", "Was due yesterday"), (21, "17:00", None), (21, None, None), (3, "17:00", None)])
+    (0, "23:30", "Due today 11:30 PM"), (1, None, "Due tomorrow"), (0, "23:59", "Due today"), (1, "23:59", "Due tomorrow"), (-1, "09:00", "Was due yesterday"), (21, "17:00", None), (21, None, None), (3, "17:00", None)])
 def test_a_deadline_names_a_day_that_can_only_be_one(student, days, due_time, label):
     """ "Due Fri 5:00 PM" was in three weeks."""
     student.task("Paper", due_date=day(days).isoformat(), due_time=due_time, estimated_minutes=45)
@@ -125,6 +125,18 @@ def test_a_deadline_names_a_day_that_can_only_be_one(student, days, due_time, la
     expected = label or (f"Due {there:%a} 5:00 PM" if days == 3 else f"Due {date}, 5:00 PM" if due_time else f"Due {date}")
     assert student.get("/focus/cockpit").get_json()["queue"][0]["label"] == expected
     assert student.next_up()[1] == f"{expected} · 45 min"
+
+
+@pytest.mark.parametrize("clock", ["12h", "24h"])
+def test_no_page_makes_a_time_up(student, clock):
+    """11:59 PM is what no time means. The dashboard and Focus Mode showed it, the Planner, the calendar and Syllabix AI didn't."""
+    student.set(time_format=clock)
+    student.task("Paper", due_date=day(0).isoformat(), due_time="23:59", estimated_minutes=45)
+    student.task("Quiz", due_date=day(1).isoformat(), due_time="09:00")
+    page = re.sub(r"<script\b.*?</script>", "", student.page("/dashboard"))
+    assert re.search(r'Paper</span> <span class="task-meta"> Today <span', page) and "11:59" not in page and "23:59" not in page
+    assert f"Tomorrow · {'9:00 AM' if clock == '12h' else '09:00'}" in page
+    assert not re.search("11:59|23:59", " ".join(item["label"] for item in student.get("/focus/cockpit").get_json()["queue"]))
 
 
 # --------------------------------------------------------------------------- this week
@@ -169,7 +181,7 @@ def test_the_study_hours_of_a_day_are_the_same_for_every_page_and_every_plan(stu
 
     stats = student.get("/api/calendar/stats").get_json()                                                         # the calendar
     assert [(w["date"], w["start"], w["end"]) for w in stats["focus_windows"] if w["date"] != day(0).isoformat()] == [(day(2).isoformat(), "10:00 AM", "5:00 PM")]
-    assert abs(stats["focus_free_hours"] - (left_today + 420) / 60) <= 0.1
+    assert abs(stats["focus_free_minutes"] - (left_today + 420)) <= 6
 
     plan = student.post("/api/intelligence/rebalance", json={"horizon_days": 7}).get_json()["options"][0]         # Rebalance week
     assert [d["capacity_minutes"] for d in plan["day_metrics"]][1:] == [sum(end - start for start, end in hours[n]) for n in range(1, 7)]

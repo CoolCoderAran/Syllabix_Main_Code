@@ -131,6 +131,16 @@ const answer = (w, changes) => ({ success: true, settings: { ...API.settings, ..
     type(w, "#pw-new", "Passwordé123");
     ok("...and an “é” is no symbol", $$(w, "#pwRules li:not(.met)").map(li => li.dataset.rule).join() === "symbol");
     ok("Google Calendar says when it was synced", $(w, "#gcalPill").textContent === "Connected" && /^Synced [A-Z][a-z]{2} \d+, \d+:\d\d (AM|PM)$/.test($(w, "#gcalDetail").textContent) && !$(w, "#gcalSync").hidden, $(w, "#gcalDetail").textContent);
+    { const synced = API.connections.connections[0].last_synced_at; API.connections.connections[0].last_synced_at = "2026-01-05T15:30:00Z";
+      const w = load("password", { saved: { timezone: "Asia/Tokyo", time_format: "24h", member_since: "2026-01-05T15:30:00Z" } }); w.__devices = [{ id: 1, name: "Safari on iPhone", created_at: "2026-01-05T15:30:00Z", last_ok_at: null, failing: false, here: false }]; w.document.dispatchEvent(new w.CustomEvent("notify:change")); await settle(w);
+      ok("...by the student's own clock and calendar, wherever this device is", [$(w, "#gcalDetail").textContent, $(w, "#memberSince").textContent, $(w, "#deviceList span").textContent].join(" | ") === "Synced Jan 6, 00:30 | January 6, 2026 | Turned on Jan 6",
+        [$(w, "#gcalDetail").textContent, $(w, "#memberSince").textContent, $(w, "#deviceList").textContent]);
+      API.connections.connections[0].last_synced_at = synced; }
+    { const w = load(); await settle(w); put(w, "display_name", "zoë Miller"); $(w, "#saveBtn").click(); (await post(w)).answer(answer(w, { display_name: "zoë Miller" })); await settle(w);
+      ok("a new name is in the side bar at once", $(w, ".rail-account-name").textContent === "zoë Miller" && $(w, ".rail-account .avatar").textContent === "Z", $(w, ".rail-account").textContent);
+      put(w, "display_name", ""); $(w, "#saveBtn").click(); (await post(w)).answer(answer(w, { display_name: "" })); await settle(w);
+      ok("...and without one the account's own is", $(w, ".rail-account-name").textContent === API.settings.username, $(w, ".rail-account").textContent); }
+    ok("the picture of a focus cycle has plain numbers, with their unit for the mouse", $$(w, "#cycleStrip .seg").slice(0, 2).map(s => [s.textContent, s.title].join("|")).join() === "25|25 min,|5 min" && !/\dm\b/.test($(w, "#cycleStrip").textContent), $(w, "#cycleStrip").textContent);
     ok("the other calendars are listed, with what is wrong with them", $$(w, "#otherCalendars li").map(li => li.textContent).join() === "Canvas" + API.feed_error && $(w, "#otherCalendars li").classList.contains("is-off"), $(w, "#otherCalendars").textContent);
     ok("the use of the day", $(w, "#aiUsageText").textContent === "0 of 50 requests used today. You get new ones at midnight.");
     const meter = async (seconds) => { Object.assign(API.usage, { voice_seconds_used: seconds, voice_renews: "February 1" }); const w = load(); await settle(w); const m = $(w, "#voiceMeter"); return [$(w, "#voiceUsageText").textContent, m.getAttribute("aria-valuenow"), $(w, "#voiceMeter span").style.width, m.className].join(" | "); };

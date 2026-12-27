@@ -26,7 +26,11 @@ function load(opts = {}) {
   const json = (data, status = 200) => ({ ok: status < 400, status, json: async () => data });
   w.fetch = trackRequests(w, async (url, o = {}) => {
     const method = (o.method || "GET").toUpperCase(); const p = url.split("?")[0];
+    const is = list => (list || []).some(part => (method + " " + url).includes(part));         // which requests don't get through, are refused, or wait
     w.__calls.push({ method, url, body: o.body, isForm: typeof o.body === "object" && o.body && o.body.constructor && o.body.constructor.name === "FormData" });
+    if (is(w.__flags.cut)) throw new TypeError("Failed to fetch");
+    if (is(w.__flags.refuse)) return json({ error: "Not now." }, 503);
+    if (is(w.__flags.hold)) await new Promise(go => { w.__letGo = go; });
     if (method === "GET") {
       if (p === "/api/calendar/feed") return json(API.feed);
       if (p === "/api/calendar/connections") return json(w.__flags.removed || API.connections);
@@ -78,7 +82,7 @@ const titleOf = (el) => (el.querySelector(".ev-title, .ag-title") || el).textCon
     ok("overlap lanes: A/B side by side, C reuses A's lane, a lone event is full width", lanes[0].lane === 0 && lanes[1].lane === 1 && lanes[2].lane === 0 && lanes[0].lanes === 2 && lanes[2].lanes === 2 && lanes[3].lanes === 1);
     const least = C.layoutLanes([{ start: 9, end: 9.1 }, { start: 9.2, end: 10 }, { start: 11, end: 11.2 }], 0.4);
     ok("a very short event is drawn taller than it lasts, so what follows gets a lane beside it", least[0].lane !== least[1].lane && least[0].lanes === 2 && least[2].lanes === 1, JSON.stringify(least));
-    ok("ago(): relative labels", C.ago(new Date(Date.now() - 120000).toISOString()) === "2m ago" && C.ago(new Date(Date.now() - 3 * 3600000).toISOString()) === "3h ago" && C.ago(null) === "never");
+    ok("ago(): relative labels", [[20, "just now"], [120, "2 min ago"], [3 * 3600, "3 h ago"], [86400, "1 day ago"], [3 * 86400, "3 days ago"]].every(([s, words]) => C.ago(new Date(Date.now() - s * 1000).toISOString()) === words) && C.ago(null) === "never");
   }
 
   /* ===== boot + rendering ===== */
@@ -110,7 +114,7 @@ const titleOf = (el) => (el.querySelector(".ev-title, .ag-title") || el).textCon
   await goto(w, today, "agenda");
   const rows = $$(w, "#calList .cal-row").map(r => r.textContent.replace(/\s+/g, " ").trim());
   ok("rail lists Syllabix, Tasks, Sample data and each connection", ["Syllabix", "Tasks", "Sample data", "Google Calendar", "iCloud Home", "Canvas"].every(n => rows.some(r => r.includes(n))), rows);
-  ok("status badges: 'Synced 2m ago', 'Error', 'Synced 3h ago'", rows.some(r => /Google Calendar\s*Synced [0-9]m ago/.test(r)) && rows.some(r => /iCloud Home\s*Error/.test(r)) && rows.some(r => r.includes("Synced 3h ago")), rows);
+  ok("status badges: 'Synced 2 min ago', 'Error', 'Synced 3 h ago'", rows.some(r => /Google Calendar\s*Synced [0-9] min ago/.test(r)) && rows.some(r => /iCloud Home\s*Error/.test(r)) && rows.some(r => r.includes("Synced 3 h ago")), rows);
   ok("a provider that can't be connected here isn't offered", !rows.some(r => /Outlook/.test(r)), rows);
   { const old = API.connections, providers = old.providers.map(p => p.id === "microsoft" ? { ...p, configured: true } : p); API.connections = { ...old, providers };
     const w1 = load(); await settle(w1); API.connections = old;
@@ -236,7 +240,10 @@ const titleOf = (el) => (el.querySelector(".ev-title, .ag-title") || el).textCon
 
   /* ===== inspector stats ===== */
   const st = API.stats;
-  ok("stats: scheduled hours this week match the PostgreSQL payload", $(w, '[data-stat="week"] .stat-big').textContent.startsWith(String(st.week.scheduled_hours)), $(w, '[data-stat="week"] .stat-big').textContent);
+  const long = (minutes) => w.SPText.duration(minutes), said = (part) => $(w, `[data-stat="${part}"]`).textContent.replace(/\s+/g, " ");
+  ok("stats: how long this week and the last one are, as on every page", said("week").includes(`${long(st.week.scheduled_minutes)} ${st.week.events} event`) && said("week").includes("Last week" + long(st.week.last_week_minutes)) && !/\d\.\d/.test(said("week")), said("week"));
+  ok("stats: ...so are the busiest day, the free time and what is due", said("shape").includes(`with ${long(st.busiest_day.minutes)} scheduled`) && said("focus").includes(long(st.focus_free_minutes) + " free") &&
+    said("load").includes(`${long(st.next_72h.pressure.work_minutes)} of work, ${long(st.next_72h.pressure.capacity_minutes)} free`), [said("shape"), said("focus"), said("load")]);
   ok("stats: overlap count, busiest day, 72h load, sync health sections all render", !!$(w, '[data-stat="overlaps"]') && /Busiest|Nothing scheduled/.test($(w, '[data-stat="shape"]').textContent) && !!$(w, '[data-stat="load"] .meter') && !!$(w, '[data-stat="sync"]'));
   ok("stats: overlap chip reflects the server's conflict count", $(w, '[data-stat="overlaps"]').textContent === (st.overlap_conflicts ? st.overlap_conflicts + " to resolve" : "None"), $(w, '[data-stat="overlaps"]').textContent);      // none on a Saturday: tomorrow's is next week's
   ok("sync health shows connection state + recent history area", /connected/.test($(w, '[data-stat="sync"]').textContent));
@@ -355,6 +362,7 @@ const titleOf = (el) => (el.querySelector(".ev-title, .ag-title") || el).textCon
     await goto(w5, base, "month");
     const chips = (day) => $$(w5, `.mo-cell[data-day="${day}"] .mo-chip`).filter(c => /Ski trip/.test(c.textContent)).map(c => c.textContent);
     ok("month: the time is only on the day it starts", chips(base).join() === "5pmSki trip" && chips("2026-12-29").join() === "Ski trip", chips(base).concat(chips("2026-12-29")));
+    ok("month: with a 24-hour clock a time stays a time", await (async () => { const v = load({ prefs: { time_format: "24h" } }); await goto(v, base, "month"); return $$(v, `.mo-cell[data-day="${base}"] .mo-chip`).map(c => c.textContent); })().then(all => all.includes("17:00Ski trip") && all.includes("17:00Lab report")));
     ok("the side bar counts what is in view", /Syllabix2 in view/.test($(w5, "#calList").textContent.replace(/\s+/g, " ").replace("Syllabix ", "Syllabix")), $(w5, "#calList").textContent);
     await goto(w5, "2027-02-01", "day"); ok("...and nothing else", /0 in view/.test($(w5, "#calList").textContent), $(w5, "#calList").textContent);
     /* the form knows both days */
@@ -431,6 +439,63 @@ const titleOf = (el) => (el.querySelector(".ev-title, .ag-title") || el).textCon
     ok("...unless the student doesn't want to see them", !/Finished essay/.test(titles(gone)) && /Open essay/.test(titles(gone)), titles(gone));
     ok("no script errors", ![w, e, done, gone].some(v => v.__errors.length), [w, e, done, gone].map(v => v.__errors));
   }
+
+  /* ===== what doesn't get through is said, and nothing pretends to be loading ===== */
+  { const said = (w) => $$(w, ".toast:not(.leaving) .toast-text").map(t => t.textContent), rail = (w) => $(w, "#calList").textContent.replace(/\s+/g, " ");
+    const off = load({ flags: { cut: ["GET /api/calendar"] } }); await settle(off);
+    ok("no connection: the page says so, and offers to try again", /We couldn’t load your calendar\. Couldn’t reach the server/.test($(off, "#calAlerts").textContent) && $$(off, "#calAlerts button").some(b => b.textContent === "Try again"), $(off, "#calAlerts").textContent);
+    ok("...and the side bar doesn't load for ever", !/Loading/.test(rail(off)) && /Syllabix/.test(rail(off)), rail(off));
+    off.__flags.cut = []; click(off, $$(off, "#calAlerts button").find(b => b.textContent === "Try again")); await settle(off);
+    ok("...trying again brings everything", !/couldn’t load/.test($(off, "#calAlerts").textContent) && /Google Calendar/.test(rail(off)) && $$(off, "#calView [data-id]").length > 0, $(off, "#calAlerts").textContent);
+    const half = load({ flags: { refuse: ["GET /api/calendar/connections"] } }); await settle(half);
+    ok("only the connected calendars are missing: that is said, too", /Your connected calendars didn’t load\. Not now\./.test($(half, "#calAlerts").textContent) && !/Loading/.test(rail(half)) && $$(half, "#calView [data-id]").length > 0, $(half, "#calAlerts").textContent);
+    half.__flags.refuse = []; click(half, $$(half, "#calAlerts button").find(b => b.textContent === "Try again")); await settle(half);
+    ok("...and goes away with them", !/didn’t load/.test($(half, "#calAlerts").textContent) && /Google Calendar/.test(rail(half)));
+
+    const w8 = load(); await settle(w8);
+    w8.__flags.refuse = ["PATCH /api/calendar/connections", "/api/calendar/subscription/", "/api/calendar/default-target"];
+    const google = () => $(w8, '[data-conn-visible="' + API.ids.conn_google + '"]'); click(w8, google()); await settle(w8);
+    ok("a switch that can't be saved goes back, and says why", google().getAttribute("aria-checked") === "true" && said(w8).pop() === "Couldn’t hide “Google Calendar”: Not now.", said(w8));
+    click(w8, $(w8, '[data-action="enable-feed"]')); await settle(w8);
+    ok("a private link that can't be made says why", said(w8).pop() === "Couldn’t create the link: Not now." && !$(w8, "#feedUrl"), said(w8));
+    w8.__flags.refuse = []; click(w8, $(w8, '[data-action="enable-feed"]')); await settle(w8); w8.__flags.refuse = ["/api/calendar/subscription/", "/api/calendar/default-target"];
+    click(w8, $(w8, '[data-action="regen-feed"]')); await settle(w8); ok("...nor replaced", said(w8).pop() === "Couldn’t create the link: Not now." && $(w8, "#feedUrl").value.endsWith("TOKEN1.ics"), said(w8));
+    click(w8, $(w8, '[data-action="disable-feed"]')); await settle(w8); ok("...nor turned off", said(w8).pop() === "Couldn’t turn the link off: Not now." && !!$(w8, "#feedUrl"), said(w8));
+    const to = () => $(w8, "#targetSelect"), before = to().value; to().value = before ? "" : [...to().options].pop().value; to().dispatchEvent(new w8.Event("change", { bubbles: true })); await settle(w8);
+    ok("where new events go: what can't be saved isn't shown as if it were", to().value === before && said(w8).pop() === "Couldn’t change where new events go: Not now.", [to().value, before, said(w8)]);
+
+    /* a change reaches the server also while the calendar itself is still on its way */
+    const slow = load({ flags: { hold: ["GET /api/calendar/feed"] } }); await until(() => slow.__letGo);
+    slow.SPCal.openEditor({ item: slow.SPCal.normalise(API.feed.feed.find(e => e.id === API.ids.local && e.entity_type !== "task")) }); click(slow, $(slow, "#evDelete"));
+    ok("...a change is sent before the calendar has loaded", await until(() => calls(slow, "POST", "/api/calendar/events/delete/" + API.ids.local).length === 1) && !slow.__errors.length, slow.__errors);
+    ok("nothing of this breaks the page", ![off, half, w8].some(v => v.__errors.length), [off, half, w8].map(v => v.__errors)); }
+
+  /* ===== a new event up to midnight, and over it ===== */
+  { const w9 = load(); await goto(w9, today, "week"); const field = (id) => $(w9, id).value;
+    const point = (from, to) => { const col = $(w9, `.wk-col[data-day="${today}"]`); col.getBoundingClientRect = () => ({ top: 0, left: 0, width: 100, height: 1344, right: 100, bottom: 1344 });
+      col.dispatchEvent(new w9.MouseEvent("mousedown", { bubbles: true, clientY: from * 56, button: 0 })); if (to) w9.document.dispatchEvent(new w9.MouseEvent("mousemove", { bubbles: true, clientY: to * 56 }));
+      w9.document.dispatchEvent(new w9.MouseEvent("mouseup", { bubbles: true })); const form = [field("#evDate"), field("#evStart"), field("#evEndDate"), field("#evEnd")].join(" "); key(w9, "Escape"); return form; };
+    const next = w9.SPCal.addDays(today, 1), dragged = point(22, 24), clicked = point(23.5);
+    ok("dragged down to midnight, it ends at midnight and not a minute before", dragged === `${today} 22:00 ${next} 00:00`, dragged);
+    ok("a click at half past eleven makes an hour", clicked === `${today} 23:30 ${next} 00:30`, clicked); }
+
+  /* ===== the side bar counts what is shown ===== */
+  { const old = API.feed, like = old.feed.find(e => e.title === "Lab report"), tasks = async (prefs) => { const v = load({ prefs }); await goto(v, "2026-12-28", "week"); return /Tasks(.*?)(?=Sample|Google|iCloud|$)/.exec($(v, "#calList").textContent.replace(/\s+/g, " "))[1].trim(); };
+    API.feed = { feed: [0, 1, 2].map(n => ({ ...like, id: 9201 + n, title: "Task " + n, completed: n ? 1 : 0, due_date: "2026-12-28", due_time: "23:59", is_all_day: 1, start_time: "2026-12-28", end_time: "2026-12-29" })) };
+    const all = await tasks({}), open = await tasks({ calendar_done_tasks: false }); API.feed = old;
+    ok("finished tasks are in view, not due", all === "3 in view", all);
+    ok("...and don't count if they aren't shown", open === "1 in view", open); }
+
+  /* ===== a time zone that this browser doesn't know: a new name on an old school computer ===== */
+  { const old = load({ tz: "Europe/Nowhere", prefs: { timezone: "Europe/Nowhere" } }); await settle(old); await goto(old, today, "week");
+    ok("an unknown time zone: the page works by the clock of this device", !old.__errors.length && $$(old, ".ev").some(e => titleOf(e) === "Study group") && /Study group, \d+:\d\d/.test($$(old, ".ev").map(e => e.getAttribute("aria-label")).join()), old.__errors); }
+
+  /* ===== back after a while: what has changed elsewhere is there ===== */
+  { const old = API.feed, v = load(); await goto(v, today, "week"); const before = v.__calls.length, group = old.feed.find(e => e.title === "Study group");
+    API.feed = { feed: [...old.feed, { ...group, id: 9301, title: "Added on the phone" }] };
+    v.document.dispatchEvent(new v.Event("visibilitychange")); await settle(v);
+    ok("coming back to the page shows what was added on another device", $$(v, ".ev").some(e => titleOf(e) === "Added on the phone") && v.__calls.length > before);
+    API.feed = old; }
 
   /* ===== "Remind me" ===== */
   {

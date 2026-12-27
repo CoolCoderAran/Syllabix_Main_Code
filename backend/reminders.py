@@ -26,7 +26,7 @@ from datetime import date, datetime, time, timedelta, timezone, tzinfo
 from itertools import chain
 from typing import NamedTuple
 
-from timezones import clock, count, minutes_of_day, utc_text, week_start
+from timezones import any_time, clock, count, minutes_of_day, utc_text, week_start
 
 A_DAY, A_MINUTE = timedelta(days=1), timedelta(minutes=1)
 STILL_NEW = timedelta(minutes=10)               # something that has begun is worth a word for so long
@@ -195,11 +195,6 @@ def _facts(*facts: str) -> str:
     return " · ".join(filter(None, facts))
 
 
-def _any_time(student: Student, due: datetime) -> bool:
-    """11:59 PM is what no time means."""
-    return (student.local(due).hour, student.local(due).minute) == (23, 59)
-
-
 def _planned_for(student: Student, task: Task, now: datetime) -> str:
     """When there is time for it, if there is."""
     block = min((b for b in student.blocks if b.task_id == task.id and now < b.end and b.start < task.due), key=lambda b: b.start, default=None)
@@ -213,7 +208,7 @@ def _tasks_url(tasks) -> str:
 
 
 def _line(student: Student, task: Task) -> str:
-    return _facts(task.title, _course(task.course), "" if _any_time(student, task.due) else f"by {student.clock(task.due)}")
+    return _facts(task.title, _course(task.course), "" if any_time(student.local(task.due)) else f"by {student.clock(task.due)}")
 
 
 # ---------------------------------------------------------------------------
@@ -246,7 +241,10 @@ def _due_soon(student, now):
         at = min(filter(None, times), default=None)
         if at is None:
             continue
-        when = ("tomorrow " if student.day(due) > student.day(max(now, at)) else "") + "at " + student.clock(due)
+        when = "tomorrow" if student.day(due) > student.day(max(now, at)) else ""
+        if not any_time(student.local(due)):
+            when = f"{when} at {student.clock(due)}".strip()
+        when = when or "today"
         many = len(tasks) > 1
         yield Notice(
             "due_soon", f"due_soon:{utc_text(due)}", at, due,

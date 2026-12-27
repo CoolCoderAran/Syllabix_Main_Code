@@ -22,7 +22,7 @@
     const APPLE = /iPhone|iPod/.test(UA) ? "iPhone" : /iPad/.test(UA) || (/Macintosh/.test(UA) && TOUCH) ? "iPad" : "";
     const SAFARI = /AppleWebKit/.test(UA) && !/Chrom/.test(UA);
     const INSTALLED = navigator.standalone === true || window.matchMedia("(display-mode: standalone)").matches;
-    let on = known.on, unread = known.unread, notices = null, wrong = "", working = false, said = null, timerToldAt = 0;
+    let on = known.on, unread = known.unread, notices = null, missing = false, wrong = "", working = false, said = null, timerToldAt = 0;
 
     function store(key, value) {
         try {
@@ -159,12 +159,13 @@
     // ------------------------------------------------------------------
     const ICONS = { due_tomorrow: "clock", due_soon: "clock", blocks: "timer", events: "calendar-days", morning: "sunrise", reviews: "brain", weekly: "refresh-cw", calendars: "plug-zap" };
 
+    /** By the student's own clock and calendar: this device may be in another time zone. */
     function ago(at) {
-        const minutes = Math.floor((Date.now() - Date.parse(at)) / 60000), TEXT = window.SPText;
+        const minutes = Math.floor((Date.now() - Date.parse(at)) / 60000), TEXT = window.SPText, zone = TEXT.zone(PREFS.timezone);
         if (minutes < 1) return "Just now";
         if (minutes < 60) return `${minutes} min ago`;
-        const then = new Date(at), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86400000);
-        return (days ? days === 1 ? "Yesterday, " : TEXT.date(then, { weekday: "short", month: "short", day: "numeric" }) + ", " : "") + TEXT.time(then);
+        const then = new Date(at), dayOf = moment => Date.parse(TEXT.date(moment, zone)), days = Math.round((dayOf(new Date()) - dayOf(then)) / 86400000);
+        return (days ? days === 1 ? "Yesterday, " : TEXT.date(then, { weekday: "short", month: "short", day: "numeric", ...zone }) + ", " : "") + TEXT.time(then, zone);
     }
 
     const isOpen = () => !panel.hidden;
@@ -203,7 +204,7 @@
         button.setAttribute("aria-label", unread ? `Notifications, ${unread} new` : "Notifications");
         if (!isOpen()) return;
         const inside = panel.contains(document.activeElement);
-        const list = !notices ? make("p", "bell-empty", "Loading…") : !notices.length ? make("p", "bell-empty", "Nothing yet. What you’re reminded of shows up here, too.")
+        const list = !notices ? make("p", "bell-empty", missing ? "Your reminders can’t be shown right now." : "Loading…") : !notices.length ? make("p", "bell-empty", "Nothing yet. What you’re reminded of shows up here, too.")
             : make("ul", "bell-list", ...notices.map(notice => {
                 const link = make("a", "bell-item" + (notice.seen ? "" : " is-new"), icon(ICONS[notice.kind] || "bell"),
                                   make("span", "", make("strong", "", notice.title), make("span", "", notice.body), make("small", "", ago(notice.created_at))));
@@ -244,8 +245,11 @@
         let answer;
         try { answer = await send("/api/notifications"); } catch (error) {
             if ([401, 403].includes(error.status)) stop();                      // logged out in another tab (toast.js says so)
+            missing = true;
+            render();
             return;
         }
+        missing = false;
         const last = Math.max(known.newest, Number(store(SEEN)) || 0), fresh = answer.notices.filter(notice => notice.id > last && !notice.seen);
         notices = answer.notices;
         unread = answer.unread;

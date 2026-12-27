@@ -130,7 +130,7 @@ def test_calendar_stats_count_real_hours_across_dst(make_client, seed, app, day,
     seed.event(c.user_id, "Overnight lab", utc(start), utc(end))
     with app.app_context():
         st = calendar_stats.compute(db.get_db(), c.user_id, now=day.replace(hour=12, tzinfo=NY))
-    assert st["week"]["scheduled_hours"] == real_hours and st["week"]["events"] == 1
+    assert st["week"]["scheduled_minutes"] == real_hours * 60 and st["week"]["events"] == 1
 
 
 @pytest.mark.parametrize("old_name", ["Asia/Calcutta", "America/Indianapolis", "Europe/Kiev"])
@@ -143,7 +143,7 @@ def test_calendar_stats_for_a_browser_that_uses_an_old_zone_name(make_client, se
         seed.event(c.user_id, "Lab", utc(start), utc(start + timedelta(hours=1)))
     r = c.get("/api/calendar/stats")
     assert r.status_code == 200, r.get_json()
-    assert r.get_json()["busiest_day"] == {"date": today.date().isoformat(), "weekday": today.strftime("%A"), "hours": 2.0}
+    assert r.get_json()["busiest_day"] == {"date": today.date().isoformat(), "weekday": today.strftime("%A"), "minutes": 120}
 
 
 def test_a_leap_day_is_a_normal_day_in_analytics_and_export(make_client, seed, app):

@@ -32,7 +32,7 @@ import telemetry_engine
 import trust
 from api import api_error, json_body, whole_number
 from auth import require_auth
-from timezones import clock, day_label, minutes_of_day, moment_label, parse_utc, user_zone, utc_text
+from timezones import clock, due_label, minutes_of_day, moment_label, parse_utc, user_zone, utc_text
 
 focus_cockpit_bp = Blueprint("focus_cockpit", __name__, url_prefix="/focus")
 
@@ -94,7 +94,7 @@ def _due_label(task, tz, today, use_24h=False):
     local = deadline.astimezone(tz)
     if local.date() < today:
         return f"Was due {overdue.was_due(local.date(), today)}"
-    return "Due " + _within(moment_label(local, today, use_24h) if task.get("due_time") else day_label(local.date(), today))
+    return "Due " + _within(due_label(local, today, use_24h))
 
 
 def _with_parents(open_tasks, tid):

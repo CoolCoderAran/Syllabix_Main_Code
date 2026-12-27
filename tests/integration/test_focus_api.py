@@ -468,6 +468,18 @@ def test_a_note_that_is_too_long_does_not_end_the_session(client, sql):
     assert sql.scalar("SELECT status FROM focus_sessions WHERE id = %s", sid) == "active"
 
 
+def test_a_page_that_does_not_know_the_notes_writes_below_them(client):
+    """Regression: a notepad that hadn't loaded was empty, and the first word typed there took the place of everything that was stored."""
+    def add(note):
+        r = client.post("/focus/notes", {"note": note, "add": True})
+        return r.status_code, r.get_json().get("note")
+    assert add("Ask about the lab") == (200, "Ask about the lab") and add("Buy pens") == (200, "Ask about the lab\nBuy pens")
+    assert add("Buy pens") == (200, "Ask about the lab\nBuy pens")                         # sent once more, because the answer got lost
+    assert client.get("/focus/notes").get_json()["note"] == "Ask about the lab\nBuy pens"
+    assert add("x" * 10_000)[0] == 400 and client.get("/focus/notes").get_json()["note"] == "Ask about the lab\nBuy pens"
+    assert client.post("/focus/notes", {"note": "Fresh"}).status_code == 200 and client.get("/focus/notes").get_json()["note"] == "Fresh"
+
+
 def test_a_notepad_over_10k_characters_is_refused_and_changes_nothing(client):
     client.post("/focus/notes", json={"note": "keep me"})
     r = client.post("/focus/notes", json={"note": "y" * 10_001})

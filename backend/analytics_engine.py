@@ -28,7 +28,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 from streaks import grace_streak
-from timezones import count, day_label, duration, hour_label, moment_label, parse_utc, to_local, user_zone, week_start
+from timezones import count, due_label, duration, hour_label, parse_utc, to_local, user_zone, week_start
 
 HEATMAP_WEEKS = 12
 RANGES = ("7d", "30d", "term", "all")
@@ -370,8 +370,8 @@ def coming_up(specs, blocks, tasks, root_of, now, limit, use_24h=False):
     soon = [r for r in dated if r["due"].date() <= week[-1]]
     shown = soon or dated[:3]
 
-    def due_label(due):
-        text = day_label(due.date(), today) if (due.hour, due.minute) == (23, 59) else moment_label(due, today, use_24h)
+    def due_when(due):
+        text = due_label(due, today, use_24h)
         return "Due " + (text[0].lower() + text[1:] if text.startswith("To") else text)              # today, tomorrow
     return {
         "days": [{"date": day.isoformat(), "label": day.strftime("%a"),
@@ -379,7 +379,7 @@ def coming_up(specs, blocks, tasks, root_of, now, limit, use_24h=False):
                   "due": [r["task"].title for r in dated if r["due"].date() == day]} for day in week],
         "limit_minutes": limit, "this_week": bool(soon), "due": len(shown), "undated": sum(1 for r in rows.values() if r["due"] is None),
         **{f"{key}_minutes": sum(r[key] for r in shown) for key in ("needed", "unplanned", "late")},
-        "tasks": [{"id": r["task"].id, "title": r["task"].title, "due_label": due_label(r["due"]), "needed_minutes": r["needed"],
+        "tasks": [{"id": r["task"].id, "title": r["task"].title, "due_label": due_when(r["due"]), "needed_minutes": r["needed"],
                    "unplanned_minutes": r["unplanned"], "late_minutes": r["late"]} for r in shown[:DUE_SHOWN]],
     }
 

@@ -238,7 +238,7 @@
         var data = {};
         try { data = await res.json(); } catch (e) { /* non-JSON error page */ }
         if (!res.ok || data.success === false) {
-            var err = new Error(data.error || "Request failed (HTTP " + res.status + ").");
+            var err = new Error(data.error || "That didn’t work. Please try again.");
             err.code = data.code;
             err.status = res.status;
             throw err;
@@ -254,7 +254,7 @@
 
     /* Swap the numbers, the week tabs, the day panels and what the side panel says about them for freshly rendered ones, keeping
        the selected day. */
-    var LIVE = ["energyNudge", "pressure", "pacingText", "nextUp", "suggestion"], schedules = 0;
+    var LIVE = ["energyNudge", "resetLeft", "pressure", "pacingText", "nextUp", "suggestion"], schedules = 0;
     async function refreshSchedule() {
         var lookingThrough = function () { return $(".waiting details"); };
         var turn = ++schedules;
@@ -279,6 +279,7 @@
             var old = document.getElementById(id), now = doc.getElementById(id);
             if (old && now && old.outerHTML !== now.outerHTML) old.replaceWith(document.importNode(now, true));
         });
+        if (resetCard && !doc.getElementById("resetCard")) resetCard.hidden = true;      // done on another device
         calmNudge();
         var wasOpen = lookingThrough() && lookingThrough().open;
         while (head.nextSibling) current.removeChild(head.nextSibling);
@@ -300,6 +301,8 @@
             (same || $(".week-day.is-selected")).focus({ preventScroll: true });
         }
     }
+
+    window.SPShell.keepFresh(function () { refreshSchedule().catch(function () { /* no connection: the page stays as it is */ }); });
 
     async function runRebalance() {
         if (rebalance.disabled) return;
