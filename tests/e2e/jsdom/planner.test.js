@@ -676,6 +676,10 @@ const undoOf = (action, ids, created = []) => ({ action, task_ids: ids, created_
     ok("remind: ...and on the server", sent.url === "/planner/undo" && sent.body.before === "signed" && on() === "true", sent.body);
     press(w, toggle()); (await post(w)).answer(REFUSED, 500); await settle(w);
     ok("remind: refused, it goes back and says why", on() === "true" && toasts(w).pop() === "Couldn’t change the reminders for “Essay”: Not now.", toasts(w));
+    const over = load({ view: "completed" }); await settle(over);
+    task(over, IDS.essay).completed = true; await over.SyllabixPlanner.refresh();
+    press(over, row(over, "Essay").querySelector(".pl-title")); await settle(over);
+    ok("remind: a task that is done has none", !!$(over, "#plInspBody .pl-insp-save") && !$(over, "#plInspBody .remind"));
     const locked = load({ prefs: { notify: false } }); await settle(locked);
     press(locked, row(locked, "Essay").querySelector(".pl-title")); await settle(locked);
     press(locked, $(locked, ".remind [role=switch]")); await settle(locked);

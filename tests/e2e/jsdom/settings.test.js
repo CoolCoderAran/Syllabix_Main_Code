@@ -29,7 +29,8 @@ function load(page = "password", { saved = {}, at = "", dark = false } = {}) {
   w.HTMLMediaElement.prototype.pause = function () { this.__plays = false; };
   w.Element.prototype.scrollIntoView = function () {};
   Object.assign(w.HTMLDialogElement.prototype, { showModal() { this.open = true; }, close(value) { this.open = false; if (value !== undefined) this.returnValue = value; this.dispatchEvent(new w.Event("close")); } });      // jsdom has none
-  heldPosts(w, (url) => url === "/api/settings/usage" ? API.usage : url === "/api/calendar/connections" ? API.connections : url === "/api/notifications/devices" ? { devices: w.__devices || [] } : { error: "unexpected " + url });
+  w.__asked = [];
+  heldPosts(w, (url) => { w.__asked.push(url); return url === "/api/settings/usage" ? API.usage : url === "/api/calendar/connections" ? API.connections : url === "/api/notifications/devices" ? { devices: w.__devices || [] } : { error: "unexpected " + url }; });
   pageClock(w);
   SCRIPTS.forEach(code => w.eval(code));
   return w;
@@ -426,6 +427,8 @@ const answer = (w, changes) => ({ success: true, settings: { ...API.settings, ..
     ok("this one can be turned off here", sent.url === "/api/notifications/devices/9/remove");
     sent.answer({ devices: [] }); await settle(w);
     ok("...the browser forgets it, too", said.off === 1 && lines().join() === "None yet.", lines());
+    const guest = load("password", { saved: { demo: true } }); await settle(guest);
+    ok("a guest of the demo has no devices to ask for", w.__asked.includes("/api/notifications/devices") && guest.__asked.includes("/api/settings/usage") && !guest.__asked.includes("/api/notifications/devices"), guest.__asked);
     said.advice = { text: "On an iPhone:", steps: ["Tap Share.", "Choose “Add to Home Screen”."] }; await news();
     ok("where it takes a few steps, they are there", $$(w, "#deviceSteps li").length === 2 && $(w, "#deviceOn").hidden && !$(w, "#deviceSteps").hidden);
     ok("no script errors", !w.__errors.length, w.__errors);

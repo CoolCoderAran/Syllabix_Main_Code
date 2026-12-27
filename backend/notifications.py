@@ -22,7 +22,7 @@ from datetime import datetime, timedelta, timezone
 from typing import NamedTuple
 
 import requests
-from flask import Blueprint, current_app, jsonify, make_response, redirect, render_template, request, session
+from flask import Blueprint, current_app, jsonify, redirect, render_template, request, session
 
 import config
 import db
@@ -487,9 +487,7 @@ def renew_device():
 @notifications_bp.route("/service-worker.js")
 def service_worker():
     """From here and not from /static, because it can only look after pages below its own address."""
-    response = make_response(current_app.send_static_file("service-worker.js"))
-    response.headers["Cache-Control"] = "no-cache"
-    return response
+    return current_app.send_static_file("service-worker.js")
 
 
 # ---------------------------------------------------------------------------

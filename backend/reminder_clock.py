@@ -154,7 +154,7 @@ def _look_at_some(conn, now):
 
 
 def _until_the_next(conn, now):
-    row = conn.execute("""SELECT LEAST((SELECT min(look_at) FROM reminder_clock), (SELECT min(try_at) FROM notification_outbox)) AS at""").fetchone()
+    row = conn.execute("SELECT min(look_at) AS at FROM reminder_clock").fetchone()
     conn.commit()
     return min(max((row["at"] - now).total_seconds(), 0.0), POLL_SECONDS) if row["at"] else POLL_SECONDS
 

@@ -262,9 +262,10 @@ def test_a_session_that_the_page_ends_first_still_rings_on_the_phone(student, se
 
 def test_a_session_that_was_ended_early_does_not(student, seed, tick):
     s = student("timer_end")
-    seed.focus_session(s.user_id, status="completed", started_at=text(at(12)), completed_at=text(at(12, 10)), planned_minutes=25, duration_minutes=10)
-    seed.focus_session(s.user_id, status="abandoned", started_at=text(at(11)), completed_at=text(at(12, 10)), planned_minutes=25)
-    assert tick(at(12, 10)).sent == 0 and tick(at(12, 25)).sent == 0
+    just_before = at(12, 25) - timedelta(seconds=20)
+    seed.focus_session(s.user_id, status="abandoned", started_at=text(at(12)), completed_at=text(just_before), planned_minutes=25)
+    seed.focus_session(s.user_id, status="completed", started_at=text(at(12)), completed_at=text(just_before), planned_minutes=25, duration_minutes=24)
+    assert tick(just_before).sent == 0 and tick(at(12, 25)).sent == 0
 
 
 def test_a_paused_and_an_open_session(student, seed, sql, tick):
@@ -445,6 +446,15 @@ def test_it_gives_up_when_it_does_not_matter_any_more(student, seed, tick, servi
     service.answer(s.phone, 503, {"Retry-After": "1800"}, times=9)
     tick(at(8, 45))
     assert sql("SELECT * FROM notification_outbox") == [] and tick(at(9)).sent == 0          # half an hour later the lesson has begun
+
+
+def test_a_server_that_has_slept_sends_nothing_old(student, seed, tick, service, sql):
+    s = student("due_tomorrow")
+    due_tomorrow(seed, s)
+    service.answer(s.phone, 503)
+    tick(at(18))
+    assert sql.scalar("SELECT count(*) FROM notification_outbox") == 1
+    assert tick(at(9, day=1)).sent == 0 and sql("SELECT * FROM notification_outbox") == []
 
 
 def test_what_was_seen_in_the_meantime_is_not_sent(student, seed, tick, service, sql):

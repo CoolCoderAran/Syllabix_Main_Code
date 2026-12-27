@@ -14,6 +14,8 @@ reads nor writes anything (notifications.py does). There are nine kinds, each wi
 Every notice has a ``key`` that says what it is about, and a student gets no two with the same: it doesn't matter how often, how late or
 by how many processes a moment is looked at. A deadline that is moved has another key.
 
+Nobody is told right away what they have just typed: what was added or changed after a reminder's moment isn't part of it (``touched``).
+
 In the quiet hours only the focus timer makes itself heard, because the student has just started it. A deadline that would be announced
 in them is announced when they are over, or right before they begin if that is too late.
 """
@@ -303,8 +305,9 @@ def _morning(student, now):
         at = _daily(student, day, "morning_at", until)
         if at is None:
             continue
-        due = sorted((t for t in student.tasks if student.day(t.due) == day), key=lambda t: t.due)
-        blocks, events = ([e for e in found if student.day(e.start) == day and (e.whole_day or e.start >= at)] for found in (student.blocks, student.events))
+        due = sorted((t for t in student.tasks if student.day(t.due) == day and t.touched <= at), key=lambda t: t.due)
+        blocks, events = ([e for e in found if student.day(e.start) == day and e.touched <= at and (e.whole_day or e.start >= at)]
+                          for found in (student.blocks, student.events))
         if not (due or blocks or events):
             continue
         number = ", ".join(filter(None, (count(len(due), "deadline") if due else "", count(len(blocks), "study block") if blocks else "",
@@ -323,8 +326,8 @@ def _reviews(student, now):
         midnight = student.moment(day + A_DAY)
         at = _daily(student, day, "reviews_at", midnight)
         planned = {b.task_id for b in student.blocks if student.day(b.start) == day}         # there will be a reminder of its own for that
-        tasks = sorted((t for t in student.reviews if t.due < midnight and t.id not in planned), key=lambda t: t.due)
-        if at is None or not any(student.day(t.due) == day for t in tasks):                 # nothing new: once is enough
+        tasks = sorted((t for t in student.reviews if at and t.due < midnight and t.touched <= at and t.id not in planned), key=lambda t: t.due)
+        if not any(student.day(t.due) == day for t in tasks):                               # nothing new: once is enough
             continue
         one = len(tasks) == 1
         title = f"{count(len(tasks), 'review')} {'is' if one else 'are'} due"

@@ -198,6 +198,10 @@ def test_an_event():
     assert notice.url == "/calendar" and notice.discreet == "Event at 9:00 AM"
 
 
+def test_a_whole_day_does_not_begin_at_midnight():
+    assert reminders.plan(student("events", quiet_hours=False, events=[("Reading week", at(0), 1440, {"whole_day": True})]), at(0) - timedelta(hours=1)) == []
+
+
 @pytest.mark.parametrize("setting, minutes, comes", [("blocks_minutes", "0", "Mon 16:00"), ("blocks_minutes", "30", "Mon 15:30")])
 def test_the_time_before_a_block_is_the_students(setting, minutes, comes):
     assert times(student("blocks", blocks=[("Essay", at(16), 50)], **{setting: minutes}), at(12)) == [comes]
@@ -274,6 +278,14 @@ def test_the_morning_with_only_one_thing():
     assert told(student("morning", events=[("Biology", at(9), 50)]), at(7, 30)) == [("Today: 1 event", "First: Biology at 9:00 AM.")]
 
 
+def test_the_morning_does_not_repeat_what_was_added_after_it():
+    """Who has added a call at 9 AM knows of it at 9 AM."""
+    fresh = dict(events=[Event(1, "Call", at(10), at(11), touched=at(9))], blocks=[Event(2, "Essay", at(16), at(17), touched=at(9), task_id=3)],
+                 tasks=[Task(3, "Essay", "History", at(17), touched=at(9))])
+    assert reminders.plan(student("morning", **fresh), at(9)) == []
+    assert told(student("morning", events=[*fresh["events"], ("Biology", at(12), 50)]), at(9)) == [("Today: 1 event", "First: Biology at 12:00 PM.")]
+
+
 def test_a_weekend_without_a_morning():
     saturday = dict(tasks=[("Essay", at(17, day=5))])
     assert told(student("morning", **saturday), at(7, 30, day=5)) and not told(student("morning", morning_days="weekdays", **saturday), at(7, 30, day=5))
@@ -290,6 +302,10 @@ def test_reviews():
     assert told(who, at(16)) == [("2 reviews are due", "Organs and Vocabulary: a few minutes now, and they stick.")]
     assert told(student("reviews", reviews=[("Vocabulary", at(23))]), at(16)) == [("1 review is due", "Vocabulary: a few minutes now, and it sticks.")]
     assert reminders.plan(student("reviews", reviews=[("Organs", at(20, day=-3))]), at(12)) == []       # that was said three days ago
+
+
+def test_a_review_that_was_only_just_set_up():
+    assert reminders.plan(student("reviews", reviews=[Task(1, "Vocabulary", "General", at(20), touched=at(17))]), at(17, 1)) == []
 
 
 def test_a_review_that_is_planned_has_a_reminder_of_its_own():

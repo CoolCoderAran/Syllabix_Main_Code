@@ -1,11 +1,13 @@
 """The bell, the devices and the switches over HTTP (backend/notifications.py). Everybody only ever sees and changes their own."""
 import json
 import re
+import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
 from werkzeug.security import generate_password_hash
 
+import app as application
 import notifications
 import reminders
 import settings_store
@@ -238,7 +240,7 @@ def account(app, sql, make_user):
     email = sql.scalar("SELECT email FROM users WHERE id = %s", user)
     sql("DELETE FROM auth_throttle")
 
-    def log_in(browser, email=email):
+    def log_in(browser):
         browser.get("/login")
         with browser.session_transaction() as session:
             token = session["csrf_token"]
@@ -259,6 +261,30 @@ def test_logging_out_ends_it_on_this_device_only(app, account, service, sql):
     assert sql.scalar("SELECT count(*) FROM push_devices WHERE user_id = %s", user) == 1
     with shared.session_transaction() as session:
         assert "device" not in session
+
+
+def test_logging_in_over_somebody_else_ends_it_too(app, account, make_user, service, sql, monkeypatch):
+    """Two tabs: "Continue with Google" has begun in one of them, then somebody else logs in in the other. When Google answers, the browser changes
+    hands, and must not go on with the reminders of the one before."""
+    user, log_in = account
+    browser, other = app.test_client(), make_user(email_verified=True)
+    assert browser.post("/api/notifications/devices", json=service.browser().subscription, headers=log_in(browser)).status_code == 201
+    claims = {"email": sql.scalar("SELECT email FROM users WHERE id = %s", other), "email_verified": True, "sub": f"google-{other}"}
+    monkeypatch.setattr(application, "_google_claims", lambda *_args: claims)
+    for name in "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET":
+        monkeypatch.setenv(name, "x")
+    with browser.session_transaction() as session:
+        session["google_signin"] = {"state": "abc", "verifier": "v", "nonce": "n", "tz": "UTC", "ts": time.time()}
+    browser.get("/auth/google/callback?code=c&state=abc")
+    with browser.session_transaction() as session:
+        assert session["user_id"] == other and "device" not in session
+    assert sql("SELECT * FROM push_devices WHERE user_id = %s", user) == []
+
+
+def test_a_device_that_gets_nothing_any_more_is_offered_again(client, turn_on, sql):
+    turn_on(client)
+    sql("UPDATE push_devices SET session_version = session_version - 1 WHERE user_id = %s", client.user_id)
+    assert bell_of(client)["on"] is False and devices(client) == []
 
 
 def test_a_new_password_ends_it_on_all_others(app, account, service, sql):

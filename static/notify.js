@@ -108,7 +108,10 @@
         const worker = await ready();
         let subscription = await worker.pushManager.getSubscription();
         if (subscription && !fits(subscription)) { await subscription.unsubscribe(); subscription = null; }
-        subscription = subscription || await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: ourKey() });
+        if (!subscription) {
+            on = false;                                     // without one nothing comes here, whatever the server thinks
+            subscription = await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: ourKey() });
+        }
         await send("/api/notifications/devices", { ...subscription.toJSON(), touch: TOUCH });
         store(HERE, String(known.student));
         store(CHECKED, today());
@@ -148,7 +151,7 @@
     async function repair() {
         if (store(HERE) !== String(known.student) || !["on", "off"].includes(state()) || Notification.permission !== "granted") return;
         if (on && store(CHECKED) === today()) return;
-        try { await register(); } catch (_) { changed(false); }                 // the bell offers it again
+        try { await register(); } catch (_) { changed(on); }                    // if it isn't on any more, the bell offers it again
     }
 
     // ------------------------------------------------------------------

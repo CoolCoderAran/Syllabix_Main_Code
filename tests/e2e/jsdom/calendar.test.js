@@ -448,6 +448,8 @@ const titleOf = (el) => (el.querySelector(".ev-title, .ag-title") || el).textCon
     ok("remind: ...which takes it off the list", said("/api/notifications/mute").muted === false);
     w.APP_PREFS.notify_muted = ["Biology"]; opened(event({ course: "Biology" }));
     ok("remind: locked if its course is turned off", !!$(w, "#evRemind .is-locked") && /^“Biology” is turned off in the settings\./.test($(w, ".remind-when").textContent), box().textContent);
+    opened(event({ title: "biology", course: "Biology" }));
+    ok("remind: ...unless that is its own name: then this is the switch for it", !$(w, "#evRemind .is-locked") && on() === "false");
     opened(event({ planner_task_id: API.ids.task, remind: true, title: "Study: Lab report", course: "Biology" }));
     ok("remind: ...and so is a study block for it", !!$(w, "#evRemind .is-locked") && /“Biology”/.test(box().textContent));
     w.APP_PREFS.notify_muted = [];

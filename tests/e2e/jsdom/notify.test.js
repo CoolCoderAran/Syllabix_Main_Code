@@ -187,6 +187,11 @@ const today = () => new Date().toDateString();
     ok("once a day it makes sure that the server has the right address", daily.localStorage.getItem("sp_notify_checked") === today() && state(daily) === "on");
     const lost = load({ permission: "granted", storage: mine, noService: true }); await settle(lost); lost.pass(1500); await settle(lost); await settle(lost);
     ok("if that fails, the bell offers it again, and nobody is bothered", state(lost) === "off" && !toasts(lost).length && !lost.__errors.length);
+    const long = { ...mine, sp_notify_checked: "Mon Jan 01 2024" }, gone = load({ permission: "granted", known: { on: true }, storage: long, noService: true }); await settle(gone);
+    ok("the server thinks that it is on...", state(gone) === "on" && gone.__asked === 0); gone.pass(1500); await settle(gone); await settle(gone); gone.minute(); await settle(gone);
+    ok("...but the browser has lost its address and gets no new one: then it is off, and the page asks for news itself", state(gone) === "off" && gone.__asked === 1, [state(gone), gone.__asked]);
+    const flaky = load({ permission: "granted", known: { on: true }, subscribed: KEY, storage: long }); await settle(flaky); flaky.pass(1500); (await post(flaky)).cut(); await settle(flaky);
+    ok("a connection that is down for a moment doesn't turn it off", state(flaky) === "on" && flaky.localStorage.getItem("sp_notify_checked") !== today() && !toasts(flaky).length, state(flaky));
   }
 
   /* ===== the bell ===== */
@@ -286,7 +291,7 @@ const today = () => new Date().toDateString();
   /* ===== the question at the bottom ===== */
   {
     const w = load(); await settle(w); w.pass(4000); await settle(w);
-    ok("a new student is asked once whether this device should remind them", toasts(w).join() === "Syllabix can remind you on this device, also while it’s closed." && !$(w, "#bellDot").hidden, toasts(w));
+    ok("a new student is asked once whether this device should remind them", toasts(w).join() === "Syllabix can remind you on this device, also while it’s closed." && !$(w, "#bellDot").hidden && w.localStorage.getItem("sp_notify_asked") === "1", toasts(w));
     press(w, "Turn on");
     ok("...and one press is enough", w.__order.includes("asked"));
     (await post(w)).answer({ devices: [] }, 201); await settle(w);
