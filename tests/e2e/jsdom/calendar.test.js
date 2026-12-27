@@ -44,7 +44,7 @@ function load(opts = {}) {
     return json({ message: "ok", success: true });
   });
   w.eval(fs.readFileSync(S + "theme-boot.js", "utf8"));
-  for (const f of ["theme.js", "prefs.js", "shell.js", "toast.js", "calendar.js"]) w.eval(fs.readFileSync(S + f, "utf8"));
+  for (const f of ["theme.js", "prefs.js", "shell.js", "toast.js", "notify.js", "calendar.js"]) w.eval(fs.readFileSync(S + f, "utf8"));
   return w;
 }
 const $ = (w, s) => w.document.querySelector(s), $$ = (w, s) => [...w.document.querySelectorAll(s)];
@@ -430,6 +430,49 @@ const titleOf = (el) => (el.querySelector(".ev-title, .ag-title") || el).textCon
     ok("completed tasks stay on the calendar", /Finished essay/.test(titles(done)) && /Open essay/.test(titles(done)), titles(done));
     ok("...unless the student doesn't want to see them", !/Finished essay/.test(titles(gone)) && /Open essay/.test(titles(gone)), titles(gone));
     ok("no script errors", ![w, e, done, gone].some(v => v.__errors.length), [w, e, done, gone].map(v => v.__errors));
+  }
+
+  /* ===== "Remind me" ===== */
+  {
+    const w = load(); await settle(w);
+    const event = more => w.SPCal.normalise({ ...API.feed.feed.find(e => e.id === API.ids.local && e.entity_type === "event"), remind: null, ...more }), box = () => $(w, "#evRemind");
+    const opened = (item) => { w.SPCal.openEditor({ item }); return $(w, "#evRemind [role=switch]"); }, on = () => $(w, "#evRemind [role=switch]").getAttribute("aria-checked");
+    const said = body => JSON.parse(calls(w, "POST", body).pop().body);
+    let toggle = opened(event());
+    ok("remind: an event has a switch, which counts for all with its name", on() === "true" && /^15 min before it begins\. It counts for every event with this name\./.test($(w, ".remind-when").textContent), $(w, ".remind-when").textContent);
+    click(w, toggle); await settle(w);
+    ok("remind: it counts at once, without Save", said("/api/notifications/mute").name === "Study group" && said("/api/notifications/mute").muted === true && !calls(w, "POST", "/events/update/").length, said("/api/notifications/mute"));
+    w.APP_PREFS.notify_muted = ["Study group"]; toggle = opened(event());
+    ok("remind: the next one with this name is off, too, and can be turned on here", on() === "false" && !$(w, "#evRemind .is-locked"));
+    click(w, toggle); await settle(w);
+    ok("remind: ...which takes it off the list", said("/api/notifications/mute").muted === false);
+    w.APP_PREFS.notify_muted = ["Biology"]; opened(event({ course: "Biology" }));
+    ok("remind: locked if its course is turned off", !!$(w, "#evRemind .is-locked") && /^“Biology” is turned off in the settings\./.test($(w, ".remind-when").textContent), box().textContent);
+    opened(event({ planner_task_id: API.ids.task, remind: true, title: "Study: Lab report", course: "Biology" }));
+    ok("remind: ...and so is a study block for it", !!$(w, "#evRemind .is-locked") && /“Biology”/.test(box().textContent));
+    w.APP_PREFS.notify_muted = [];
+    toggle = opened(event({ planner_task_id: API.ids.task, remind: true, title: "Study: Lab report" }));
+    ok("remind: a study block goes by its task", on() === "true" && /^10 min before it begins\. Change when$/.test($(w, ".remind-when").textContent), $(w, ".remind-when").textContent);
+    click(w, toggle); await settle(w);
+    ok("remind: ...so that is what changes", JSON.stringify(said("/planner/update/" + API.ids.task)) === '{"remind":false}' && on() === "false");
+    opened(event({ planner_task_id: API.ids.task, remind: null }));
+    ok("remind: a meeting about a task is an event all the same", /with this name/.test($(w, ".remind-when").textContent));
+    const due = API.feed.feed.find(e => e.entity_type === "task");
+    opened(w.SPCal.normalise(due));
+    ok("remind: a deadline has the switch of its task", on() === "true" && /The evening before/.test($(w, ".remind-when").textContent));
+    opened(w.SPCal.normalise({ ...due, completed: 1 }));
+    ok("remind: nothing to remind of once it is done", !box().childElementCount);
+    opened(event({ is_all_day: 1, start_time: API.today, end_time: w.SPCal.addDays(API.today, 1) }));
+    ok("remind: ...nor on a whole day", !box().childElementCount);
+    w.SPCal.openEditor({});
+    ok("remind: a new event has no name yet", !box().childElementCount);
+    toggle = opened(event({ read_only: true, provider: "ics", connection_id: API.ids.conn_ics }));
+    ok("remind: also for what can't be edited here", $(w, "#evSave").hidden && !toggle.disabled && on() === "true");
+    w.APP_PREFS.notify_connected = false; opened(event({ provider: "google", connection_id: API.ids.conn_google }));
+    ok("remind: an event from Google is locked if the settings say so", !!$(w, "#evRemind .is-locked") && /connected calendars are turned off/.test(box().textContent));
+    opened(event());
+    ok("remind: ...one of one's own isn't", !$(w, "#evRemind .is-locked"));
+    ok("no script errors", !w.__errors.length, w.__errors);
   }
   console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
 })();

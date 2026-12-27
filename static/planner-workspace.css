@@ -390,10 +390,6 @@ html:has(> .pl-body) { scroll-padding-top: 168px; }        /* the bar is sticky 
 .pl-calib.is-none { border: 0; padding: 0; color: var(--text-muted); }
 .pl-calib-text { flex: 1; min-width: 140px; }
 .pl-calib-text .ic { display: inline-block; width: 13px; height: 13px; margin-right: 6px; vertical-align: -2px; color: var(--accent-text); }
-.pl-switch { position: relative; width: 34px; height: 20px; flex: none; padding: 0; border-radius: 99px; border: 1px solid var(--border-strong); background: var(--bg-elevated); }
-.pl-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--text-muted); transition: transform 0.15s; }
-.pl-switch[aria-checked="true"] { background: var(--accent-primary); border-color: transparent; }
-.pl-switch[aria-checked="true"]::after { transform: translateX(14px); background: var(--on-accent); }
 .pl-mem-head { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text-primary); }
 .pl-mem-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .pl-mem-stats > div { display: flex; flex-direction: column; padding: 8px 10px; border-radius: 10px; background: var(--bg-surface); border: 1px solid var(--border-hairline); }

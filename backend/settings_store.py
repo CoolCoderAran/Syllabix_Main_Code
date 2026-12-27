@@ -69,6 +69,10 @@ def _text(maxlen, default="", **more):
     return {"type": "text", "maxlen": maxlen, "default": default, **more}
 
 
+def _names(most, maxlen):
+    return {"type": "names", "most": most, "maxlen": maxlen, "default": []}
+
+
 def _section(section, public=(), **settings):
     """``public``: what every page gets to know (as JSON, see prefs.js), or True for all of them."""
     return {key: {"stored": "preferences", **spec, "section": section, "public": public is True or key in public} for key, spec in settings.items()}
@@ -102,6 +106,36 @@ SETTINGS = {
         interface_size=_choice("small", "default", "large", "xlarge", default="default"),
         high_contrast=_flag(False),
         reduce_motion=_flag(False),
+    ),
+    **_section(                         # reminders.py: notify_<kind> switches a kind on and off
+        "notifications", public=("notify", "notify_due_tomorrow", "notify_due_soon", "notify_blocks", "notify_events", "notify_connected",
+                                 "notify_timer_end", "notify_sound", "notify_muted", "due_soon_minutes", "blocks_minutes", "events_minutes"),
+        notify=_flag(True),
+        notify_due_tomorrow=_flag(True),
+        due_tomorrow_at=_time("18:00"),
+        notify_due_soon=_flag(True),
+        due_soon_minutes=_choice("30", "60", "120", "180", "360", "720", "1440", default="120"),
+        notify_blocks=_flag(True),
+        blocks_minutes=_choice("0", "5", "10", "15", "30", default="10"),
+        notify_events=_flag(True),
+        events_minutes=_choice("0", "5", "10", "15", "30", "60", "120", default="15"),
+        notify_connected=_flag(True),                                               # events of calendars that may remind of them as well
+        notify_timer_end=_flag(True),
+        notify_morning=_flag(True),
+        morning_at=_time("07:30"),
+        morning_days=_choice("every", "weekdays", default="every"),
+        notify_reviews=_flag(True),
+        reviews_at=_time("16:00"),
+        notify_weekly=_flag(True),
+        weekly_at=_time("17:00"),
+        notify_calendars=_flag(True),
+        notify_muted=_names(100, 255),                                              # courses and events by name
+        quiet_hours=_flag(True),
+        quiet_start=_time("22:00"),
+        quiet_end=_time("07:00"),
+        notify_details=_flag(True),
+        notify_sound=_flag(True),
+        notify_mail=_choice("fallback", "always", "never", default="fallback"),     # "fallback": while no device gets them
     ),
     **_section(
         "dashboard", public=True,
@@ -185,7 +219,6 @@ SETTINGS = {
         sound_enabled=_flag(True),
         sound_volume=_whole(0, 100, 60),
         chime_times=_whole(1, 5, 1),
-        notify_timer_end=_flag(False),
     ),
     **_section(
         "ai", public=("ai_follow_ups", "ai_enter_sends"),
@@ -325,8 +358,23 @@ def _coerce_text(spec, value):
     return text, None
 
 
+def _coerce_names(spec, value):
+    if not isinstance(value, list) or not all(isinstance(name, str) for name in value):
+        return None, "Send a list of names."
+    names = {}
+    for name in value:
+        name, error = _coerce_text(spec, name)
+        if error:
+            return None, error
+        names.setdefault(name.casefold(), name)
+    names.pop("", None)
+    if len(names) > spec["most"]:
+        return None, f"That’s more than {spec['most']} names."
+    return sorted(names.values(), key=str.casefold), None
+
+
 _COERCE = {"bool": _coerce_bool, "int": _coerce_int, "choice": _coerce_choice, "time": _coerce_time, "date": _coerce_date, "days": _coerce_days,
-           "hours": _coerce_hours, "timezone": _coerce_timezone, "email": _coerce_email, "text": _coerce_text}
+           "hours": _coerce_hours, "timezone": _coerce_timezone, "email": _coerce_email, "text": _coerce_text, "names": _coerce_names}
 
 
 def _coerce(key, value):
@@ -351,6 +399,9 @@ def _check_spans(values, changed, wrong):
     hours = [key for key in ("rest_end", "rest_start", "work_end", "work_start", "day_hours", "work_days") if key in changed]
     if hours and not errors and not study_hours.widest(values)[2]:
         errors[hours[0]] = "That leaves no time to study."
+    quiet = {"quiet_start", "quiet_end"}                    # (they may well begin in the evening and end in the morning)
+    if quiet & changed and not quiet & wrong and values["quiet_start"] == values["quiet_end"]:
+        errors["quiet_end"] = "That would be the whole day."
     return errors
 
 
@@ -363,8 +414,8 @@ _READ = "SELECT u.username, u.created_at, u.preferences, {} FROM users u LEFT JO
     ", ".join(f"{'u' if table == 'users' else 'p'}.{key}" for key, table in _COLUMNS.items()))
 
 
-def _clean_stored_prefs(raw):
-    """Merge stored JSON with defaults, discarding anything that no longer validates."""
+def kept_in_preferences(raw):
+    """The settings that ``users.preferences`` has, with the defaults for what is missing or no longer valid."""
     raw = raw if isinstance(raw, dict) else {}
     if raw.get("theme") in LEGACY_THEMES:
         raw = {**raw, "theme": LEGACY_THEMES[raw["theme"]]}
@@ -383,7 +434,7 @@ def get_settings(conn, user_id):
     row = conn.execute(_READ, (user_id,)).fetchone()
     if row is None:
         return None
-    settings = _clean_stored_prefs(row["preferences"])
+    settings = kept_in_preferences(row["preferences"])
     for key in _COLUMNS:
         value = row[key].isoformat() if isinstance(row[key], date) else row[key]
         settings[key] = SETTINGS[key]["default"] if value is None else value
@@ -547,8 +598,11 @@ def _bump_session_version(conn, user_id):
             WHERE id = %s RETURNING session_version""",
         (user_id,),
     ).fetchone()
+    version = row["session_version"] if row else 0
+    # Every other browser is logged out by this and shows no more notifications. This one still does.
+    conn.execute("UPDATE push_devices SET session_version = %s WHERE id = %s AND user_id = %s", (version, session.get("device"), user_id))
     conn.commit()
-    return row["session_version"] if row else 0
+    return version
 
 
 # ---------------------------------------------------------------------------
@@ -881,6 +935,10 @@ def _collect_export(conn, user_id):
         ),
         "feedback": _rows(
             conn, "SELECT created_at, kind, message, route FROM user_feedback WHERE user_id = %s ORDER BY id", (user_id,)),
+        "notifications": _rows(
+            conn, "SELECT created_at, title, body, read_at FROM notifications WHERE user_id = %s ORDER BY id", (user_id,)),
+        "devices": _rows(
+            conn, "SELECT name, created_at AS turned_on, last_ok_at AS last_notification FROM push_devices WHERE user_id = %s ORDER BY id", (user_id,)),
     }
 
 
@@ -927,6 +985,8 @@ def export_data(user_id):
     _csv_section(writer, "ACHIEVEMENTS", ["title", "description", "earned_at"],
                  export["achievements"])
     _csv_section(writer, "FEEDBACK (UTC)", ["created_at", "kind", "message", "route"], export["feedback"])
+    _csv_section(writer, "NOTIFICATIONS (UTC)", ["created_at", "title", "body", "read_at"], export["notifications"])
+    _csv_section(writer, "DEVICES WITH NOTIFICATIONS (UTC)", ["name", "turned_on", "last_notification"], export["devices"])
 
     return Response(
         buffer.getvalue(),

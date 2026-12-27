@@ -20,11 +20,16 @@ async function until(cond, ms = 3000) {
   }
 }
 
+/** The bell on every page (notify.js) asks for news now and then. No suite but its own is about that: there is none, or what ``w.__bell`` says. */
+const isBell = (url, o = {}) => url === "/api/notifications" && (o.method || "GET") === "GET";
+const noNews = w => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => w.__bell || { notices: [], unread: 0 } });
+
 /** Wrap a fake fetch so the page's open requests are counted on ``w.__inflight``. The wrapped fetch still
  *  runs synchronously up to its first await, so a call is recorded the moment the page makes it. */
 function trackRequests(w, fetchImpl) {
   w.__inflight = 0;
   return function (...args) {
+    if (isBell(...args)) return Promise.resolve(noNews(w));
     w.__inflight++;
     let answer;
     try { answer = Promise.resolve(fetchImpl.apply(this, args)); } catch (e) { answer = Promise.reject(e); }
@@ -50,6 +55,7 @@ function heldPosts(w, get) {
   w.__posts = []; w.__loading = 0; w.__delay = false;
   w.__release = (n) => { if (n === undefined) w.__delay = false; waiting.splice(0, n === undefined ? waiting.length : n).forEach(go => go()); };
   w.fetch = (url, o = {}) => {
+    if (isBell(url, o)) return Promise.resolve(noNews(w));
     w.__kept = o.keepalive;                                         // (the browser finishes such a request after the page has gone)
     if ((o.method || "GET").toUpperCase() !== "GET") return new Promise((resolve, reject) => w.__posts.push({
       url, body: o.body ? JSON.parse(o.body) : null, csrf: o.headers["X-CSRF-Token"],
@@ -93,4 +99,4 @@ function fakeSpeech(w) {
   };
 }
 
-module.exports = { nextTurn, until, trackRequests, settle, heldPosts, pageClock, fakeSpeech };
+module.exports = { nextTurn, until, trackRequests, settle, heldPosts, pageClock, fakeSpeech, isBell, noNews };

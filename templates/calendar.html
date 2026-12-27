@@ -72,6 +72,7 @@
             <div class="topbar-actions">
                 {% include 'partials/focus_pill.html' %}
                 {% include 'partials/theme_pill.html' %}
+                {% include 'partials/bell.html' %}
                 <a class="icon-btn hide-phone" href="/calendar/export.ics" download aria-label="Download your calendar (.ics)" title="Download as .ics: your events, study blocks and deadlines">{{ icon('download') }}</a>
                 <button type="button" class="btn btn-primary" id="newEventBtn" aria-label="New event" title="New event (N)">{{ icon('plus') }} <span class="hide-compact">New</span></button>
                 <button type="button" class="icon-btn" id="inspectorToggle" aria-label="Toggle calendar stats" aria-expanded="false" aria-controls="inspector" title="Calendar stats">
@@ -136,6 +137,7 @@
                         <select id="tkPriority" class="f-input"><option value="1">High</option><option value="2" selected>Medium</option><option value="3">Low</option></select></div>
                 </div>
             </div>
+            <div class="ev-remind" id="evRemind"></div>
             <p class="f-error" id="evError" role="alert" hidden></p>
             <p class="cal-meta" id="evMeta"></p>
             <p class="cal-meta" id="evWhy" hidden></p>
@@ -203,6 +205,7 @@
 <script src="{{ url_for('static', filename='prefs.js') }}"></script>
 <script src="{{ url_for('static', filename='shell.js') }}"></script>
 <script src="{{ url_for('static', filename='toast.js') }}"></script>
+<script src="{{ url_for('static', filename='notify.js') }}"></script>
 <script src="{{ url_for('static', filename='calendar.js') }}"></script>
 </body>
 </html>

@@ -222,13 +222,6 @@ function playChime() {
     if (PREFS.sound_enabled !== false && !FX.mutedAudio) window.SPChime.play(PREFS.sound_volume ?? 60, PREFS.chime_times || 1);
 }
 
-function showPhaseNotification(title, body) {
-    if (!PREFS.notify_timer_end || !("Notification" in window) || Notification.permission !== "granted") return;
-    try {
-        new Notification(title, { body, tag: "syllabix-timer" });
-    } catch (_) { /* some browsers block constructor notifications */ }
-}
-
 function clampInt(value, lo, hi, fallback) {
     const n = parseInt(value, 10);
     return isNaN(n) ? fallback : Math.max(lo, Math.min(hi, n));
@@ -428,12 +421,12 @@ function tickTimer() {
     isRunning = false;
     playChime();
     if (!isBreak) {
-        showPhaseNotification("Focus session complete", "Nice work. Time for a break.");
+        window.SPNotify.show("Focus session complete", "Nice work. Time for a break.", Date.now() - (elapsedSeconds() - sessionFocusMinutes() * 60) * 1000);
         sessionFinished();
         return;
     }
     const justNow = Date.now() - breakEndsAt < 60000;
-    showPhaseNotification("Your break is over", "Ready for the next focus session?");
+    window.SPNotify.show("Your break is over", "Ready for the next focus session?", breakEndsAt);
     storeSet(BREAK_KEY, null);
     switchPhase();
     updateButtonUI();
@@ -468,6 +461,7 @@ async function startTimer() {
         if (isBreak) {
             breakEndsAt = Date.now() + secondsRemaining * 1000;
             storeSet(BREAK_KEY, { ends_at: breakEndsAt, seconds: breakSeconds, long: isLongBreak });
+            window.SPNotify.onBreak(secondsRemaining);
         }
 
         isRunning = true;
@@ -552,6 +546,7 @@ async function resetTimer() {
     }
     disarmAbandon();
     stopTicking();
+    if (isBreak && isRunning) window.SPNotify.onBreak(null);
     isRunning = false;
     isPaused = false;
     storeSet(BREAK_KEY, null);

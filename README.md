@@ -17,6 +17,9 @@ around your calendar. You see why every block is where it is, and every change c
 - **Syllabus import** from a PDF or text, and **Syllabix AI**, a chat that proposes schedules (both need an OpenAI key). With an
   AssemblyAI key the chat also has a microphone that turns what you say into a clean message.
 - **Calendars**: two-way sync with Google, Outlook and iCloud, and .ics links
+- **Reminders** on phones, tablets and computers, also while Syllabix is closed: what is due tomorrow, deadlines, study blocks, events, the
+  day ahead, reviews, the focus timer. Every kind, course, task and event can be turned off, and there are quiet hours. While no device
+  shows them, the most important ones come by mail.
 - **Weekly Reset**: a minute to see what got done and to move or archive the rest, without a word about what was missed
 - **Focus Mode**, spaced repetition, statistics, badges, four themes. `/docs` explains it to students.
 - **Live demo** without signing up: one click on the landing page opens a planner with a full sample semester
@@ -95,6 +98,26 @@ real containers on half a processor, stops the database, kills the engine and re
 
 **More processors:** one process for each, for example `WEB_CONCURRENCY=4` and `WEB_CPUS=4`, and about 100 MB for each. PostgreSQL has to allow
 `WEB_CONCURRENCY` x (`DB_POOL_SIZE` + 4) connections, twice that during a deploy.
+
+## Reminders
+
+**Nothing has to be set up** but `APP_BASE_URL`: the address that students open, with `https`. Browsers show notifications of no other site, and that is where
+an iPhone goes after a tap on one. Each process of the web server has a thread that looks every few seconds whether somebody has something coming up,
+and sends it ([`backend/reminder_clock.py`](backend/reminder_clock.py)). Several processes and servers share the work, and nobody is told anything twice.
+
+- The messages go to the push services of Google, Apple, Mozilla and Microsoft, encrypted for the one browser they are for. If your server may only
+  reach certain addresses, allow `fcm.googleapis.com`, `*.push.apple.com`, `*.push.services.mozilla.com` and `*.notify.windows.com`.
+- An iPhone or iPad needs iOS 16.4 and Syllabix on its Home Screen (the bell shows students how), a computer a browser that is running.
+- They are signed with a key made out of `SECRET_KEY`. After a change of that, each device is quiet until Syllabix is opened there once more.
+- **A host that sleeps** while nobody visits (free plans often do) sends nothing meanwhile. Either have something ask `/healthz` every minute, or run this
+  every minute from cron:
+
+```bash
+flask --app backend/app.py send-reminders
+```
+
+- Without a device, a student with a confirmed address gets a mail in the evening before something is due. Your mail provider may only take so many
+  a day (Resend's free plan: 100), and they count together with those for forgotten passwords.
 
 ## The live demo
 

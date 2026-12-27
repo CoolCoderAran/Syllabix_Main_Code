@@ -11,7 +11,7 @@ const ok = (n, c, x) => { c ? pass++ : fail++; console.log((c ? "PASS " : "FAIL 
 const { heldPosts, pageClock, until, nextTurn } = require("./wait");
 const read = (name) => fs.readFileSync(OUT + name, "utf8");
 const API = JSON.parse(read("settings_api.json")), PAGES = { password: read("settings_page.html"), google: read("settings_google.html") };
-const SCRIPTS = ["theme-boot.js", "theme.js", "prefs.js", "shell.js", "shortcuts.js", "toast.js", "chime.js", "settings.js"].map(f => fs.readFileSync(S + f, "utf8"));
+const SCRIPTS = ["theme-boot.js", "theme.js", "prefs.js", "shell.js", "shortcuts.js", "toast.js", "notify.js", "chime.js", "settings.js"].map(f => fs.readFileSync(S + f, "utf8"));
 
 /** saved: what this student has saved already. at: the address behind #. dark: how the device looks */
 function load(page = "password", { saved = {}, at = "", dark = false } = {}) {
@@ -29,7 +29,7 @@ function load(page = "password", { saved = {}, at = "", dark = false } = {}) {
   w.HTMLMediaElement.prototype.pause = function () { this.__plays = false; };
   w.Element.prototype.scrollIntoView = function () {};
   Object.assign(w.HTMLDialogElement.prototype, { showModal() { this.open = true; }, close(value) { this.open = false; if (value !== undefined) this.returnValue = value; this.dispatchEvent(new w.Event("close")); } });      // jsdom has none
-  heldPosts(w, (url) => url === "/api/settings/usage" ? API.usage : url === "/api/calendar/connections" ? API.connections : { error: "unexpected " + url });
+  heldPosts(w, (url) => url === "/api/settings/usage" ? API.usage : url === "/api/calendar/connections" ? API.connections : url === "/api/notifications/devices" ? { devices: w.__devices || [] } : { error: "unexpected " + url });
   pageClock(w);
   SCRIPTS.forEach(code => w.eval(code));
   return w;
@@ -183,8 +183,10 @@ const answer = (w, changes) => ({ success: true, settings: { ...API.settings, ..
     const w = load(); await settle(w);
     const { settings, defaults } = JSON.parse($(w, "#settings-data").textContent), other = {};
     ok("a new account has changed nothing", $(w, "#changedCount").textContent === "0" && $(w, "#onlyChanged").disabled && $$(w, ".s-row-back:not([hidden])").length === 0 && !unsaved(w), $(w, "#changedCount").textContent);
-    for (const key of Object.keys(defaults)) {
-      if (["work_days", "day_hours", "ai_keep_days"].includes(key)) continue;           // (they are looked at below)
+    /* What a switch locks can't be changed once it is off, so those that lock something come last, and the one that locks them all at the very end. */
+    const locks = key => key === "notify" ? 2 : $$(w, `[data-lock~="${key}"]`).length ? 1 : 0;
+    for (const key of Object.keys(defaults).sort((a, b) => locks(a) - locks(b))) {
+      if (["work_days", "day_hours", "ai_keep_days", "notify_muted"].includes(key)) continue;           // (they are looked at below)
       const f = $(w, "#f-" + key), now = holds(w, key);
       const choices = f.matches("select") ? [...f.options].map(o => o.value) : f.matches("[role=radiogroup]") ? [...f.querySelectorAll("[role=radio]")].map(b => b.dataset.value) : null;
       const next = choices ? choices.find(c => c !== now) : f.type === "time" ? "13:15" : f.type === "date" ? "2027-01-11" : ["number", "range"].includes(f.type) ? String(Number(f.min) + (Number(now) === Number(f.min) ? Number(f.step) : 0)) : "Something else";
@@ -196,7 +198,7 @@ const answer = (w, changes) => ({ success: true, settings: { ...API.settings, ..
     $(w, "#onlyChanged").click();
     ok("...the list of them has as many as the button says", $(w, "#searchStatus").textContent === `${rows} changed settings`, [$(w, "#searchStatus").textContent, counted()]);
     $(w, "#onlyChanged").click();
-    ok("...each says that it isn't saved, and has a way back", $$(w, ".s-row.is-dirty").length === $$(w, ".s-row-back:not([hidden])").length && $$(w, "[data-nav] .dirty-dot:not([hidden])").length === 8, [$$(w, ".s-row.is-dirty").length, $$(w, ".s-row-back:not([hidden])").length, $$(w, "[data-nav] .dirty-dot:not([hidden])").length]);
+    ok("...each says that it isn't saved, and has a way back", $$(w, ".s-row.is-dirty").length === $$(w, ".s-row-back:not([hidden])").length && $$(w, "[data-nav] .dirty-dot:not([hidden])").length === 9, [$$(w, ".s-row.is-dirty").length, $$(w, ".s-row-back:not([hidden])").length, $$(w, "[data-nav] .dirty-dot:not([hidden])").length]);
     $(w, "#saveBtn").click();
     let sent = await post(w);
     ok("...and all of them are sent, as what they are", JSON.stringify(Object.entries(sent.body.changes).sort()) === JSON.stringify(Object.entries(other).sort()), Object.entries(sent.body.changes).filter(([k, v]) => other[k] !== v));
@@ -346,10 +348,87 @@ const answer = (w, changes) => ({ success: true, settings: { ...API.settings, ..
   }
 
   /* ===== sounds, messages, chats ===== */
+
+  /* ===== notifications ===== */
   {
-    const w = load(); await settle(w); w.__noNews = true;
-    put(w, "notify_timer_end"); await settle(w);
-    ok("notifications that the browser refuses stay off", !holds(w, "notify_timer_end") && !unsaved(w) && toasts(w).pop() === "Notifications aren’t allowed, so this stays off." && /^Notifications are blocked/.test($(w, "#notifyStatus").textContent));
+    const w = load("password", { at: "#notifications" }); await settle(w);
+    const off = key => $(w, "#f-" + key).disabled, lockedRows = () => $$(w, ".s-row.is-locked").map(r => r.dataset.row);
+    ok("everything is on at first, and nothing is locked", ["notify", "notify_due_tomorrow", "notify_events", "quiet_hours", "notify_details"].every(k => holds(w, k)) && !lockedRows().length && !off("due_tomorrow_at"));
+    put(w, "notify_due_tomorrow");
+    ok("a kind that is off locks its time, and nothing else", off("due_tomorrow_at") && !off("notify_due_tomorrow") && !off("due_soon_minutes") && !lockedRows().length);
+    put(w, "notify_events");
+    ok("...events also what depends on them", off("events_minutes") && off("notify_connected") && lockedRows().join() === "notify_connected", lockedRows());
+    put(w, "notify");
+    const all = $$(w, '[data-section="notifications"] input, [data-section="notifications"] select');
+    ok("with all of them off everything is locked, but can be read", all.filter(el => !el.disabled).map(el => el.id).join() === "f-notify" && lockedRows().length === 15 && holds(w, "notify_blocks"), [all.filter(el => !el.disabled).map(el => el.id), lockedRows().length]);
+    put(w, "notify_blocks");
+    ok("...a click does nothing then", holds(w, "notify_blocks"));
+    put(w, "notify");
+    ok("on again: only the two that were off are off", !off("notify_blocks") && off("due_tomorrow_at") && off("events_minutes") && !off("quiet_start"));
+    $(w, "#saveBtn").click();
+    const sent = await post(w);
+    ok("only those two are sent", JSON.stringify(Object.entries(sent.body.changes).sort()) === JSON.stringify([["notify_due_tomorrow", false], ["notify_events", false]]), sent.body.changes);
+    sent.answer(answer(w, sent.body.changes)); await settle(w);
+    put(w, "quiet_end", "22:00"); $(w, "#saveBtn").click();
+    (await post(w)).answer({ error: "Some settings need attention.", fields: { quiet_end: "That would be the whole day." } }, 400); await settle(w);
+    ok("what the server doesn't take is said where it is", says(w, "quiet_end") === "That would be the whole day.");
+    ok("the focus timer has a way here", $(w, '[data-row="focus_notify"] a').getAttribute("href") === "#notify_timer_end");
+    ok("no script errors", !w.__errors.length, w.__errors);
+  }
+  {
+    const w = load("password", { saved: { notify_muted: ["Biology", "Chess club"] }, at: "#notify_muted" }); await settle(w);
+    const boxes = () => $$(w, "#f-notify_muted input"), box = name => boxes().find(b => b.value === name), silent = () => boxes().filter(b => !b.checked).map(b => b.value).join();
+    ok("a check for every name, also one that is no course", silent() === "Biology,Chess club" && $(w, "#changedCount").textContent === "1", [silent(), boxes().map(b => b.value)]);
+    box("Chess club").click();
+    $(w, "#saveBtn").click();
+    const sent = await post(w);
+    ok("a click changes the list", JSON.stringify(sent.body.changes) === '{"notify_muted":["Biology"]}', sent.body.changes);
+    sent.answer(answer(w, { notify_muted: ["Biology"] })); await settle(w);
+    box("Chess club").click(); box("Chess club").click();
+    ok("there and back is no change", !unsaved(w));
+    back(w, "notify_muted").click();
+    ok("the way back turns all of them on", silent() === "" && unsaved(w));
+    $(w, "#discardBtn").click();
+    ok("discarded: as before", silent() === "Biology" && !unsaved(w));
+    const markup = load("password", { saved: { notify_muted: ["<img src=x onerror=1>"] } }); await settle(markup);
+    ok("a name is text", !$(markup, "#f-notify_muted img") && $$(markup, "#f-notify_muted input").some(b => b.value === "<img src=x onerror=1>"));
+  }
+  {
+    const listed = (more = {}) => [{ id: 4, name: "Safari on iPhone", created_at: "2026-12-01T10:00:00Z", last_ok_at: "2026-12-26T23:00:00Z", failing: false, here: false },
+                                   { id: 9, name: "Chrome on Windows", created_at: "2026-12-20T10:00:00Z", last_ok_at: null, failing: false, here: true, ...more }];
+    const w = load("password", { at: "#this_device" }); w.__devices = listed({ here: false, failing: true }); await settle(w);
+    const said = { state: "off", advice: { text: "Get your reminders here.", button: "Turn on" }, off: 0 };
+    const news = async () => { w.document.dispatchEvent(new w.CustomEvent("notify:change")); await settle(w); };
+    w.SPNotify.state = () => said.state; w.SPNotify.advice = () => said.advice; w.SPNotify.turnedOff = async () => { said.off++; said.state = "off"; };
+    await news();
+    const lines = () => $$(w, "#deviceList li").map(li => [...li.childNodes].map(n => n.textContent).join(" | "));
+    ok("the devices are listed, with what is known about each", lines()[0] === "Safari on iPhone | Last notification Dec 26 | Remove" && lines()[1] === "Chrome on Windows | Didn’t answer lately | Remove" && !!$(w, "#deviceList .is-off"), lines());
+    ok("this one can be turned on", $(w, "#deviceText").textContent === "Get your reminders here." && !$(w, "#deviceOn").hidden && $(w, "#deviceTest").hidden && $(w, "#deviceOff").hidden);
+    w.SPNotify.turnOn = async () => "Your browser didn’t allow it."; $(w, "#deviceOn").click(); await settle(w);
+    ok("...if the browser lets us, or it says why not", toasts(w).pop() === "Your browser didn’t allow it." && !$(w, "#deviceOn").disabled && !unsaved(w), toasts(w));
+    w.__devices = listed();
+    w.SPNotify.turnOn = async () => { said.state = "on"; said.advice = { text: "This device shows them." }; await news(); return ""; };
+    $(w, "#deviceOn").click(); await settle(w); await settle(w);
+    ok("turned on: it is in the list, and there is a test", toasts(w).pop() === "This device reminds you from now on." && lines()[1] === "Chrome on Windows (this one) | Turned on Dec 20 | Remove" && $(w, "#deviceOn").hidden && !$(w, "#deviceTest").hidden, lines());
+    $(w, "#deviceTest").click(); let sent = await post(w);
+    ok("a test", sent.url === "/api/notifications/devices/test" && $(w, "#deviceTest").disabled);
+    sent.answer({ success: true }); await settle(w);
+    ok("...is on its way", toasts(w).pop() === "Sent. It should be here in a few seconds." && !$(w, "#deviceTest").disabled);
+    $(w, "#deviceTest").click(); (await post(w)).answer({ error: "Try again in a minute." }, 502); await settle(w);
+    ok("...or it says why not", toasts(w).pop() === "Try again in a minute.");
+    $$(w, "#deviceList button")[0].click(); sent = await post(w);
+    ok("another one can be taken off the list", sent.url === "/api/notifications/devices/4/remove");
+    sent.answer({ devices: listed().slice(1) }); await settle(w);
+    ok("...and this one doesn't mind", lines().length === 1 && said.off === 0 && toasts(w).pop() === "No more reminders on that device.");
+    $(w, "#deviceOff").click(); (await post(w)).answer({ error: "Not now." }, 500); await settle(w);
+    ok("if that doesn't work, it says so and all stays", toasts(w).pop() === "Not now." && said.off === 0 && !$(w, "#deviceOff").disabled);
+    $(w, "#deviceOff").click(); sent = await post(w);
+    ok("this one can be turned off here", sent.url === "/api/notifications/devices/9/remove");
+    sent.answer({ devices: [] }); await settle(w);
+    ok("...the browser forgets it, too", said.off === 1 && lines().join() === "None yet.", lines());
+    said.advice = { text: "On an iPhone:", steps: ["Tap Share.", "Choose “Add to Home Screen”."] }; await news();
+    ok("where it takes a few steps, they are there", $$(w, "#deviceSteps li").length === 2 && $(w, "#deviceOn").hidden && !$(w, "#deviceSteps").hidden);
+    ok("no script errors", !w.__errors.length, w.__errors);
   }
   {
     const w = load("password", { saved: { focus_sound: "fire", focus_sound_volume: 30 } }), players = []; await settle(w);

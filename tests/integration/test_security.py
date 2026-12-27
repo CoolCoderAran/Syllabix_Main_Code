@@ -27,8 +27,10 @@ from support.fakes import completion
 
 PUBLIC = {"home", "about", "login", "signup", "forgot_password", "reset_password", "restore_address", "verify_email", "terms", "privacy",
           "contact", "favicon", "static", "google_signin", "google_signin_callback", "subscribe", "unsubscribe",
-          "api_newsletter", "calendar_feed.private_feed", "logout", "health.healthz", "start_demo", "exit_demo"}
-CSRF_EXEMPT = {"unsubscribe"}                    # RFC 8058 one-click: the signed token in the URL is the credential
+          "api_newsletter", "calendar_feed.private_feed", "logout", "health.healthz", "start_demo", "exit_demo",
+          "notifications.service_worker", "notifications.stop_mails", "notifications.renew_device"}
+CSRF_EXEMPT = {"unsubscribe", "notifications.stop_mails",       # RFC 8058 one-click: the signed token in the URL is the credential
+               "notifications.renew_device"}                    # a browser with a new address: its old one and the secret of that are
 OPENED_BY_A_BROWSER = {f"calendar_hub.{service}_{step}" for service in ("google", "microsoft") for step in ("connect", "callback")}     # not by a script
 SAMPLE_ARGS = {"int": "999999", "default": "x", "path": "x"}
 
@@ -92,19 +94,22 @@ def test_every_state_changing_route_requires_the_csrf_token(client, method, url,
     assert wrong.status_code == 403
 
 
-def test_the_only_csrf_exempt_write_is_one_click_unsubscribe_and_its_signed_token_is_the_credential(app, sql, make_user):
+def test_the_only_csrf_exempt_writes_have_a_credential_of_their_own(app, sql, make_user):
+    """One-click unsubscribe has the signed token in its address. (A browser that renews itself: test_notifications_api.py.)"""
     import app as appmod
     import email_service
     exempt = {e for _m, _u, e in routes(appmod.app, {"POST", "PUT", "PATCH", "DELETE"})} & CSRF_EXEMPT
-    assert exempt == {"unsubscribe"}
+    assert exempt == CSRF_EXEMPT
     c = app.test_client()                                                  # a mail client: no session, no CSRF token
-    assert c.post("/unsubscribe/forged-token").status_code == 400
     uid = make_user(newsletter_subscribed=True)
     email = sql.scalar("SELECT email FROM users WHERE id = %s", uid)
     with app.app_context():
-        token = email_service.make_unsubscribe_token(email)
-    assert c.post(f"/unsubscribe/{token}").status_code == 200
-    assert sql.scalar("SELECT newsletter_subscribed FROM users WHERE id = %s", uid) is False
+        tokens = {"unsubscribe": email_service.make_unsubscribe_token(email), "reminders/stop": email_service.make_stop_token(uid)}
+    for path, token in tokens.items():
+        for forged in "forged-token", token[:-1] + ("A" if token[-1] != "A" else "B"), *(other for other in tokens.values() if other != token):
+            assert c.post(f"/{path}/{forged}").status_code == 400
+        assert c.post(f"/{path}/{token}").status_code == 200
+    assert sql.one("SELECT newsletter_subscribed AS news, preferences->>'notify_mail' AS mail FROM users WHERE id = %s", uid) == {"news": False, "mail": "never"}
 
 
 def test_a_deleted_account_session_is_cleared(client, sql):

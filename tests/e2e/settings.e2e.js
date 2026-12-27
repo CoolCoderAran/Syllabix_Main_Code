@@ -31,7 +31,7 @@ async function thePage() {
   const { page, problems, see, set, sections, shows, focused, clean, close } = await student({ width: 1440, height: 900 });
   try {
     await see("/settings");
-    check("one section, and the list of all of them beside it", (await sections()) === "profile" && await page.locator("[data-nav]:visible").count() === 11, await sections());
+    check("one section, and the list of all of them beside it", (await sections()) === "profile" && await page.locator("[data-nav]:visible").count() === 12, await sections());
     await page.click('[data-nav="appearance"]');
     check("a click opens another one, at its start", await shows("appearance") && page.url().endsWith("/settings#appearance") && await page.evaluate(() => scrollY) === 0 && (await focused()) === "h-appearance");
     await page.click('[data-nav="focus"]');
@@ -227,7 +227,7 @@ async function thePhone() {
   const { page, see, set, sections, shows, clean, close } = await student({ width: 390, height: 844 }, { isMobile: true });
   try {
     await see("/settings");
-    check("phone: first the list of all sections", (await sections()) === "" && await page.locator("[data-nav]:visible").count() === 11);
+    check("phone: first the list of all sections", (await sections()) === "" && await page.locator("[data-nav]:visible").count() === 12);
     for (const name of await page.locator("[data-nav]").evaluateAll(all => all.map(a => a.dataset.nav))) {
       await page.locator(`[data-nav="${name}"]`).tap();
       check(`phone: ${name} takes the place of the list, and fits`, await shows(name) && !(await page.isVisible("#railNav")) && (await overflowX(page)) <= 1, `${await sections()}, ${await overflowX(page)}px too wide`);

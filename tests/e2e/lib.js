@@ -6,6 +6,8 @@
  * Output protocol (parsed by tests/support/node.py): one "PASS name" / "FAIL name  [detail]" line per
  * check; exit code 1 if anything failed.
  *
+ * With E2E_FULL_BROWSER=1 it is a complete Chromium instead of the slim one, which has no notifications, for example.
+ *
  * After a failure, tests/e2e/.out/ has a picture of the page. With E2E_TRACE=1 also a recording of every
  * step before it: npx playwright show-trace tests/e2e/.out/<name>.zip */
 const path = require("path");
@@ -18,9 +20,9 @@ function check(name, ok, detail) {
   return ok;
 }
 
-async function open(base, viewport, { isMobile = false, javaScriptEnabled = true, args = [] } = {}) {
-  const browser = await chromium.launch({ args });
-  const context = await browser.newContext({ viewport, isMobile, hasTouch: isMobile, javaScriptEnabled, deviceScaleFactor: 1,
+async function open(base, viewport, { isMobile = false, javaScriptEnabled = true, args = [], userAgent } = {}) {
+  const browser = await chromium.launch({ args, ...(process.env.E2E_FULL_BROWSER === "1" ? { channel: "chromium" } : {}) });
+  const context = await browser.newContext({ viewport, isMobile, hasTouch: isMobile, javaScriptEnabled, deviceScaleFactor: 1, userAgent,
                                              timezoneId: "America/New_York", locale: "en-US" });
   const problems = [];
   await context.route(/^https?:\/\//, async route => {

@@ -1,0 +1,19 @@
+{% extends "email/base.html" %}
+{% from "email/_macros.html" import button %}
+{% block title %}{{ notice.title }}{% endblock %}
+{% block preheader %}{{ notice.body }}{% endblock %}
+{% block heading %}{{ notice.title }}{% endblock %}
+{% block body %}
+{% if notice.lines | length > 1 %}
+<ul style="margin:0 0 22px;padding:0 0 0 20px;">
+  {% for line in notice.lines %}<li style="margin:0 0 6px;color:#FAFAFA;">{{ line }}</li>
+  {% endfor %}
+</ul>
+{% elif notice.body %}
+<p style="margin:0 0 22px;">{{ notice.body }}</p>
+{% endif %}
+{{ button(cta_url, 'Open Syllabix') }}
+{% endblock %}
+{% block footer %}
+<p style="margin:0 0 8px;">{% if only_way %}You get this as a mail because none of your devices shows notifications from Syllabix yet. {% endif %}<a href="{{ settings_url }}" style="color:#A1A1AA;">Choose what you’re reminded of</a> or <a href="{{ stop_url }}" style="color:#A1A1AA;">stop these mails</a>.</p>
+{% endblock %}

@@ -140,7 +140,7 @@ def _task_rows(conn, user_id, tasks, blocks, now):
             "priority": t.get("priority") or 2, "due_date": t.get("due_date") or "", "due_time": t.get("due_time") or "",
             "estimated_minutes": t.get("estimated_minutes") or 0, "notes": t.get("notes") or "",
             "completed": bool(t.get("completed")), "is_overdue": bool(t.get("is_overdue")),
-            "recurrence": t.get("recurrence"), "sort_order": t.get("sort_order"),
+            "recurrence": t.get("recurrence"), "sort_order": t.get("sort_order"), "remind": t.get("remind"),
             "subtask_total": len(subs), "subtask_done": sum(1 for s in subs if meta[s]["completed"]),
             "steps": [meta[s]["title"] for s in sorted(subs)],                      # (the search finds them, too)
             "next_block": nxt,

@@ -41,7 +41,7 @@ from email.message import EmailMessage
 from email.utils import formatdate, make_msgid, parseaddr
 from typing import Callable, Optional, Tuple
 
-from flask import current_app, has_request_context, render_template, request
+from flask import current_app, has_request_context, request
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 import config
@@ -55,6 +55,7 @@ logger = logging.getLogger("syllabix.email")
 VERIFY_SALT = "smartplanner-email-verify-v1"
 UNSUBSCRIBE_SALT = "smartplanner-newsletter-unsubscribe-v1"
 RESTORE_SALT = "syllabix-address-restore-v1"
+STOP_SALT = "syllabix-reminder-mail-v1"
 
 VERIFY_MAX_AGE_SECONDS = 48 * 60 * 60   # verification links: 48 hours
 RESTORE_DAYS = 7                        # so long the old address can take a change of address back
@@ -195,6 +196,10 @@ def _post_email(payload: dict) -> None:
     _resend().Emails.send(payload)
 
 
+def _payload(to: str, subject: str, html: str, text: str, headers: Optional[dict] = None) -> dict:
+    return {"from": config.mail_sender(), "to": [to], "subject": subject, "html": html, "text": text, **({"headers": headers} if headers else {})}
+
+
 def _queue_email(kind: str, to: str, subject: str, html: str, text: str, *,
                  link: Optional[str] = None, headers: Optional[dict] = None) -> bool:
     """Queue one message. Returns True if handed to the background sender."""
@@ -203,18 +208,14 @@ def _queue_email(kind: str, to: str, subject: str, html: str, text: str, *,
     if not is_configured():
         _log_unconfigured(kind, to, link)
         return False
-
-    payload = {
-        "from": config.mail_sender(),
-        "to": [to],
-        "subject": subject,
-        "html": html,
-        "text": text,
-    }
-    if headers:
-        payload["headers"] = headers
-    run_in_background(kind, _post_email, payload)
+    run_in_background(kind, _post_email, _payload(to, subject, html, text, headers))
     return True
+
+
+def send_now(payload: dict) -> None:
+    """For somebody who is in the background already and tries again if it doesn't work: raises whatever goes wrong."""
+    if not any(_nobody_there(to) for to in payload["to"]):
+        _post_email(payload)
 
 
 def _render(name: str, **context) -> Tuple[str, str]:
@@ -222,8 +223,8 @@ def _render(name: str, **context) -> Tuple[str, str]:
     base = _base_url()
     # Absolute URL so mail clients can fetch the logo; empty -> template falls back to a plain tile.
     context.setdefault("logo_url", f"{base}/static/icon-192.png" if base else "")
-    return (render_template(f"email/{name}.html", **context),
-            render_template(f"email/{name}.txt", **context))
+    # Not flask.render_template: that adds what pages need to know about their visitor, and a reminder has none (reminder_clock.py).
+    return tuple(current_app.jinja_env.get_template(f"email/{name}.{kind}").render(**context) for kind in ("html", "txt"))
 
 
 # ---------------------------------------------------------------------------
@@ -299,6 +300,17 @@ def unsubscribe_url(email: str) -> str:
     return f"{_base_url()}/unsubscribe/{make_unsubscribe_token(email)}"
 
 
+# -- "no more reminders by mail" (no expiry, for the same reason)
+
+def make_stop_token(user_id: int) -> str:
+    return _serializer(STOP_SALT).dumps(user_id)
+
+
+def read_stop_token(token: str) -> Tuple[str, Optional[int]]:
+    """``("ok", user id)``, else "invalid" and None."""
+    return _load(STOP_SALT, token, None)
+
+
 # ---------------------------------------------------------------------------
 # The transactional emails
 # ---------------------------------------------------------------------------
@@ -360,23 +372,30 @@ def send_password_reset_email(email: str, token: str) -> bool:
         return False
 
 
+def _one_click(link: str) -> dict:
+    """What makes mail programs show an "Unsubscribe" of their own (RFC 8058)."""
+    return {"List-Unsubscribe": f"<{link}>", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"}
+
+
 def send_newsletter_welcome_email(email: str) -> bool:
     """Confirmation of a newsletter opt-in, with one-click unsubscribe headers."""
     try:
         link = unsubscribe_url(email)
         html, text = _render("newsletter_welcome", unsubscribe_url=link)
-        return _queue_email(
-            "newsletter-welcome", email,
-            "You’re on the list: weekly study tactics from Syllabix",
-            html, text, link=link,
-            headers={
-                "List-Unsubscribe": f"<{link}>",
-                "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
-            },
-        )
+        return _queue_email("newsletter-welcome", email, "You’re on the list: weekly study tactics from Syllabix", html, text,
+                            link=link, headers=_one_click(link))
     except Exception:  # noqa: BLE001
         logger.warning("Could not prepare newsletter welcome email.", exc_info=True)
         return False
+
+
+def reminder_mail(email: str, user_id: int, notice: dict, *, details: bool, only_way: bool) -> dict:
+    """A reminder (reminders.py) for ``send_now``. ``only_way``: it comes by mail because no device of the student shows notifications.
+    Without ``details`` the subject doesn't say what it is about."""
+    base = _base_url()
+    link = f"{base}/reminders/stop/{make_stop_token(user_id)}"
+    html, text = _render("reminder", notice=notice, cta_url=base + notice["url"], settings_url=f"{base}/settings#notifications", stop_url=link, only_way=only_way)
+    return _payload(email, notice["title"] if details else notice["discreet"], html, text, _one_click(link))
 
 
 # ---------------------------------------------------------------------------

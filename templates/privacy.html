@@ -19,7 +19,7 @@
 {% block title %}Privacy Policy{% endblock %}
 {% block description %}What Syllabix collects, how it is used, and the controls you have. Your syllabi, schedules, and voice transcripts are never sold or used to train public AI models.{% endblock %}
 {% block heading %}Privacy Policy{% endblock %}
-{% block version %}3.3{% endblock %}
+{% block version %}3.4{% endblock %}
 
 {% block related %}
 <a href="/terms" class="lg-btn">Read the Terms of Service</a>
@@ -85,8 +85,11 @@
     <li><strong>Today’s energy</strong> (only if you pick a level on the dashboard): low, okay, or high. We use it to plan your study blocks for that day and for nothing else. Only your latest choice is stored, not a history of them, and it is not sent to any third party.</li>
 </ul>
 
-<h3>2.6 Newsletter &amp; transactional email</h3>
+<h3 id="reminders">2.6 Reminders, notifications &amp; email</h3>
 <ul>
+    <li><strong>Reminders:</strong> Syllabix reminds you of deadlines, study blocks, events, and more, as you have set it up. What there is to say is worked out on our own servers from your planner and your calendar, and is kept with your account for 30 days.</li>
+    <li><strong>Notifications on your devices</strong> (only if you turn them on there): your browser gives us an address at the push service of the company that makes it (for example, Google for Chrome, Apple for Safari, Mozilla for Firefox, or Microsoft for Edge) and two keys. We store them together with the kind of browser and device, such as “Chrome on Windows”. Every message is <strong>encrypted for your browser</strong> before it leaves our server. The push service passes it on and cannot read it. It learns only that a message from Syllabix is on its way to your browser, when, and about how long it is.</li>
+    <li><strong>Reminders by email:</strong> while none of your devices shows notifications, or if you choose so, we send what is due the next day to your confirmed address, and a message when a calendar has to be connected again. Each of these emails has a link that stops them, and you can turn them off in your settings.</li>
     <li>If you subscribe to our newsletter, we store the email address you submit. If we send you email, we use an email delivery provider (for example, Resend) to do so.</li>
     <li>Every marketing email will include a way to unsubscribe. You can also switch the newsletter off in your settings or ask us to remove you at any time (see Section 9). We send transactional messages, such as security or account notices, only when needed.</li>
 </ul>
@@ -113,8 +116,9 @@
         <li>synchronize your tasks, calendars, and focus timers across your browser sessions;</li>
         <li>authenticate logins and keep your sessions secure;</li>
         <li>generate the schedules, estimates, and insights you ask for;</li>
-        <li>analyze system performance to fix bugs and improve speed, and enforce fair-use limits; and</li>
-        <li>respond to your inquiries and send necessary technical or account notifications.</li>
+        <li>analyze system performance to fix bugs and improve speed, and enforce fair-use limits;</li>
+        <li>remind you of deadlines, study blocks, and events in the way you have chosen; and</li>
+        <li>respond to your inquiries and send necessary technical or account messages.</li>
     </ul>
 </div>
 
@@ -140,14 +144,14 @@
 <h2 id="data-sharing">5. Information Sharing &amp; Disclosure</h2>
 <p class="c"><span class="n">5.1</span>Syllabix does not sell, rent, or trade your personal data. We disclose personal data only in these limited circumstances:</p>
 <ul>
-    <li><strong>Service providers:</strong> we share what is necessary with vetted infrastructure and technology partners so that we can host and deliver the Service: cloud and database hosting (currently Render), the AI model provider (Section 4), and, when you use the related feature, Google (login and Calendar), Microsoft (Outlook), Apple (iCloud Calendar), AssemblyAI (the microphone in Syllabix AI), or an email delivery provider. They may use the data only to provide their service to us.</li>
+    <li><strong>Service providers:</strong> we share what is necessary with vetted infrastructure and technology partners so that we can host and deliver the Service: cloud and database hosting (currently Render), the AI model provider (Section 4), and, when you use the related feature, Google (login and Calendar), Microsoft (Outlook), Apple (iCloud Calendar), AssemblyAI (the microphone in Syllabix AI), the push service of your browser (Section 2.6), or an email delivery provider. They may use the data only to provide their service to us.</li>
     <li><strong>Legal obligations:</strong> we may disclose data if required by a court order, subpoena, or lawful government investigation.</li>
     <li><strong>Platform protection:</strong> we may disclose information when necessary to enforce our Terms of Service or to protect the security and safety of our servers and users.</li>
 </ul>
 
 <!-- 6 -->
 <h2 id="cookies">6. Cookies &amp; Web Storage</h2>
-<p class="c"><span class="n">6.1</span><strong>What we use.</strong> Syllabix uses essential HTTP cookies and browser storage (such as sessionStorage and localStorage) to keep you logged in, store your theme and display preferences, and remember interface state, such as a focus session in progress, on your own device.</p>
+<p class="c"><span class="n">6.1</span><strong>What we use.</strong> Syllabix uses essential HTTP cookies and browser storage (such as sessionStorage and localStorage) to keep you logged in, store your theme and display preferences, and remember interface state, such as a focus session in progress or whether this browser shows notifications, on your own device.</p>
 <p class="c"><span class="n">6.2</span><strong>Session cookie.</strong> Our session cookie is marked HttpOnly and SameSite=Lax, and Secure in production.</p>
 <p class="c"><span class="n">6.3</span><strong>No tracking.</strong> We do not use advertising cookies or third-party analytics or tracking scripts.</p>
 <p class="c"><span class="n">6.4</span><strong>Fonts.</strong> All our pages load their typeface from Google Fonts. Google receives your IP address and browser details when your browser fetches it. Everything else on our pages, including all scripts, comes from our own server.</p>
@@ -177,7 +181,8 @@
 <p class="c"><span class="n">8.4</span><strong>Backups and logs.</strong> Copies that exist only in provider-managed backups are overwritten in the ordinary backup cycle. We may retain limited records where needed to meet legal obligations, resolve disputes, or keep the Service secure.</p>
 <p class="c"><span class="n">8.5</span><strong>Disconnecting a calendar.</strong> When you remove a calendar (Google, Outlook, iCloud, or a calendar link) in the Service, we delete its access keys, password, or address from our database, and with them the events that came from it. What you made in Syllabix stays. You can also take the permission back in your Google, Microsoft, or Apple account.</p>
 <p class="c"><span class="n">8.6</span><strong>Voice recordings.</strong> We do not store them. A recording made in Syllabix AI is in our server’s memory only until AssemblyAI has answered. The text is stored only if you send it, as part of your chat history.</p>
-<p class="c"><span class="n">8.7</span><strong>The demo.</strong> “Exit Demo” deletes the temporary account and everything you entered in it immediately. Otherwise the demo ends after 24 hours, and its account is deleted the next time our cleanup runs.</p>
+<p class="c"><span class="n">8.7</span><strong>Reminders and devices.</strong> Reminders are deleted after 30 days. We forget a device when you log out on it, when you remove it in your settings, when its browser tells us that it no longer wants messages, or when it has not taken any for 14 days.</p>
+<p class="c"><span class="n">8.8</span><strong>The demo.</strong> “Exit Demo” deletes the temporary account and everything you entered in it immediately. Otherwise the demo ends after 24 hours, and its account is deleted the next time our cleanup runs.</p>
 
 <!-- 9 -->
 <h2 id="rights">9. Your Rights &amp; Controls</h2>
@@ -185,7 +190,7 @@
     <p>Depending on where you live, you may have specific rights over your personal data. Whatever your location, we give you these controls:</p>
     <dl>
         <dt>Access and export</dt>
-        <dd>See the data we hold about you and download your tasks, events, focus sessions, rules, reviews, notes, Syllabix AI conversations, badges, feedback, profile, and settings as a JSON or CSV file from your account settings.</dd>
+        <dd>See the data we hold about you and download your tasks, events, focus sessions, rules, reviews, notes, Syllabix AI conversations, badges, feedback, reminders, the devices that show them, profile, and settings as a JSON or CSV file from your account settings.</dd>
         <dt>Correction</dt>
         <dd>Update inaccurate account details in your settings.</dd>
         <dt>Deletion</dt>

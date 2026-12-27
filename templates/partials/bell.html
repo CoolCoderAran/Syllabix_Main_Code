@@ -1,0 +1,15 @@
+{# The bell in the top bar of every page: what there was to remind the student of lately, and the way to get it on this device while Syllabix is
+   closed. static/notify.js fills it in. backend/notifications.py knows the rest. #}
+<div class="bell" id="bell" data-bell="{{ bell() | tojson | forceescape }}">
+    <button type="button" class="icon-btn" id="bellBtn" aria-label="Notifications" title="Notifications" aria-haspopup="dialog" aria-expanded="false" aria-controls="bellPanel">
+        <svg class="ic" aria-hidden="true" focusable="false"><use href="#i-bell"/></svg><i class="bell-dot" id="bellDot" hidden></i>
+    </button>
+    <div class="bell-panel" id="bellPanel" role="dialog" aria-label="Notifications" tabindex="-1" hidden>
+        <div class="bell-head">
+            <h2>Notifications</h2>
+            <a href="/settings#notifications">Settings</a>
+            <button type="button" class="icon-btn" id="bellClose" aria-label="Close"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-x"/></svg></button>
+        </div>
+        <div id="bellBody"></div>
+    </div>
+</div>

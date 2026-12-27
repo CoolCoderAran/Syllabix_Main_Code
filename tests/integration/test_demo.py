@@ -33,6 +33,7 @@ CLOSED = {
     "calendar_hub.default_target", "calendar_hub.dismiss_conflict",                                                         # other services
     "calendar_hub.subscription_enable", "calendar_hub.subscription_regenerate", "calendar_hub.subscription_disable",        # a link for anybody
     "voice.listen",                                                            # costs money, and it is somebody's voice
+    "notifications.devices", "notifications.add_device", "notifications.remove_device", "notifications.test_device",        # the push services of the browsers
 }
 
 
@@ -142,7 +143,8 @@ def test_guests_are_not_shown_what_they_cannot_use(guest, client):
     assert "is-demo" in theirs and "Logged in as" not in theirs and "@demo.invalid</strong>" not in theirs
     assert "settings-page is-demo" not in mine and "Logged in as" in mine
     hidden = re.findall(r'data-(?:row|section)="([a-z_]+)"[^>]*data-own-account', theirs)
-    assert set(hidden) == {"username", "email", "newsletter_subscribed", "member_since", "google", "calendars", "security", "delete_account"}
+    assert set(hidden) == {"username", "email", "newsletter_subscribed", "member_since", "google", "calendars", "security", "delete_account",
+                           "this_device", "devices", "notify_mail"}
     assert 'data-demo="true"' in guest.raw.get("/calendar").get_data(as_text=True)
     assert 'data-demo="false"' in client.raw.get("/calendar").get_data(as_text=True)
 

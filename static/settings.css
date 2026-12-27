@@ -371,6 +371,23 @@ select.field { cursor: pointer; }
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
 }
 
+/* ---------- Notifications ---------- */
+.kind-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; width: 100%; }
+.kind-line .switch { min-width: 84px; }
+.kind-line select.field { flex: 0 1 auto; width: auto; }
+.s-lock { display: none; width: 14px; height: 14px; color: var(--text-muted); }                 /* locked by another switch: still to be read, but not to be changed */
+.s-row.is-locked .s-lock { display: block; }
+.s-row.is-locked .switch-track { opacity: 0.45; }
+.s-row.is-locked :is(.switch, .check), .field:disabled { cursor: not-allowed; }
+.field:disabled { color: var(--text-muted); opacity: 1; border-style: dashed; }
+.check input:disabled + span { border: 1px dashed var(--card-border); background: none; color: var(--text-muted); }
+.device-card { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; width: 100%; padding: 16px 18px; border: 1px solid var(--card-border); border-radius: 14px; background: var(--card-bg);
+               font-size: 0.92rem; line-height: 1.55; color: var(--text-body); }
+.device-card p { margin: 0; }
+.device-card ol { margin: 0; padding-left: 20px; }
+.calendar-lines li:has(button) { align-items: center; }
+.calendar-lines li:has(button) strong { flex: 1 1 100%; }
+
 /* ---------- On or off, side by side ---------- */
 .checks { display: flex; flex-wrap: wrap; gap: 8px; }
 .check { position: relative; display: inline-flex; min-width: 0; cursor: pointer; }

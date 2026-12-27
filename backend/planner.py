@@ -21,9 +21,9 @@ MAX_SUBTASK_LEVELS = 20
 MAX_TITLE_LENGTH = 255
 MAX_NOTES_LENGTH = 20_000       # every check-in after a focus session may add a line
 RECURRENCE_RE = re.compile(r"^(daily|weekly:(mon|tue|wed|thu|fri|sat|sun)(,(mon|tue|wed|thu|fri|sat|sun)){0,6})$")
-EDITABLE = ("title", "subject", "priority", "estimated_minutes", "due_date", "due_time", "notes", "recurrence")
+EDITABLE = ("title", "subject", "priority", "estimated_minutes", "due_date", "due_time", "notes", "recurrence", "remind")
 # What a step has in common with its task, until the student gives it something of its own.
-TOGETHER = (("due_date", "due_time"), ("priority",), ("subject",))
+TOGETHER = (("due_date", "due_time"), ("priority",), ("subject",), ("remind",))
 GO_ALONG = tuple(chain(*TOGETHER))
 
 
@@ -87,6 +87,7 @@ def validate_task_input(data, user_id):
         "due_time": due_time,
         "notes": str(data.get("notes") or "").strip()[:MAX_NOTES_LENGTH],
         "recurrence": recurrence,
+        "remind": truthy(data.get("remind", True)),
     }, None
 
 
@@ -198,13 +199,12 @@ def change_tasks(conn, user_id, task_ids, changes):
                 along += sql.SQL(" AND t.completed = 0")
         rows = conn.execute(
             sql.SQL("""WITH RECURSIVE f AS (
-                           SELECT id, due_date, due_time, priority, subject FROM planner_tasks
-                            WHERE user_id = %(user)s AND is_deleted = 0 AND id = ANY(%(ids)s)
+                           SELECT t.id, {common} FROM planner_tasks t WHERE t.user_id = %(user)s AND t.is_deleted = 0 AND t.id = ANY(%(ids)s)
                            UNION
-                           SELECT t.id, t.due_date, t.due_time, t.priority, t.subject FROM planner_tasks t JOIN f ON t.parent_id = f.id
+                           SELECT t.id, {common} FROM planner_tasks t JOIN f ON t.parent_id = f.id
                             WHERE t.user_id = %(user)s AND t.is_deleted = 0 AND {along})
                        SELECT id, {names} FROM planner_tasks WHERE id IN (SELECT id FROM f) AND is_deleted = 0 FOR UPDATE""").format(
-                along=along, names=sql.SQL(", ").join(map(sql.Identifier, names))),
+                along=along, names=sql.SQL(", ").join(map(sql.Identifier, names)), common=sql.SQL(", ").join(sql.Identifier("t", name) for name in GO_ALONG)),
             {"user": user_id, "ids": list(task_ids)}).fetchall()
         for row in rows:
             before.setdefault(row["id"], {}).update((name, row[name]) for name in names)
@@ -369,14 +369,14 @@ def _spawn_next_occurrence(conn, user_id, row):
     new = {row["id"]: insert_task(
         conn, user_id, title=row["title"], subject=row["subject"], due_date=next_date.isoformat(),
         due_time=row["due_time"] or "23:59", estimated_minutes=row["estimated_minutes"], priority=row["priority"],
-        notes=row["notes"] or "", recurrence=recurrence, sort_order=row["sort_order"])}
+        notes=row["notes"] or "", recurrence=recurrence, sort_order=row["sort_order"], remind=row["remind"])}
     steps = conn.execute("SELECT * FROM planner_tasks WHERE id = ANY(%s) AND id <> %s ORDER BY id",
                          (_family(conn, user_id, [row["id"]]), row["id"])).fetchall()
     for step in steps:                      # (a step is always younger than what it belongs to)
         new[step["id"]] = insert_task(
             conn, user_id, parent_id=new[step["parent_id"]], title=step["title"], subject=step["subject"], due_date=later(step["due_date"]),
             due_time=step["due_time"], estimated_minutes=step["estimated_minutes"], priority=step["priority"], notes=step["notes"] or "",
-            sort_order=step["sort_order"])
+            sort_order=step["sort_order"], remind=step["remind"])
     add_prerequisites(conn, user_id, [(new[edge["task_id"]], new[edge["depends_on_task_id"]]) for edge in conn.execute(
         "SELECT task_id, depends_on_task_id FROM task_dependencies WHERE user_id = %s AND task_id = ANY(%s) AND depends_on_task_id = ANY(%s)",
         (user_id, list(new), list(new))).fetchall()])

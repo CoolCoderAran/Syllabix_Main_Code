@@ -16,7 +16,7 @@ const MINUTE = 60000, HOUR = 60 * MINUTE;
 const iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
 
 /** opts: prefs, storage (what the browser remembers), active (the session on the server), search, worker, offline */
-function load(opts = {}, page = PAGE, scripts = ["theme-boot.js", "theme.js", "prefs.js", "shell.js", "toast.js", "study.js"]) {
+function load(opts = {}, page = PAGE, scripts = ["theme-boot.js", "theme.js", "prefs.js", "shell.js", "toast.js", "notify.js", "study.js"]) {
   const errors = [], vc = new VirtualConsole();
   vc.on("jsdomError", e => errors.push(e.message)); vc.on("error", e => errors.push(String(e)));
   const html = page.replace(/<script src="[^"]*"><\/script>/g, "").replace(/(<script type="application\/json" id="app-prefs">)(.*?)(<\/script>)/s,
@@ -71,6 +71,21 @@ async function start(w, minutes = 25) {
 const beat = async (w, data) => { w.later(30000); const sent = await post(w, "heartbeat"); sent.answer({ success: true, drift: null, session: data }); await settle(w); return sent; };
 
 (async () => {
+  /* ===== the end is announced (notify.js knows more about how) ===== */
+  {
+    const w = load({ told: true, prefs: { notify_timer_end: true, auto_start_breaks: true } }); await settle(w); await start(w);
+    w.later(24 * MINUTE); await settle(w);
+    ok("nothing is announced before the end", !w.__told.length);
+    w.later(1 * MINUTE + 1000); const over = await post(w, "complete"); await settle(w);
+    ok("the end of a session is", w.__told.join() === "Focus session complete", w.__told);
+    over.answer({ success: true, minutes: 25 }); await settle(w);
+    w.later(5 * MINUTE + 1000); await settle(w);
+    ok("...and that of the break", w.__told.join() === "Focus session complete,Your break is over", w.__told);
+    const quiet = load({ told: true, prefs: { notify_timer_end: false } }); await settle(quiet); await start(quiet);
+    quiet.later(25 * MINUTE + 1000); await post(quiet, "complete"); await settle(quiet);
+    ok("...unless the student doesn't want that", !quiet.__told.length);
+  }
+
   /* ===== the timer goes by the clock ===== */
   {
     const w = load({ told: true, prefs: { notify_timer_end: true, auto_start_breaks: true, auto_start_focus: true } }); await settle(w);
@@ -80,8 +95,8 @@ const beat = async (w, data) => { w.later(30000); const sent = await post(w, "he
     w.later(10 * MINUTE);
     ok("ten minutes with the lid closed are ten minutes", / \| 1[45]:\d\d$/.test(shows(w)) && ring(w) === 40, [shows(w), ring(w)]);
     w.later(20 * MINUTE);
-    const over = await post(w, "complete");
-    ok("...and the end is not missed", over.url === "/focus/complete" && w.__told[0] === "Focus session complete", [over.url, w.__told]);
+    const over = await post(w, "complete"); await settle(w);
+    ok("...and the end is not missed. After five minutes it is no news any more", over.url === "/focus/complete" && !w.__told.length, [over.url, w.__told]);
     over.answer({ success: true, minutes: 25 }); await settle(w);
     ok("the break starts by itself if the student wants that", shows(w) === "break | Break | 05:00" && text(w, "#fxRingSub") === "break", shows(w));
     ok("what was done is said in words", text(w, "#fxStatus") === "25 min of focus logged.", text(w, "#fxStatus"));
@@ -91,8 +106,8 @@ const beat = async (w, data) => { w.later(30000); const sent = await post(w, "he
     ok("the page is loaded again: the break goes on where it was", /^break \| Break \| 0[01]:\d\d$/.test(shows(w2)) && w2.__ticking() && text(w2, "#btnEnd") === "Skip break", shows(w2));
     w2.later(2 * MINUTE);
     ok("...and ends", shows(w2) === "idle | Focus time | 25:00" && !("sp_focus_break" in remembered(w2)), shows(w2));
-    w.later(34 * MINUTE);
-    ok("34 minutes with the lid closed end a break of 5 minutes", shows(w) === "idle | Focus time | 25:00" && w.__told[1] === "Your break is over", [shows(w), w.__told]);
+    w.later(34 * MINUTE); await settle(w);
+    ok("34 minutes with the lid closed end a break of 5 minutes, without a word about it now", shows(w) === "idle | Focus time | 25:00" && !w.__told.length, [shows(w), w.__told]);
     ok("...but no session begins for somebody who may not be there", !w.__posts.some(p => p.url === "/focus/start") && !w.__ticking());
     ok("no script errors", !w.__errors.length, w.__errors);
   }

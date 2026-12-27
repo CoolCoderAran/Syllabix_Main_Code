@@ -177,16 +177,19 @@ def get_feed(user_id):
             e.is_sample,
             e.source = ANY(%s) AS is_study_block,
             e.source = 'google' AS from_google,
+            t.remind,
+            COALESCE(t.subject, NULLIF(e.category, 'General')) AS course,
             (c.id IS NOT NULL AND (c.provider = 'ics' OR NOT c.can_write)) AS read_only,
             'event' AS entity_type
         FROM events e
         LEFT JOIN calendar_connections c ON c.id = e.connection_id
+        LEFT JOIN planner_tasks t ON t.id = e.planner_task_id AND t.user_id = e.user_id AND e.source = ANY(%s)
         WHERE e.user_id = %s
           AND e.is_deleted = 0
           AND e.start_time < %s
           AND e.end_time > %s
         """,
-        (list(STUDY_BLOCK_SOURCES), user_id, end_bound, start_bound),
+        (list(STUDY_BLOCK_SOURCES), list(STUDY_BLOCK_SOURCES), user_id, end_bound, start_bound),
     )
 
     events = [dict(row) for row in cursor.fetchall()]
@@ -218,7 +221,8 @@ def get_feed(user_id):
             due_time,
             estimated_minutes,
             priority,
-            completed
+            completed,
+            remind
         FROM planner_tasks
         WHERE user_id = %s
           AND is_deleted = 0
@@ -254,6 +258,7 @@ def get_feed(user_id):
             "is_all_day": int(any_time),
             "completed": task["completed"],
             "priority": task["priority"],
+            "remind": task["remind"],
             "estimated_minutes": task["estimated_minutes"],
             "subject": task["category"] if task["category"] != "Task" else "",
             "due_date": task["due_date"],

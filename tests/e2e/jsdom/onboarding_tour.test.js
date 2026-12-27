@@ -9,8 +9,8 @@ const OUT = (process.env.SYLLABIX_JSDOM_FIXTURES || path.join(__dirname, ".out")
 setTimeout(() => { console.log("WATCHDOG: test hung"); process.exit(2); }, 100000).unref();
 let pass = 0, fail = 0;
 const ok = (n, c, x) => { c ? pass++ : fail++; console.log((c ? "PASS " : "FAIL ") + n + (!c && x !== undefined ? "  [" + x + "]" : "")); };
-const { until } = require("./wait");
-const SCRIPTS = ["theme.js", "prefs.js", "shell.js", "toast.js", "planner_nlp.js", "quick_add.js", "dashboard.js", "vendor/driver/driver.js.iife.js", "onboarding.js", "tour.js"];
+const { until, isBell, noNews } = require("./wait");
+const SCRIPTS = ["theme.js", "prefs.js", "shell.js", "toast.js", "notify.js", "planner_nlp.js", "quick_add.js", "dashboard.js", "vendor/driver/driver.js.iife.js", "onboarding.js", "tour.js"];
 
 function load(file, { fetchImpl, flagTour, zone } = {}) {
   const page = fs.readFileSync(OUT + file, "utf8");
@@ -24,7 +24,7 @@ function load(file, { fetchImpl, flagTour, zone } = {}) {
   w.Element.prototype.scrollIntoView = function () {};
   w.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
   const calls = []; w.__calls = calls;
-  w.fetch = async (url, opts) => { calls.push({ url, opts }); return (fetchImpl || (async () => ({ ok: true, status: 200, json: async () => ({ success: true }) })))(url, opts); };
+  w.fetch = async (url, opts) => { if (isBell(url, opts)) return noNews(w); calls.push({ url, opts }); return (fetchImpl || (async () => ({ ok: true, status: 200, json: async () => ({ success: true }) })))(url, opts); };
   if (flagTour) w.sessionStorage.setItem("sp_start_tour", "1");
   w.eval(fs.readFileSync(S + "theme-boot.js", "utf8"));
   for (const f of SCRIPTS) w.eval(fs.readFileSync(S + f, "utf8"));

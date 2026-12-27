@@ -159,7 +159,7 @@
             ids.map(byId).filter(Boolean).forEach(function (t) { CHANGEABLE.forEach(function (name) { t[name] = before[t.id][name]; }); });
         }, what, url, body, failed);
     }
-    var CHANGEABLE = FORM.concat(["is_overdue", "sort_order"]);
+    var CHANGEABLE = FORM.concat(["is_overdue", "sort_order", "remind"]);
     function refused(what, res, opts) {
         window.SPToast.error(what + ": " + (res.data.error || "the server answered with error " + res.status + "."), opts);
     }
@@ -593,7 +593,7 @@
         });
         state.allRules.forEach(function (r) {
             box.appendChild(el("div", { class: "pl-rulerow" + (r.is_active ? "" : " is-off") },
-                el("button", { type: "button", class: "pl-switch pl-switch-sm", role: "switch", "aria-checked": String(!!r.is_active),
+                el("button", { type: "button", class: "mini-switch pl-switch pl-switch-sm", role: "switch", "aria-checked": String(!!r.is_active),
                                "aria-label": r.words, onclick: function () { toggleRule(r); } }),
                 el("button", { type: "button", class: "pl-fchip pl-fchip-rule is-" + r.kind, "data-filter": "rule", "data-value": r.name,
                                "aria-pressed": String(state.filters.rule.has(r.name)), disabled: !r.is_active,
@@ -843,9 +843,11 @@
                     (d && d.focus_sessions ? " · " + d.focus_sessions + " session" + (d.focus_sessions === 1 ? "" : "s") : "") })),
                 el("div", { class: "pl-load-bar is-wide" + (actual > plan ? " is-over" : "") }, el("span", { style: "width:" + ratio + "%" })),
                 d && d.calibration ? calibrationPill(t, d.calibration) : null),
+            t.completed ? null : window.SPNotify.remind({ what: "task", course: t.subject, due: !!t.due_date, on: t.remind, attributes: { "data-field": "remind" },
+                                                          change: function (on) { return setRemind(t, on); } }),
             field("Notes", notes, true),
             el("div", { class: "pl-insp-save" }, save, saveState)
-        ];
+        ].filter(Boolean);
 
         if (d && d.error) body.push(el("p", { class: "pl-status is-error", text: d.error }));
         if (!d) body.push(el("p", { class: "pl-insp-loading", text: "Loading schedule, prerequisites and rules…" }));
@@ -901,6 +903,12 @@
         if (!res.ok) state.drafts[t.id] = Object.assign({}, typed, state.drafts[t.id]);
         if (!byItself) state.saved = res.ok ? { id: t.id, text: "Saved", kind: "ok" } : { id: t.id, text: res.data.error || "Couldn’t save.", kind: "error" };
         project();
+    }
+
+    async function setRemind(t, on) {
+        var name = quoted(t.title);
+        await changeFields([t.id], function (row) { row.remind = on; }, on ? "Reminders for " + name + " are on." : "No more reminders for " + name + ".",
+            name, "/planner/update/" + t.id, { remind: on }, { text: "Couldn’t change the reminders for " + name });
     }
 
     function subtaskSection(t, subs) {
@@ -1324,7 +1332,7 @@
 
     function memorySection(t, m) {
         var s = section("Learn it by heart", "plInspMemory"), label = "Plan short reviews before I forget it";
-        s.appendChild(el("div", { class: "pl-mem-head" }, el("button", { type: "button", class: "pl-switch", role: "switch", "aria-checked": String(m.enabled), "aria-label": label,
+        s.appendChild(el("div", { class: "pl-mem-head" }, el("button", { type: "button", class: "mini-switch pl-switch", role: "switch", "aria-checked": String(m.enabled), "aria-label": label,
                                                                           onclick: function () { setMemoryUnit(t, !m.enabled); } }), el("span", { text: label })));
         if (!m.enabled) {
             if (m.suggested) s.appendChild(el("p", { class: "pl-muted", text: "Looks like something to remember for an exam. Then this helps." }));

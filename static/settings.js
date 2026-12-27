@@ -125,11 +125,24 @@
             });
         }
     };
+    const names = {                                  // a check for each, and the setting is the list of those that are off
+        read: el => $$("input", el).filter(box => !box.checked).map(box => box.value),
+        write(el, off) {
+            const boxes = () => $$("input", el), is = (box, name) => box.value.toLowerCase() === name.toLowerCase();
+            off.filter(name => !boxes().some(box => is(box, name))).forEach(name => {
+                const label = $("#nameCheck").content.cloneNode(true);
+                $("input", label).value = name;
+                $("span", label).append(name);
+                el.append(label);
+            });
+            boxes().forEach(box => { box.checked = !off.some(name => is(box, name)); });
+        }
+    };
     const field = {
         read: el => el.value.trim(),
         write: (el, value) => { el.value = value; }
     };
-    const kindOf = el => el.type === "checkbox" ? checkbox : el.matches(".week") ? week : el.matches('[role="radiogroup"]') ? choice : field;
+    const kindOf = el => el.type === "checkbox" ? checkbox : el.matches(".week") ? week : el.matches(".checks") ? names : el.matches('[role="radiogroup"]') ? choice : field;
 
     function readControl(key) {
         const el = controls.get(key), value = kindOf(el).read(el, key);
@@ -344,6 +357,15 @@
         });
     }
 
+    /** What another switch has locked can still be read, but not changed. */
+    function renderLocks() {
+        $$("[data-lock]").forEach(el => {
+            const locked = el.dataset.lock.split(" ").some(key => !draft[key]);
+            if (el.matches(".s-row")) el.classList.toggle("is-locked", locked);
+            else (el.matches("input, select") ? [el] : $$("input", el)).forEach(control => { control.disabled = locked; });
+        });
+    }
+
     let shown = {};                                  // the themes on this page, so that it sets them only when they change
     function previewLook() {
         window.AppPrefs.apply(draft);
@@ -366,9 +388,9 @@
         renderTimezonePreview();
         renderNotes();
         renderNeeds();
+        renderLocks();
         renderMarks();
         renderSound();
-        renderNotifyStatus();
         previewLook();
     }
 
@@ -383,7 +405,7 @@
 
     new Set(controls.values()).forEach(el => {
         if (kindOf(el) !== choice) {
-            el.addEventListener("input", el.id === "f-notify_timer_end" ? askForNotifications : () => changed(el));
+            el.addEventListener("input", () => changed(el));
             return;
         }
         const buttons = $$('[role="radio"]', el);
@@ -544,7 +566,7 @@
     setInterval(renderTimezonePreview, 30000);
 
     // ------------------------------------------------------------------
-    // Sounds and notifications
+    // Sounds
     // ------------------------------------------------------------------
     $("#testChime").addEventListener("click", () => {
         if (!draft.sound_volume) toast("The volume is at 0%.");
@@ -572,36 +594,81 @@
     }
     listenButton.addEventListener("click", () => listen(!listening()));
 
-    function renderNotifyStatus() {
-        const status = $("#notifyStatus");
-        const toggle = controls.get("notify_timer_end");
-        if (!("Notification" in window)) {
-            status.textContent = "This browser has no notifications.";
-            toggle.disabled = true;
-            return;
-        }
-        const messages = {
-            granted: "Your browser has allowed notifications from this site.",
-            denied: "Notifications are blocked. Allow them for this site in your browser settings, then turn this on.",
-            default: "Your browser will ask for permission when you turn this on."
-        };
-        status.textContent = messages[Notification.permission] || "";
+    // ------------------------------------------------------------------
+    // Notifications on this device, and all others (notify.js does the work)
+    // ------------------------------------------------------------------
+    const device = { on: $("#deviceOn"), test: $("#deviceTest"), off: $("#deviceOff"), list: $("#deviceList"), steps: $("#deviceSteps") };
+    let here = null;                                            // the number of this one in the list
+
+    function renderDevice() {
+        const on = window.SPNotify.state() === "on", { text, steps, button } = window.SPNotify.advice();
+        $("#deviceText").textContent = text;
+        device.steps.hidden = !steps;
+        device.steps.replaceChildren(...(steps || []).map(step => Object.assign(document.createElement("li"), { textContent: step })));
+        device.on.hidden = !button;
+        device.test.hidden = device.off.hidden = !on;
     }
 
-    async function askForNotifications() {
-        const toggle = controls.get("notify_timer_end");
-        if (toggle.checked && "Notification" in window && Notification.permission !== "granted") {
-            let permission = Notification.permission;
-            if (permission === "default") {
-                try { permission = await Notification.requestPermission(); } catch (_) { permission = "denied"; }
-            }
-            if (permission !== "granted") {
-                toggle.checked = false;
-                toast("Notifications aren’t allowed, so this stays off.", "error");
-            }
-        }
-        changed(toggle);
+    const hintLine = text => Object.assign(document.createElement("li"), { className: "hint", textContent: text });
+
+    function deviceLine(found) {
+        const line = document.createElement("li"), name = document.createElement("strong"), state = document.createElement("span"), button = document.createElement("button");
+        const day = at => TEXT.date(new Date(at), { month: "short", day: "numeric" });
+        name.textContent = found.name + (found.here ? " (this one)" : "");
+        state.textContent = found.failing ? "Didn’t answer lately" : found.last_ok_at ? `Last notification ${day(found.last_ok_at)}` : `Turned on ${day(found.created_at)}`;
+        Object.assign(button, { type: "button", className: "sbtn sbtn-quiet", textContent: "Remove" });
+        button.setAttribute("aria-label", `Remove ${found.name}`);
+        button.addEventListener("click", () => takeOff(found.id, button));
+        line.className = found.failing ? "is-off" : "";
+        line.append(name, state, button);
+        return line;
     }
+
+    function showDevices({ devices }) {
+        here = (devices.find(found => found.here) || {}).id || null;
+        device.list.replaceChildren(...(devices.length ? devices.map(deviceLine) : [hintLine("None yet.")]));
+    }
+
+    async function loadDevices() {
+        try { showDevices(await api("/api/notifications/devices")); } catch (_) { device.list.replaceChildren(hintLine("They can’t be shown right now.")); }
+    }
+
+    async function takeOff(id, button) {
+        const thisOne = id === here;
+        button.disabled = true;
+        try {
+            showDevices(await api(`/api/notifications/devices/${id}/remove`, {}));
+            if (thisOne) await window.SPNotify.turnedOff();
+            toast("No more reminders on that device.", "success");
+        } catch (error) {
+            toast(error.message, "error");
+        } finally {
+            button.disabled = false;
+        }
+    }
+
+    device.on.addEventListener("click", async () => {
+        const asked = window.SPNotify.turnOn();                 // before anything else: a browser only asks right after a click
+        device.on.disabled = true;
+        const wrong = await asked;
+        device.on.disabled = false;
+        renderDevice();
+        toast(wrong || "This device reminds you from now on.", wrong ? "error" : "success");
+    });
+    device.off.addEventListener("click", () => takeOff(here, device.off));
+    device.test.addEventListener("click", async () => {
+        device.test.disabled = true;
+        try {
+            await api("/api/notifications/devices/test", {});
+            toast("Sent. It should be here in a few seconds.", "success");
+        } catch (error) {
+            toast(error.message, "error");
+            loadDevices();
+        } finally {
+            device.test.disabled = false;
+        }
+    });
+    document.addEventListener("notify:change", () => { renderDevice(); loadDevices(); });
 
     // ------------------------------------------------------------------
     // Password
@@ -876,7 +943,7 @@
         const fold = row.closest("details");
         if (fold) fold.open = true;
         row.scrollIntoView({ block: "center" });
-        firstControl(row).focus({ preventScroll: true });
+        (firstControl(row) || $("h2", row.closest(".s-section"))).focus({ preventScroll: true });          // (a list may be empty)
         row.classList.remove("is-found");
         void row.offsetWidth;                                   // so that it lights up again the next time
         row.classList.add("is-found");
@@ -964,6 +1031,8 @@
     $("#memberSince").textContent = isNaN(since) ? "—" : TEXT.date(since, { year: "numeric", month: "long", day: "numeric" });
     loadUsage();
     loadCalendars();
+    renderDevice();
+    if (!window.APP_PREFS.demo) loadDevices();                  // (a guest has none)
     $$(".is-demo [data-own-account]").forEach(el => el.remove());      // everything above has what it needs, and the search won't find them
     fill(pick(server, [...controls.keys()]));
     go();

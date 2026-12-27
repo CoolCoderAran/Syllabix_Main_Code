@@ -34,7 +34,7 @@ function load({ view = "active", sort = "", search = "", speech = false, renamed
       : /\/details$/.test(url) ? API.details[url.split("/")[3]] : { error: "unexpected " + url });
   pageClock(w);
   if (speech) fakeSpeech(w);
-  for (const f of ["theme-boot.js", "theme.js", "prefs.js", "shell.js", "planner_nlp.js", "quick_add.js", "toast.js", "planner_app.js"]) w.eval(fs.readFileSync(S + f, "utf8"));
+  for (const f of ["theme-boot.js", "theme.js", "prefs.js", "shell.js", "planner_nlp.js", "quick_add.js", "toast.js", "notify.js", "planner_app.js"]) w.eval(fs.readFileSync(S + f, "utf8"));
   return w;
 }
 const $ = (w, s) => w.document.querySelector(s), $$ = (w, s) => [...w.document.querySelectorAll(s)];
@@ -655,6 +655,35 @@ const undoOf = (action, ids, created = []) => ({ action, task_ids: ids, created_
     add(w, "/rule " + CODE); sent = await post(w);
     sent.answer({ success: true, rule: { words: "No math after 7 PM" } }, 201); await until(() => /counts from the next plan/.test(status(w)));
     ok("typed code: ...and is gone once the rule is right", box.hidden && !w.__errors.length, w.__errors);
+  }
+
+  /* ===== "Remind me" ===== */
+  {
+    const w = load(); await settle(w);
+    press(w, row(w, "Essay").querySelector(".pl-title")); await settle(w);
+    const toggle = () => $(w, "#plInspBody .remind [role=switch]"), on = () => toggle().getAttribute("aria-checked");
+    ok("remind: a task has a switch, and it is on", on() === "true" && /The evening before, and 2 h before it’s due\./.test($(w, ".remind-when").textContent), $(w, ".remind-when").textContent);
+    toggle().focus(); press(w, toggle());
+    ok("remind: it changes at once, and can be undone", on() === "false" && toasts(w).pop() === "No more reminders for “Essay”.", toasts(w));
+    ok("remind: ...and keeps the focus", w.document.activeElement === toggle());
+    let sent = await post(w);
+    ok("remind: only that is sent", sent.url === "/planner/update/" + IDS.essay && JSON.stringify(sent.body) === '{"remind":false}', sent.body);
+    task(w, IDS.essay).remind = false; sent.answer({ success: true, undo: { action: "edit", before: "signed" } }); await settle(w);
+    ok("remind: it stays off", on() === "false");
+    press(w, button(w, "Undo"));
+    ok("remind: undone at once", on() === "true");
+    sent = await post(w); task(w, IDS.essay).remind = true; sent.answer({ success: true }); await settle(w);
+    ok("remind: ...and on the server", sent.url === "/planner/undo" && sent.body.before === "signed" && on() === "true", sent.body);
+    press(w, toggle()); (await post(w)).answer(REFUSED, 500); await settle(w);
+    ok("remind: refused, it goes back and says why", on() === "true" && toasts(w).pop() === "Couldn’t change the reminders for “Essay”: Not now.", toasts(w));
+    const locked = load({ prefs: { notify: false } }); await settle(locked);
+    press(locked, row(locked, "Essay").querySelector(".pl-title")); await settle(locked);
+    press(locked, $(locked, ".remind [role=switch]")); await settle(locked);
+    ok("remind: locked while the settings have turned reminders off", $(locked, ".remind.is-locked") && $(locked, ".remind [role=switch]").getAttribute("aria-checked") === "false" && !locked.__posts.length && /turned off in the settings/.test($(locked, ".remind-when").textContent));
+    const muted = load({ prefs: { notify_muted: ["english"] } }); await settle(muted);
+    press(muted, row(muted, "Essay").querySelector(".pl-title")); await settle(muted);
+    ok("remind: ...or its course", /“English” is turned off in the settings\./.test($(muted, ".remind-when").textContent), $(muted, ".remind-when").textContent);
+    ok("no script errors", ![w, locked, muted].some(x => x.__errors.length), w.__errors);
   }
 
   /* ===== export menu ===== */

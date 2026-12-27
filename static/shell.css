@@ -202,6 +202,53 @@ button.rail-link { width: 100%; border: 0; background: transparent; text-align: 
 .menu-check { color: var(--accent-text); opacity: 0; }
 .theme-menu button[aria-checked="true"] .menu-check { opacity: 1; }
 
+/* the bell (partials/bell.html, notify.js) */
+.bell { position: relative; }
+#bellBtn { position: relative; }
+#bellBtn[aria-expanded="true"] { background: var(--bg-elevated); color: var(--text-primary); border-color: var(--border-hairline); }
+.bell-dot { position: absolute; top: 7px; right: 7px; width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--bg-canvas); background: var(--accent-text); background-clip: padding-box; }
+.bell-dot[hidden], .bell-panel[hidden] { display: none; }
+.bell-panel { position: absolute; right: 0; top: calc(100% + 8px); z-index: 60; width: 372px; max-height: min(600px, calc(var(--vh100) - 90px)); overflow-y: auto; overscroll-behavior: contain;
+              padding: 6px; background: var(--bg-canvas); border: 1px solid var(--border-strong); border-radius: 14px; box-shadow: var(--shadow-pop); }
+.bell-panel:focus { outline: none; }
+.bell-head { display: flex; align-items: center; gap: 10px; padding: 4px 4px 6px 10px; }
+.bell-head h2 { flex: 1; font-size: 15px; font-weight: 700; color: var(--text-primary); }
+.bell-head a { padding: 4px; font-size: 13px; font-weight: 600; color: var(--accent-text); }
+.bell-head .icon-btn { width: 32px; height: 32px; }
+.bell-device { margin: 0 4px 8px; padding: 12px 14px; border: 1px solid var(--border-hairline); border-radius: 11px; background: var(--accent-soft); font-size: 13.5px; line-height: 1.5; color: var(--text-primary); }
+.bell-device ol { margin: 6px 0 0; padding-left: 20px; list-style: decimal; }
+.bell-device .btn { margin-top: 10px; }
+.bell-wrong { margin-top: 8px; font-weight: 600; color: var(--danger); }
+.bell-list { list-style: none; }
+.bell-item { display: flex; gap: 12px; padding: 10px; border-radius: 9px; font-size: 13.5px; line-height: 1.4; color: var(--text-secondary); }
+.bell-item:hover, .bell-item:focus-visible { background: var(--bg-elevated); }
+.bell-item > .ic { flex: none; margin-top: 1px; color: var(--text-muted); }
+.bell-item > span { min-width: 0; overflow-wrap: anywhere; }
+.bell-item strong, .bell-item span > span, .bell-item small { display: block; }
+.bell-item strong { font-weight: 600; color: var(--text-primary); }
+.bell-item small { margin-top: 2px; font-size: 12px; color: var(--text-muted); }
+.bell-item.is-new > .ic { color: var(--accent-text); }
+.bell-item.is-new strong { font-weight: 700; }
+.bell-empty { padding: 14px 10px 18px; font-size: 13.5px; color: var(--text-muted); }
+@media (max-width: 560px) {                                 /* as wide as the page, below the whole bar */
+    .bell { position: static; }
+    .bell-panel { left: 10px; right: 10px; top: calc(100% + 6px); width: auto; }
+    .bell-head .icon-btn { width: 38px; height: 38px; }
+    .bell-item { padding: 12px 10px; }
+}
+
+/* a small switch, and "Remind me" on a task or an event (notify.js). Locked: the settings have turned that kind off */
+.mini-switch { position: relative; width: 34px; height: 20px; flex: none; padding: 0; border-radius: 99px; border: 1px solid var(--border-strong); background: var(--bg-elevated); }
+.mini-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--text-muted); transition: transform 0.15s; }
+.mini-switch[aria-checked="true"] { background: var(--accent-primary); border-color: transparent; }
+.mini-switch[aria-checked="true"]::after { transform: translateX(14px); background: var(--on-accent); }
+.remind-line { display: flex; align-items: center; gap: 10px; font-size: 13.5px; font-weight: 600; color: var(--text-primary); }
+.remind-when { margin-top: 5px; font-size: 12.5px; line-height: 1.5; color: var(--text-muted); }
+.remind-when a { color: var(--accent-text); font-weight: 600; }
+.remind-when .ic { display: inline-block; width: 13px; height: 13px; margin-right: 5px; vertical-align: -2px; }
+.remind.is-locked .mini-switch { opacity: 0.55; cursor: not-allowed; }
+.remind.is-locked .remind-line span { color: var(--text-muted); }
+
 .only-compact { display: none; }
 
 
@@ -256,10 +303,10 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
 }
 
 @media (max-width: 480px) {
-    .topbar-actions { gap: 6px; }
-    .pill-text { display: none; }
-    .pill-btn { padding: 0 10px; }
-    .topbar-actions .btn { padding: 0 12px; }
+    .topbar-actions { gap: 4px; }
+    .pill-text, .pill-btn .ic { display: none; }
+    .pill-btn { padding: 0 11px; }
+    .topbar-actions .btn { padding: 0 10px; }
     .topbar-actions .btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }      /* the icon stays, and so does the name */
 }
 
@@ -274,7 +321,7 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
 
 /* Phones: give the page title room by tightening the topbar and dropping secondary buttons. */
 @media (max-width: 560px) {
-    .ws-topbar { gap: 8px; padding-inline: 14px; min-height: 64px; }
+    .ws-topbar { gap: 4px; padding-inline: 12px; min-height: 64px; }
     .ws-topbar .hide-phone { display: none; }
     .topbar-title h1 { font-size: 17px; }
     .ws-page { padding-top: 20px; }

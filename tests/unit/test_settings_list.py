@@ -123,9 +123,9 @@ def _code():
 
 
 def test_every_setting_counts_somewhere():
-    """A switch that does nothing is worse than none. (Two groups are asked for by the last part of their name.)"""
+    """A switch that does nothing is worse than none. (Three groups are asked for by the last part of their name.)"""
     code = "\n".join(_code())
-    groups = {"dashboard_show_": "off('%s')", "ai_sees_": '"%s" in sees'}
+    groups = {"dashboard_show_": "off('%s')", "ai_sees_": '"%s" in sees', "notify_": '"%s": _'}           # (the last one: reminders.KINDS)
     def used(key):                                                                                          # noqa: E306
         prefix = next((p for p in groups if key.startswith(p)), None)
         return re.search(rf"\b{key}\b", code) or (prefix and groups[prefix] % key[len(prefix):] in code)

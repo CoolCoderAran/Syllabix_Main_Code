@@ -14,9 +14,9 @@ const steps = n => async p => { await p.click('[data-study-mode="balanced"]'); i
 const view = name => p => p.click(`.pl-view[data-view="${name}"]`);
 /* Until everything has arrived. What the rules say is on some task in "All active" at any hour; "Today" may be empty late in the evening. */
 const planner = async (p, name = "active") => { await view("active")(p); await p.waitForSelector("#plRisk button"); await p.waitForSelector("#plRuleChips .pl-rulerow", { state: "attached" }); await p.waitForSelector("#plList .pl-rulechip"); await view(name)(p); };
-const SETTINGS = ["profile", "general", "appearance", "dashboard", "scheduling", "planner", "calendar", "focus", "ai", "security", "data"];
+const SETTINGS = ["profile", "general", "appearance", "notifications", "dashboard", "scheduling", "planner", "calendar", "focus", "ai", "security", "data"];
 const unfold = p => p.evaluate(() => document.querySelectorAll("details").forEach(fold => { fold.open = true; }));
-const ALL_KINDS = ["appearance", "dashboard", "scheduling", "focus", "ai"];               // the sections of the settings that have every kind of control between them
+const ALL_KINDS = ["appearance", "notifications", "dashboard", "scheduling", "focus", "ai"];               // the sections of the settings that have every kind of control between them
 /* page -> [who, address, what to do there, where Tab starts if not at the top ("": not at all, the controls are the same as elsewhere)] */
 const PAGES = {
   "login": ["", "/login"], "forgot password": ["", "/forgot-password"], "sign up": ["", "/signup"],
@@ -28,6 +28,7 @@ const PAGES = {
     document.querySelector("#dictTranscript").textContent = "Microphone access is blocked. Allow it in your browser’s site settings.";
     document.querySelector("#dictation").classList.add("is-warn");
   })],
+  "the bell": [student, "/dashboard", async p => { await p.click("#bellBtn"); await p.waitForSelector(".bell-item"); }],
   "dashboard, a low day": [tired, "/dashboard"], "dashboard, the panel on a low day": [tired, "/dashboard", p => p.click("#energyNudge")],
   "planner": [student, "/planner", p => planner(p)], "planner, next 7 days": [student, "/planner", p => planner(p, "next7")],
   "planner, a task": [student, "/planner", async p => { await planner(p); await p.locator(".pl-title").first().click(); await p.waitForSelector("#plInspMemory, #plInspRules"); }],
@@ -44,6 +45,12 @@ const PAGES = {
   "planner, export": [student, "/planner", async p => { await planner(p); await p.click("#plExport summary"); }],
   "calendar": [student, "/calendar"], "syllabix ai": [student, "/ai"],
   "calendar day, every kind of event": [student, "/calendar", p => everyKind(p, "day")], "calendar, every kind of event": [student, "/calendar", p => everyKind(p, "week")], "calendar month, every kind of event": [student, "/calendar", p => everyKind(p, "month")],
+  "calendar, an event that the settings are silent about": [student, "/calendar", async p => {
+    await p.waitForFunction(() => window.SPCal.state.events.some(e => e.kind === "event" && !e.allDay));
+    await p.evaluate(() => { APP_PREFS.notify_events = APP_PREFS.notify_blocks = false; SPCal.openEditor({ item: SPCal.state.events.find(e => e.kind === "event" && !e.allDay) }); });
+    await p.waitForSelector("#evRemind .is-locked");
+  }],
+  "settings, all reminders off": [student, "/settings#notifications", async p => { await p.locator("label.switch:has(#f-notify)").click(); await p.waitForSelector(".s-row.is-locked"); }, ""],
   "focus": [student, "/focus", p => p.waitForSelector("#fxQueueList .fx-qitem")],
   "focus, check-in": [student, "/focus", p => p.evaluate(() => openCheckin(1, { title: "Final exam", subject: "Calculus BC" }, 25))],
   "analytics": [student, "/analytics", async p => { await p.waitForSelector("#anCal .an-cal-row"); await p.waitForSelector("#anBadgeGroups *"); }],
@@ -71,7 +78,7 @@ async function everyKind(page, view) {
   await page.waitForFunction(() => [...document.querySelectorAll(".is-today .is-done")].some(el => /local task, sample, done/.test(el.textContent)));
   await page.unroute("**/api/calendar/feed*", answer);
 }
-const CORE = ["login", "forgot password", "welcome 1", "welcome 2", "welcome 3", "dashboard", "dashboard, a task in the bar", "dashboard, a message below the bar", "dashboard, the panel", "dashboard, a low day", "dashboard, the panel on a low day", "planner", "planner, next 7 days", "planner, a task", "planner, two ticked", "planner, rescue plans and messages", "planner, from earlier", "planner, export", "weekly reset", "feedback", "focus", "focus, check-in", "analytics", "calendar", "syllabix ai", "docs", "shortcuts"];
+const CORE = ["the bell", "calendar, an event that the settings are silent about", "settings, all reminders off", "login", "forgot password", "welcome 1", "welcome 2", "welcome 3", "dashboard", "dashboard, a task in the bar", "dashboard, a message below the bar", "dashboard, the panel", "dashboard, a low day", "dashboard, the panel on a low day", "planner", "planner, next 7 days", "planner, a task", "planner, two ticked", "planner, rescue plans and messages", "planner, from earlier", "planner, export", "weekly reset", "feedback", "focus", "focus, check-in", "analytics", "calendar", "syllabix ai", "docs", "shortcuts"];
 
 /* A signed-in browser of one size for each kind of visitor, and a way to bring its page into one of the states above. */
 async function visitor(viewport, isMobile) {
@@ -109,7 +116,7 @@ async function viewports() {
     for (const name of [...CORE, "settings", ...SETTINGS.map(name => "settings, " + name)]) {
       const page = await visit(name);
       let found = await page.evaluate(() => AUDIT.layout());
-      if (/^planner, (a task|export|rescue)/.test(name)) found = found.filter(f => !/lies under/.test(f));         // the drawer, the menu and the messages are meant to lie on top
+      if (/^planner, (a task|export|rescue)|all reminders off/.test(name)) found = found.filter(f => !/lies under/.test(f));         // the drawer, the menu, the messages and the tray with "Save changes" are meant to lie on top
       none(`${size}: ${name} fits`, found);
     }
     if (size === "laptop") for (const [name, list, least] of [["planner", ".pl-rail", 200], ["calendar", ".cal-list", 100], ["analytics", ".an-courses", 50]]) {
