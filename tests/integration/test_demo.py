@@ -30,7 +30,7 @@ CLOSED = {
     "calendar_hub.google_connect", "calendar_hub.google_callback", "calendar_hub.google_disconnect", "calendar_hub.google_sync",
     "calendar_hub.microsoft_connect", "calendar_hub.microsoft_callback", "calendar_hub.apple_connect", "calendar_hub.ics_import",
     "calendar_hub.sync_everything", "calendar_hub.sync_one", "calendar_hub.update_connection", "calendar_hub.delete_connection",
-    "calendar_hub.default_target", "calendar_hub.dismiss_conflict",                                                         # other services
+    "calendar_hub.default_target", "calendar_hub.dismiss_conflict", "todo_import.start", "todo_import.finish",              # other services
     "calendar_hub.subscription_enable", "calendar_hub.subscription_regenerate", "calendar_hub.subscription_disable",        # a link for anybody
     "voice.listen",                                                            # costs money, and it is somebody's voice
     "notifications.devices", "notifications.add_device", "notifications.remove_device", "notifications.test_device",        # the push services of the browsers

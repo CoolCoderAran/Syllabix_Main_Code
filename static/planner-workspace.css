@@ -88,12 +88,22 @@
               background: var(--bg-canvas); border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: var(--shadow-pop); }
 .pl-popover .pl-chips { padding: 0; }
 .pl-popover .pl-linkbtn { align-self: flex-start; }
-summary.pl-toolbtn { list-style: none; cursor: pointer; }
+summary.pl-toolbtn { list-style: none; cursor: pointer; white-space: nowrap; }
 summary.pl-toolbtn::-webkit-details-marker { display: none; }
 [open] > summary.pl-toolbtn { border-color: var(--border-strong); color: var(--text-primary); }
+/* "Migrate from To Do" stands out until somebody has done it or closes it */
+.pl-offer { display: inline-flex; align-items: stretch; height: 34px; border-radius: 10px; border: 1px solid var(--accent-primary); background: var(--accent-soft); color: var(--accent-text); }
+.pl-offer[hidden], .pl-import[hidden] { display: none; }
+.pl-offer button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; background: none; color: inherit; font: inherit; font-size: 12.5px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.pl-offer-go { padding: 0 6px 0 11px; border-radius: 9px 0 0 9px; }
+.pl-offer-x { width: 30px; border-radius: 0 9px 9px 0; }
+.pl-offer button:hover { background: var(--accent-primary); color: var(--on-accent); }
+.pl-import { display: contents; }
 .pl-export-menu { width: 270px; gap: 2px; padding: 6px; }
-.pl-export-menu a { display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; border-radius: 8px; font-size: 12.5px; color: var(--text-secondary); }
-.pl-export-menu a:hover { background: var(--bg-elevated); }
+.pl-export-menu .pl-filter-label { padding: 6px 10px 2px; }
+.pl-export-menu button { border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
+.pl-export-menu a, .pl-export-menu button { display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; border-radius: 8px; font-size: 12.5px; color: var(--text-secondary); }
+.pl-export-menu a:hover, .pl-export-menu button:hover { background: var(--bg-elevated); }
 .pl-export-menu strong { font-size: 13px; font-weight: 600; color: var(--text-primary); }
 
 /* ------------------------------------------------------------------ canvas */
@@ -268,6 +278,7 @@ html:has(> .pl-body) { scroll-padding-top: 168px; }        /* the bar is sticky 
 .pl-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 48px 20px; text-align: center; color: var(--text-muted);
             border: 1px dashed var(--border-strong); border-radius: 16px; }
 .pl-empty p { max-width: 42ch; font-size: 13.5px; }
+.pl-empty-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .pl-noscript { padding: 0 var(--pad-x); }
 
 /* ------------------------------------------------------------------ inspector */
@@ -455,5 +466,8 @@ html:has(> .pl-body) { scroll-padding-top: 168px; }        /* the bar is sticky 
 .pl-ws[data-inspector="closed"] .ws-inspector { border-left-color: transparent; }
 @media (max-width: 640px) {
     .pl-tabbar { flex-direction: column; align-items: stretch; }
-    .pl-tools { margin-left: 0; justify-content: flex-end; }
+    .pl-tools { margin-left: 0; justify-content: flex-end; flex-wrap: wrap; }        /* in a large type they need two rows */
+    .pl-offer { flex: 1 1 100%; height: 40px; }
+    .pl-offer-go { flex: 1; padding-left: 40px; }                                  /* its words stay in the middle */
+    .pl-offer-x { width: 40px; }
 }

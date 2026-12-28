@@ -177,7 +177,10 @@ def write_planner_fixtures(out, app, sql, make_user):
     sql.insert("events", user_id=uid, title="Study: Essay", start_time=start.strftime("%Y-%m-%d %H:%M:%S"), source="ai",
                end_time=(start + timedelta(minutes=50)).strftime("%Y-%m-%d %H:%M:%S"), planner_task_id=ids["essay"])
     c, headers = signed_in(app, uid), {"X-CSRF-Token": "T", "X-Requested-With": "XMLHttpRequest"}
-    open(os.path.join(out, "planner_page.html"), "w").write(c.get("/planner").get_data(as_text=True))
+    with pytest.MonkeyPatch.context() as mp:            # on a server that can import from Microsoft To Do
+        for name in "MS_CLIENT_ID", "MS_CLIENT_SECRET":
+            mp.setenv(name, "x")
+        open(os.path.join(out, "planner_page.html"), "w").write(c.get("/planner").get_data(as_text=True))
     api = {"ids": ids, "view": c.get("/planner/view").get_json(), "rules": c.get("/planner/insights/rules").get_json(),
            "risk": c.get("/api/risk/summary?compact=1").get_json(),
            "details": {tid: c.get(f"/planner/task/{tid}/details").get_json() for tid in ids.values()},
@@ -336,7 +339,7 @@ def fixtures(app, sql, make_user, tmp_path_factory):
     return out
 
 
-@pytest.mark.parametrize("suite, minimum", [("calendar", 218), ("onboarding_tour", 65), ("dashboard_rebalance", 102), ("dashboard_panel", 34), ("planner", 217), ("retention", 28),
+@pytest.mark.parametrize("suite, minimum", [("calendar", 218), ("onboarding_tour", 65), ("dashboard_rebalance", 102), ("dashboard_panel", 34), ("planner", 243), ("retention", 28),
                                             ("assistant", 97), ("settings", 188), ("focus", 163), ("notify", 208), ("install", 58)])
 def test_jsdom_suite(node, jsdom_node, fixtures, suite, minimum):
     env = dict(jsdom_node, SYLLABIX_JSDOM_FIXTURES=fixtures)

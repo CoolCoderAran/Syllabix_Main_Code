@@ -20,6 +20,7 @@ planner_bp = Blueprint("planner", __name__, url_prefix="/planner")
 MAX_BATCH_TASKS = 100
 MAX_UNDO_TASKS = 5_000          # a batch with everything below it
 MAX_SUBTASK_LEVELS = 20
+STEP_MINUTES = 15               # what a new step takes, until the student says something else
 MAX_TITLE_LENGTH = 255
 MAX_NOTES_LENGTH = 20_000       # every check-in after a focus session may add a line
 RECURRENCE_RE = re.compile(r"^(daily|weekly:(mon|tue|wed|thu|fri|sat|sun)(,(mon|tue|wed|thu|fri|sat|sun)){0,6})$")
@@ -285,8 +286,9 @@ def planner_index(user_id):
     if request.headers.get("X-Requested-With") == "XMLHttpRequest" or request.args.get("json") == "1":
         return jsonify({"tasks": tasks})
 
-    import planner_view  # local import: planner_view builds on this module
-    return render_template("planner.html", view=planner_view.build_view(conn, user_id, tasks))
+    import planner_view  # local imports: these build on this module
+    import todo_import
+    return render_template("planner.html", view=planner_view.build_view(conn, user_id, tasks), migrate=todo_import.offer(conn, user_id))
 
 
 @planner_bp.route("/add", methods=["POST"])
@@ -528,7 +530,7 @@ def add_subtask(user_id):
     if _level(conn, user_id, parent_id) >= MAX_SUBTASK_LEVELS:
         return api_error(f"Subtasks can be nested {MAX_SUBTASK_LEVELS} levels deep.", "TOO_DEEP", 400)
 
-    task_id = insert_task(conn, user_id, parent_id=parent_id, title=title, estimated_minutes=15, **{name: parent[name] for name in GO_ALONG})
+    task_id = insert_task(conn, user_id, parent_id=parent_id, title=title, estimated_minutes=STEP_MINUTES, **{name: parent[name] for name in GO_ALONG})
     conn.commit()
     return jsonify({"success": True, "task": _task_response(conn, task_id, user_id)}), 201
 

@@ -76,8 +76,9 @@ def take_over(conn, user_id) -> bool:
 
 def shut_out(conn, user_id) -> bool:
     """End what opens the account or reads along besides the password and the browsers that are logged in, which the caller sees to:
-    the login with Google, the keys of connected calendars and the private calendar link. Returns whether calendars were among it."""
-    conn.execute("UPDATE users SET google_sub = NULL WHERE id = %s", (user_id,))
+    the login with Google, the keys of connected calendars and the private calendar link. Returns whether calendars were among it.
+    (The Microsoft account that tasks were imported from opens nothing here, but it may be somebody else's.)"""
+    conn.execute("UPDATE users SET google_sub = NULL, todo_account = NULL WHERE id = %s", (user_id,))
     return calendar_engine.log_out(conn, user_id)
 
 

@@ -42,7 +42,14 @@ const PAGES = {
   "planner, from earlier": [student, "/planner", async p => { await planner(p, "today"); await p.click(".pl-look"); await p.click("#plRisk summary"); await p.waitForSelector('.pl-group[data-group="waiting"] .pl-row'); }],
   "weekly reset": [student, "/weekly-reset", p => p.waitForSelector(".rs-open li")],
   "feedback": [student, "/weekly-reset", p => p.evaluate(() => { document.querySelector("[data-feedback-open]").click(); document.querySelector("#feedbackForm").requestSubmit(); })],
-  "planner, export": [student, "/planner", async p => { await planner(p); await p.click("#plExport summary"); }],
+  "planner, import and export": [student, "/planner", async p => {            // after "Migrate from To Do" was closed. On all other pictures of the Planner it stands out
+    await planner(p);
+    await p.click("#plMigrateClose");
+    await p.evaluate(() => localStorage.removeItem("sp_migrate_closed"));
+    await p.waitForFunction(() => !document.querySelector(".toast"));
+    await p.click("#plExport summary");
+    await p.waitForSelector("#plImport button");
+  }],
   "calendar": [student, "/calendar"], "syllabix ai": [student, "/ai"],
   "calendar day, every kind of event": [student, "/calendar", p => everyKind(p, "day")], "calendar, every kind of event": [student, "/calendar", p => everyKind(p, "week")], "calendar month, every kind of event": [student, "/calendar", p => everyKind(p, "month")],
   "calendar, an event that the settings are silent about": [student, "/calendar", async p => {
@@ -78,7 +85,7 @@ async function everyKind(page, view) {
   await page.waitForFunction(() => [...document.querySelectorAll(".is-today .is-done")].some(el => /local task, sample, done/.test(el.textContent)));
   await page.unroute("**/api/calendar/feed*", answer);
 }
-const CORE = ["the bell", "calendar, an event that the settings are silent about", "settings, all reminders off", "login", "forgot password", "welcome 1", "welcome 2", "welcome 3", "dashboard", "dashboard, a task in the bar", "dashboard, a message below the bar", "dashboard, the panel", "dashboard, a low day", "dashboard, the panel on a low day", "planner", "planner, next 7 days", "planner, a task", "planner, two ticked", "planner, rescue plans and messages", "planner, from earlier", "planner, export", "weekly reset", "feedback", "focus", "focus, check-in", "analytics", "calendar", "syllabix ai", "docs", "shortcuts"];
+const CORE = ["the bell", "calendar, an event that the settings are silent about", "settings, all reminders off", "login", "forgot password", "welcome 1", "welcome 2", "welcome 3", "dashboard", "dashboard, a task in the bar", "dashboard, a message below the bar", "dashboard, the panel", "dashboard, a low day", "dashboard, the panel on a low day", "planner", "planner, next 7 days", "planner, a task", "planner, two ticked", "planner, rescue plans and messages", "planner, from earlier", "planner, import and export", "weekly reset", "feedback", "focus", "focus, check-in", "analytics", "calendar", "syllabix ai", "docs", "shortcuts"];
 
 /* A signed-in browser of one size for each kind of visitor, and a way to bring its page into one of the states above. */
 async function visitor(viewport, isMobile) {
@@ -116,7 +123,7 @@ async function viewports() {
     for (const name of [...CORE, "settings", ...SETTINGS.map(name => "settings, " + name)]) {
       const page = await visit(name);
       let found = await page.evaluate(() => AUDIT.layout());
-      if (/^planner, (a task|export|rescue)|all reminders off/.test(name)) found = found.filter(f => !/lies under/.test(f));         // the drawer, the menu, the messages and the tray with "Save changes" are meant to lie on top
+      if (/^planner, (a task|import and export|rescue)|all reminders off/.test(name)) found = found.filter(f => !/lies under/.test(f));         // the drawer, the menu, the messages and the tray with "Save changes" are meant to lie on top
       none(`${size}: ${name} fits`, found);
     }
     if (size === "laptop") for (const [name, list, least] of [["planner", ".pl-rail", 200], ["calendar", ".cal-list", 100], ["analytics", ".an-courses", 50]]) {

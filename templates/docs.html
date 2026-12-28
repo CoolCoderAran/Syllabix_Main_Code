@@ -121,12 +121,15 @@
         <h3 class="doc-sub">Export</h3>
         <ul class="doc-list">
             <li data-doc data-keywords="export backup download"><strong>Everything</strong><span>Tasks, focus sessions, events, badges, rules, reviews, your chats with Syllabix AI, your reminders and your notepad as <a href="/settings/export?format=csv" download>CSV</a> or <a href="/settings/export?format=json" download>JSON</a> (JSON adds your settings). Also under <a href="/settings#data">Settings → Your data</a>.</span></li>
-            <li data-doc data-keywords="export tasks spreadsheet excel sheets csv json"><strong>Just your tasks</strong><span>One table as <a href="/planner/export?format=csv" download>CSV</a> or <a href="/planner/export?format=json" download>JSON</a>, also under Planner → Export.</span></li>
+            <li data-doc data-keywords="export tasks spreadsheet excel sheets csv json"><strong>Just your tasks</strong><span>One table as <a href="/planner/export?format=csv" download>CSV</a> or <a href="/planner/export?format=json" download>JSON</a>, also under Planner → {{ 'Import & export' if migrate == 'used' else 'Export' }}.</span></li>
             <li data-doc data-keywords="export ics download subscribe google outlook apple deadlines"><strong>Calendar</strong><span>Your own Syllabix events, study blocks and open deadlines as <a href="/calendar/export.ics" download>.ics</a>, or a private link to your events that other calendars can follow: <a href="/calendar">Calendar</a> → Stats &amp; sync.</span></li>
             <li data-doc data-keywords="export statistics report"><strong>Study summary</strong><span><a href="/analytics">Analytics</a> → Export summary, for the range you’re looking at.</span></li>
         </ul>
         <h3 class="doc-sub">Import</h3>
         <ul class="doc-list">
+            {% if migrate %}
+            <li data-doc data-keywords="import migrate microsoft to do todo tasks lists outlook wunderlist switch move"><strong>Microsoft To Do</strong><span>Press <strong>Migrate from To Do</strong> in the <a href="/planner">Planner</a>, and everything that’s open there comes along, with its notes, dates and steps. Each list becomes a course. Later you’ll find it under Import &amp; export: doing it again brings only what’s new. Undo takes it all out again. Files aren’t copied, and what repeats in a way that Syllabix doesn’t know, such as every month, comes in once.</span></li>
+            {% endif %}
             <li data-doc data-keywords="import ics canvas blackboard google outlook apple icloud sync"><strong>Calendars</strong><span><a href="/calendar">Calendar</a> → connect Google, Outlook or iCloud, or add an .ics file or link from Canvas and the like. Importing twice never creates duplicates.</span></li>
             <li data-doc data-keywords="import pdf assignments course"><strong>Syllabus</strong><span><a href="/ai">Syllabix AI</a> → Syllabus: a PDF or pasted text becomes tasks you check first. Needs Syllabix AI.</span></li>
             <li data-doc data-keywords="import restore backup"><strong>A Syllabix export</strong><span>CSV and JSON files are copies for you to keep. They can’t be loaded back in.</span></li>

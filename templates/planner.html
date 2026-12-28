@@ -94,6 +94,12 @@
                     {% endfor %}
                 </div>
                 <div class="pl-tools">
+                    {% if migrate == 'new' %}
+                    <div class="pl-offer" id="plMigrate" hidden>
+                        <button type="button" class="pl-offer-go" data-todo-import title="Brings everything that’s open in Microsoft To Do. You can undo it.">{{ icon('download', 'ic ic-sm') }}<span>Migrate from To Do</span></button>
+                        <button type="button" class="pl-offer-x" id="plMigrateClose" aria-label="Hide “Migrate from To Do”" title="Hide">{{ icon('x', 'ic ic-sm') }}</button>
+                    </div>
+                    {% endif %}
                     <label class="pl-sort">
                         <span class="sr-only">Sort tasks</span>
                         {{ icon('list', 'ic ic-sm') }}
@@ -116,8 +122,15 @@
                         </div>
                     </div>
                     <details class="pl-export" id="plExport">
-                        <summary class="pl-toolbtn" title="Export your tasks">{{ icon('download', 'ic ic-sm') }}<span>Export</span></summary>
+                        <summary class="pl-toolbtn" title="{{ 'Import or export tasks' if migrate else 'Export your tasks' }}">{{ icon('download', 'ic ic-sm') }}<span id="plExportName">{{ 'Import & export' if migrate else 'Export' }}</span></summary>
                         <div class="pl-popover pl-export-menu">
+                            {% if migrate %}
+                            <div class="pl-import" id="plImport">
+                                <p class="pl-filter-label">Import</p>
+                                <button type="button" data-todo-import><strong>Migrate from To Do</strong><span>Everything that’s open in Microsoft To Do</span></button>
+                                <p class="pl-filter-label">Export</p>
+                            </div>
+                            {% endif %}
                             <a href="/planner/export?format=csv" download><strong>Spreadsheet (.csv)</strong><span>All tasks, for Excel or Sheets</span></a>
                             <a href="/calendar/export.ics" download><strong>Calendar (.ics)</strong><span>Deadlines and study blocks, for any calendar</span></a>
                             <a href="/planner/export?format=json" download><strong>Data (.json)</strong><span>All tasks, for other apps</span></a>

@@ -17,7 +17,7 @@ tests/
                        legal pages against the code (test_public_pages.py), parts of a page that fail (test_degraded.py) and
                        everything that can go wrong between two calendars (calendar/test_sync_trouble.py)
   e2e/                 headless Chromium (Playwright): a student's journey, the first visit with the sample semester,
-                       a day planned by energy, a password reset, the welcome steps with /docs and the ? window, theme
+                       a day planned by energy, a password reset, an import from Microsoft To Do, the welcome steps with /docs and the ? window, theme
                        matrix, stored XSS, the guest demo (into it from the landing and the login page, its banner in
                        every theme, out again), the pages before the login at three sizes, Syllabix as an app (offered on
                        phones, installed, without a connection),

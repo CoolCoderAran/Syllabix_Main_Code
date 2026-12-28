@@ -458,12 +458,14 @@
         var is = state.query ? ["No tasks match “" + state.query + "”. Press Enter to add it."] :
             state.tag ? ["No tasks for " + state.tag + ". Type a title, too, to add one."] :
             anyFilter() ? ["No tasks match these filters.", "Clear filters", function () { $("#plClearFilters").click(); }] :
-            !data.tasks.length ? ["Your plan starts with one task.", "Try an example", tryExample] :
+            !data.tasks.length ? ["Your plan starts with one task.", "Try an example", tryExample].concat(migrate.quiet ? ["Migrate from To Do", function () { importTodo(); }] : []) :
             { today: ["Nothing due today.", "See the next 7 days", function () { setView("next7"); }],
               blocked: ["Nothing is waiting. Type after “task name” to make a task wait for another."],
               completed: ["Tick off a task and it lands here."] }[state.view];
         return el("div", { class: "pl-empty" }, icon(searching() ? "search" : "circle-check", "ic ic-lg"), el("p", { text: is[0] }),
-                  is[1] ? el("button", { type: "button", class: "btn btn-ghost", onclick: is[2] }, is[1]) : null);
+                  is[1] ? el("div", { class: "pl-empty-acts" }, [1, 3].filter(function (i) { return is[i]; }).map(function (i) {
+                      return el("button", { type: "button", class: "btn btn-ghost", onclick: is[i + 1] }, is[i]);
+                  })) : null);
     }
     function tryExample() {              // fills the bar, so that the chips explain it; Enter adds it
         input.value = "Read chapter 4 tomorrow 30m";
@@ -523,8 +525,21 @@
         if (!filterMenu.hidden && !e.composedPath().some(function (n) { return n.classList && n.classList.contains("pl-filter-pop"); })) setFilterMenu(false);
     });
     var exportMenu = $("#plExport");
+    /* "Migrate from To Do" stands out in this row until the student has done it, or closes it (for good, like the card in install.js). From then
+       on it is in the menu beside it. `quiet`: that is where it is now. */
+    var migrate = { tab: $("#plMigrate"), quiet: false };
+    function showMigrate(standsOut) {
+        if (migrate.tab) migrate.tab.hidden = !standsOut;
+        var entry = $("#plImport");
+        if (!entry) return;
+        entry.hidden = standsOut;
+        migrate.quiet = !standsOut;
+        $("#plExportName").textContent = standsOut ? "Export" : "Import & export";
+        $("summary", exportMenu).title = standsOut ? "Export your tasks" : "Import or export tasks";
+    }
+    showMigrate(!!migrate.tab && store("sp_migrate_closed") === null);
     document.addEventListener("click", function (e) {
-        if (exportMenu.open && (!exportMenu.contains(e.target) || e.target.closest("a"))) exportMenu.open = false;
+        if (exportMenu.open && (!exportMenu.contains(e.target) || e.target.closest("a, button"))) exportMenu.open = false;
     });
     $$(".pl-mod").forEach(function (d) {
         var key = "sp_planner_mod_" + d.dataset.mod;
@@ -1472,6 +1487,40 @@
         loadRisk(true);
     }
 
+    /* ------------------------------------------------------------------ migrate from Microsoft To Do (backend/todo_import.py)
+     * Off to Microsoft, which leads back to this page with ?todo=…: then the tasks are fetched. That may take a few seconds. */
+    $$("[data-todo-import]").forEach(function (b) { b.addEventListener("click", function () { importTodo(); }); });
+    if (migrate.tab) $("#plMigrateClose").addEventListener("click", function () {
+        store("sp_migrate_closed", "1");
+        showMigrate(false);
+        render();                                   // (an empty planner offers it now)
+        $("summary", exportMenu).focus();
+        window.SPToast.show("You’ll find “Migrate from To Do” under Import & export.");
+    });
+    window.addEventListener("pageshow", function (e) { if (e.persisted) status(""); });         // the Back button at Microsoft
+    async function importTodo(otherAccount) {
+        status("Opening Microsoft…", "info");
+        var res = await request("/planner/import/todo", "POST", { other_account: otherAccount === true });
+        if (res.ok) { window.location.assign(res.data.url); return; }
+        status("");
+        noImport(res);
+    }
+    async function finishImport(came) {
+        status("Importing from Microsoft To Do…", "info");
+        var res = await request("/planner/import/todo/finish", "POST", came), other = { label: "Use another account", run: function () { importTodo(true); }, seconds: 12 };
+        status(res.data.details || "", "info");
+        if (!res.ok) { noImport(res); return; }
+        showMigrate(false);
+        if (!res.data.imported) { window.SPToast.show(res.data.summary + ".", other); return; }
+        state.view = "active";                      // that is where all of them are. The next visit starts where the student was before
+        await refresh();
+        window.SPToast.applied(res.data.summary + ".", res.data.revision_id, function () { status("They’re out of your planner again.", "success"); refresh(true); loadRisk(true); }, 12);
+    }
+    function noImport(res) {
+        window.SPToast.error(res.data.error || "Couldn’t import from Microsoft To Do.", {
+            label: res.data.other_account ? "Use another account" : "Try again", run: function () { importTodo(res.data.other_account); }, seconds: 12 });
+    }
+
     /* Inspector: a slide-over that starts closed; Esc or a click outside closes it. */
     document.addEventListener("keydown", function (e) {
         if (e.key !== "Escape") return;
@@ -1524,6 +1573,9 @@
         input.value = came.get("text");
         onBarInput();
         input.focus();
+    } else if (came.has("todo")) {                                  // back from Microsoft
+        history.replaceState(null, "", "/planner");                 // so a reload doesn't do it again
+        finishImport({ state: came.get("todo"), code: came.get("code"), error: came.get("error") });
     }
     window.SyllabixPlanner = { refresh: refresh, setView: setView, parse: parseLocal, state: state };
 })();

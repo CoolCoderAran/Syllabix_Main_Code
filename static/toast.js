@@ -2,7 +2,7 @@
  *   SPToast.show("Deleted “Essay”.", { undo: takeItBack })        an Undo button; Ctrl+Z / ⌘Z presses the newest one
  *   SPToast.show("…", { label: "Show", run: fn })                 any other single action
  *   SPToast.error("…", { label: "Try again", run: again })
- * They last 5 seconds (errors 8), or longer if the student has set that, and as long as the mouse or the keyboard focus is on them:
+ * They last 5 seconds (errors 8), or longer if the student has set that or it needs more words (`seconds`), and as long as the mouse or the keyboard focus is on them:
  * nobody has to race.
  *
  * And on all of these pages: whoever logs out in one tab, or out and in again, has other tabs open that can't do anything any
@@ -22,7 +22,7 @@
     function show(text, opts) {
         opts = opts || {};
         var node = document.createElement("div"), words = document.createElement("span"), timer = null, cameFrom = null;
-        var run = opts.undo || opts.run, seconds = opts.seconds || (opts.kind === "error" ? 1.6 : 1) * ((window.APP_PREFS || {}).message_seconds || 5);
+        var run = opts.undo || opts.run, seconds = Math.max(opts.seconds || 0, (opts.kind === "error" ? 1.6 : 1) * ((window.APP_PREFS || {}).message_seconds || 5));
         node.className = "toast" + (opts.kind ? " " + opts.kind : "");
         words.className = "toast-text";
         words.textContent = text;
@@ -68,10 +68,10 @@
         if (newest) { e.preventDefault(); newest.press(); }
     });
 
-    /* A Rebalance or Rescue that has just been saved. Undoing it is refused if some of its blocks were moved by hand since:
+    /* A Rebalance, a Rescue or an import that has just been saved. Undoing it is refused if some of it was changed by hand since:
        the history of Syllabix AI asks what to keep then. `restored` runs when everything is back. */
-    function applied(text, revisionId, restored) {
-        return show(text, revisionId ? { undo: async function () {
+    function applied(text, revisionId, restored, seconds) {
+        return show(text, revisionId ? { seconds: seconds, undo: async function () {
             var res = null, data = {};
             try {
                 res = await fetch("/api/intelligence/revisions/" + revisionId + "/undo", {

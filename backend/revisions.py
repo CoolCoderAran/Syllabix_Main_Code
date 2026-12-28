@@ -440,6 +440,8 @@ def revert(conn, user_id, revision_id, direction="undo", resolutions=None):
 
     linked = 0
     if removed_tasks:
+        if direction == "undo":             # then they were never imported, and the next import may bring them (todo_import.py)
+            conn.execute("DELETE FROM todo_imports WHERE user_id = %s AND task_id = ANY(%s)", (user_id, removed_tasks))
         cascaded, push = _cascade_study_blocks(conn, user_id, revision_id, removed_tasks, done_state)
         linked = len(cascaded)
         events.update(cascaded)

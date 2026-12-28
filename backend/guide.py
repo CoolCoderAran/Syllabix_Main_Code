@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from flask import Blueprint, render_template
 
+import db
+import todo_import
 from auth import require_auth_page
 
 guide_bp = Blueprint("guide", __name__)
@@ -104,4 +106,4 @@ def inject_shortcuts():
 @guide_bp.route("/docs")
 @require_auth_page
 def docs(user_id):
-    return render_template("docs.html", quick_add=QUICK_ADD, rules=RULES)
+    return render_template("docs.html", quick_add=QUICK_ADD, rules=RULES, migrate=todo_import.offer(db.get_db(), user_id))

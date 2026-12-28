@@ -18,6 +18,8 @@ around your calendar. You see why every block is where it is, and every change c
   AssemblyAI key the chat also has a microphone that turns what you say into a clean message. Each student has 50 requests a day and an
   hour of speaking a month.
 - **Calendars**: two-way sync with Google, Outlook and iCloud, and .ics links
+- **Migrate from To Do** (Microsoft's) with one press: whatever is open there comes along, with its notes, dates and steps. Doing it again
+  brings only what is new, and Undo takes it all out again (it shares the app registration of the Outlook calendar)
 - **Reminders** on phones, tablets and computers, also while Syllabix is closed: what is due tomorrow, deadlines, study blocks, events, the
   day ahead, reviews, the focus timer. Every kind, course, task and event can be turned off, and there are quiet hours. While no device
   shows them, the most important ones come by mail.

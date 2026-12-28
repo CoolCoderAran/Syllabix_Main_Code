@@ -13,6 +13,7 @@ import ownership
 import reminder_clock
 import reminders
 import settings_store
+import todo_import
 import web_push
 from calendar_providers import google, microsoft
 
@@ -88,6 +89,17 @@ def test_the_policy_names_what_we_ask_google_and_microsoft_for(text):
     assert "From Google we request read access and event-editing access only." in policy
     assert microsoft.SCOPES.split() == ["offline_access", "User.Read", "Calendars.ReadWrite"]
     assert "access to your calendars and to your basic profile" in policy
+
+
+def test_the_policy_names_what_is_copied_from_microsoft_to_do(text, sql):
+    policy = text("/privacy")
+    assert todo_import.SCOPES.split() == ["User.Read", "Tasks.Read"]
+    assert "We request read access only: to your tasks, and to your basic profile" in policy
+    assert "We use it only for the import that you have just started, and do not store the key that Microsoft gives us for it." in policy
+    assert "copy their titles, notes, dates, importance, and steps to your planner" in policy
+    kept = sql("SELECT column_name FROM information_schema.columns WHERE table_name = 'todo_imports'")
+    assert {row["column_name"] for row in kept} == {"user_id", "todo_id", "task_id"} and "We remember which tasks you have imported and the address of the account" in policy
+    assert "Microsoft (Outlook and To Do)" in policy and "Microsoft To Do" in text("/terms")
 
 
 def test_the_policy_knows_about_the_login_with_google(anon, text, monkeypatch):
