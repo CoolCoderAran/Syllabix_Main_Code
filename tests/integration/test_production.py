@@ -228,7 +228,12 @@ class Site:
     def engine(self):
         """The process id of the engine, if there is one."""
         out = subprocess.run(["pgrep", "-f", "^bin/engine$"], capture_output=True, text=True).stdout.split()
-        return [int(pid) for pid in out if os.readlink(f"/proc/{pid}/cwd") == os.path.realpath(self.log.parent)]
+        def folder(pid):
+            try:
+                return os.readlink(f"/proc/{pid}/cwd")
+            except FileNotFoundError:                                       # it has ended just now
+                return None
+        return [int(pid) for pid in out if folder(pid) == os.path.realpath(self.log.parent)]
 
 
 @pytest.fixture
