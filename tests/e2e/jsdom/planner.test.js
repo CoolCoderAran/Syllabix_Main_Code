@@ -14,8 +14,8 @@ const API = JSON.parse(fs.readFileSync(OUT + "planner_api.json", "utf8"));
 const PAGE = fs.readFileSync(OUT + "planner_page.html", "utf8").replace(/<script src="[^"]*"><\/script>/g, "");
 const IDS = API.ids, copy = (x) => JSON.parse(JSON.stringify(x));
 
-/** prefs: what the student has set. view, sort: what this browser remembers */
-function load({ view = "active", sort = "", search = "", speech = false, renamed = {}, prefs = {} } = {}) {
+/** prefs: what the student has set. view, sort, stored: what this browser remembers */
+function load({ view = "active", sort = "", search = "", speech = false, renamed = {}, prefs = {}, stored = {} } = {}) {
   const rename = (text) => Object.entries(renamed).reduce((t, [from, to]) => t.split(from).join(to), text);
   const errors = [], vc = new VirtualConsole();
   vc.on("jsdomError", e => errors.push(e.message));
@@ -28,6 +28,7 @@ function load({ view = "active", sort = "", search = "", speech = false, renamed
   w.confirm = (text) => { w.__asked = text; return true; };
   w.localStorage.setItem("sp_planner_view", view);
   if (sort) w.localStorage.setItem("sp_planner_sort", sort);
+  Object.entries(stored).forEach(([name, value]) => w.localStorage.setItem(name, value));
   w.server = JSON.parse(rename(JSON.stringify(API.view)));                                       // what GET /planner/view answers: tests change it
   heldPosts(w, (url) => url === "/planner/view" ? copy(w.server) : url === "/planner/insights/rules" ? API.rules
     : url === "/api/rules" ? { rules: [] } : url === "/api/risk/summary" ? API.risk
@@ -727,13 +728,29 @@ const undoOf = (action, ids, created = []) => ({ action, task_ids: ids, created_
     ok("export: so does a click beside it", !menu.open);
   }
 
-  /* ===== import from Microsoft To Do (there and back in a real browser: todo_import.e2e.js) ===== */
+  /* ===== migrate from Microsoft To Do (there and back in a real browser: todo_import.e2e.js) ===== */
+  const tab = (w) => $(w, "#plMigrate"), menuName = (w) => $(w, "#plExportName").textContent, inMenu = (w) => !$(w, "#plImport").hidden;
   {
     const w = load({ view: "today" }); await settle(w);
+    ok("migrate: it stands out, once: the menu beside it is only for exports", !tab(w).hidden && menuName(w) === "Export" && !inMenu(w), [tab(w).hidden, menuName(w)]);
+    press(w, $(w, "#plMigrateClose"));
+    ok("migrate: closed, it is in the menu, and a message says so", tab(w).hidden && menuName(w) === "Import & export" && inMenu(w) && toasts(w).join() === "You’ll find “Migrate from To Do” under Import & export.", toasts(w));
+    ok("migrate: the keyboard goes on there", w.document.activeElement === $(w, "#plExport summary"));
+    ok("migrate: closed for good, in this browser", w.localStorage.getItem("sp_migrate_closed") === "1");
     const menu = $(w, "#plExport");
-    menu.open = true; press(w, $(w, "[data-todo-import]"));
+    menu.open = true; press(w, $(w, "#plImport button"));
+    ok("migrate: the entry in the menu does the same", (await post(w)).url === "/planner/import/todo" && !menu.open);
+    ok("no script errors", !w.__errors.length, w.__errors);
+  }
+  {
+    const w = load({ view: "today", stored: { sp_migrate_closed: "1" } }); await settle(w);
+    ok("migrate: ...and it stays closed", tab(w).hidden && menuName(w) === "Import & export" && inMenu(w));
+  }
+  {
+    const w = load({ view: "today" }); await settle(w);
+    press(w, $(w, "#plMigrate .pl-offer-go"));
     const ask = await post(w);
-    ok("import: one press asks for the page at Microsoft", ask.url === "/planner/import/todo" && !!ask.csrf && ask.body.other_account === false && !menu.open && status(w) === "Opening Microsoft…", [ask.url, ask.body, status(w)]);
+    ok("import: one press asks for the page at Microsoft", ask.url === "/planner/import/todo" && !!ask.csrf && ask.body.other_account === false && status(w) === "Opening Microsoft…", [ask.url, ask.body, status(w)]);
     ask.answer({ error: "Not now." }, 503); await settle(w);
     ok("import: ...or says why not, and offers another try", toasts(w).pop() === "Not now." && status(w) === "" && !!button(w, "Try again"), toasts(w));
     press(w, button(w, "Try again")); (await post(w)).cut(); await settle(w);
@@ -755,6 +772,7 @@ const undoOf = (action, ids, created = []) => ({ action, task_ids: ids, created_
     ok("import: ...with what Microsoft has sent along", JSON.stringify(sent.body) === JSON.stringify({ state: "todo.abc", code: "M.1", error: null }), sent.body);
     ok("import: they show in “All active”, but only this time", !!row(w, "From To Do") && $(w, ".pl-view[aria-selected=true]").dataset.view === "active" && w.localStorage.getItem("sp_planner_view") === "today");
     ok("import: it says how many, and from where", toasts(w).join() === "Imported 1 task from Microsoft To Do." && status(w) === "Microsoft account: a@b.example.", [toasts(w), status(w)]);
+    ok("import: whoever has done it doesn’t need the tab any more", tab(w).hidden && inMenu(w) && w.localStorage.getItem("sp_migrate_closed") === null);
     press(w, button(w, "Undo")); const undo = await post(w);
     w.server.tasks.pop(); undo.answer({ success: true }); await until(() => !row(w, "From To Do")); await settle(w);
     ok("import: Undo takes them out again", undo.url === "/api/intelligence/revisions/7/undo" && !row(w, "From To Do") && status(w) === "They’re out of your planner again.", [undo.url, status(w)]);
@@ -767,15 +785,18 @@ const undoOf = (action, ids, created = []) => ({ action, task_ids: ids, created_
     ok("import: ...also if Microsoft doesn’t show this one", !!button(hidden, "Use another account") && status(hidden) === "Microsoft account: a@b.example.", toasts(hidden));
     const away = (await back(null)).w;
     ok("import: Syllabix can’t be reached", /Couldn’t reach Syllabix/.test(toasts(away).join()) && !!button(away, "Try again") && status(away) === "", toasts(away));
+    ok("import: ...and as long as it didn’t work, the tab stays", !tab(away).hidden && !tab(hidden).hidden);
     ok("no script errors", ![w, none, hidden, away].some(x => x.__errors.length), [w, none, hidden, away].map(x => x.__errors));
   }
   {
     const w = load({ view: "today" }); await settle(w);
     Object.assign(w.server, { tasks: [], all_tasks: [], waiting: [] }); await w.SyllabixPlanner.refresh(); await settle(w);
-    const offers = $$(w, ".pl-empty button");
-    ok("import: an empty planner offers it beside the example", offers.map(b => b.textContent).join() === "Try an example,Import from Microsoft To Do", offers.map(b => b.textContent));
-    press(w, offers[1]);
-    ok("import: ...and it is the same one", (await post(w)).url === "/planner/import/todo");
+    const offers = () => $$(w, ".pl-empty button"), names = () => offers().map(b => b.textContent).join();
+    ok("migrate: an empty planner doesn’t offer it twice", names() === "Try an example", names());
+    press(w, $(w, "#plMigrateClose"));
+    ok("migrate: ...but it does when the tab is closed", names() === "Try an example,Migrate from To Do", names());
+    press(w, offers()[1]);
+    ok("migrate: ...and that is the same", (await post(w)).url === "/planner/import/todo");
   }
 
 

@@ -460,9 +460,22 @@ def test_a_server_without_microsoft(client, monkeypatch):
         assert "To Do" not in client.get(page, xhr=False).get_data(as_text=True)
 
 
-def test_it_is_offered_where_somebody_looks_for_it(client, microsoft_is_set_up):
-    planner, guide = (client.get(page, xhr=False).get_data(as_text=True) for page in ("/planner", "/docs"))
-    assert "data-todo-import" in planner and "Import &amp; export" in planner and "Microsoft To Do" in guide and "Planner → Import &amp; export" in guide
+def test_it_stands_out_until_somebody_has_done_it(ada):
+    """A tab of its own in the row above the list, and after that an entry of the menu. The guide knows both."""
+    def pages():
+        return [ada.client.get(page, xhr=False).get_data(as_text=True) for page in ("/planner", "/docs")]
+    planner, guide = pages()
+    assert 'id="plMigrate"' in planner and 'id="plImport"' in planner and planner.count("<span>Migrate from To Do</span>") == 1
+    assert "Press <strong>Migrate from To Do</strong>" in guide and "also under Planner → Export." in guide
+    ada.imports()
+    planner, guide = pages()
+    assert 'id="plMigrate"' not in planner and "<strong>Migrate from To Do</strong>" in planner and "Import &amp; export" in planner
+    assert "Press <strong>Migrate from To Do</strong>" in guide and "also under Planner → Import &amp; export." in guide
+
+
+def test_the_guide_of_an_account_that_was_deleted_just_now(ada, account_deleted_meanwhile):
+    r = ada.client.get("/docs", xhr=False)
+    assert r.status_code == 200 and "Migrate from To Do" not in r.get_data(as_text=True)
 
 
 def test_a_guest_of_the_demo_has_no_account_to_import_from(start_demo, microsoft_is_set_up):

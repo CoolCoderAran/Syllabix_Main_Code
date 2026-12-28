@@ -288,7 +288,7 @@ def planner_index(user_id):
 
     import planner_view  # local imports: these build on this module
     import todo_import
-    return render_template("planner.html", view=planner_view.build_view(conn, user_id, tasks), todo_import=todo_import.available())
+    return render_template("planner.html", view=planner_view.build_view(conn, user_id, tasks), migrate=todo_import.offer(conn, user_id))
 
 
 @planner_bp.route("/add", methods=["POST"])

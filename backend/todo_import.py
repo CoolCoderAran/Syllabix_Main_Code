@@ -1,4 +1,4 @@
-"""Import from Microsoft To Do: one press in the Planner, and everything that is open there is here.
+"""Migrate from Microsoft To Do: one press in the Planner, and everything that is open there is here.
 
     POST /planner/import/todo           {other_account?: true} -> {url}: the page at Microsoft to go to
     GET  /api/calendar/microsoft/callback       The one address that is registered at Microsoft leads on to the Planner (``back``),
@@ -73,6 +73,13 @@ NOT_SHOWN = "Microsoft doesn’t show the tasks of this account to other apps, s
 def available() -> bool:
     """Is it set up on this server, and is this somebody with an account of their own?"""
     return config.microsoft_client().configured and not is_guest()
+
+
+def offer(conn, user_id) -> str:
+    """How the Planner shows it. "new": this student has never done it, so it stands out in the row above the list. "used": it is in the
+    menu, for the next time. "": not at all."""
+    row = conn.execute("SELECT todo_account FROM users WHERE id = %s", (user_id,)).fetchone() if available() else None
+    return "" if row is None else "used" if row["todo_account"] else "new"
 
 
 # ---------------------------------------------------------------------------

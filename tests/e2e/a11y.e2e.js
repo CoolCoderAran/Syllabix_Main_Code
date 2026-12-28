@@ -42,7 +42,14 @@ const PAGES = {
   "planner, from earlier": [student, "/planner", async p => { await planner(p, "today"); await p.click(".pl-look"); await p.click("#plRisk summary"); await p.waitForSelector('.pl-group[data-group="waiting"] .pl-row'); }],
   "weekly reset": [student, "/weekly-reset", p => p.waitForSelector(".rs-open li")],
   "feedback": [student, "/weekly-reset", p => p.evaluate(() => { document.querySelector("[data-feedback-open]").click(); document.querySelector("#feedbackForm").requestSubmit(); })],
-  "planner, import and export": [student, "/planner", async p => { await planner(p); await p.click("#plExport summary"); await p.waitForSelector("[data-todo-import]"); }],
+  "planner, import and export": [student, "/planner", async p => {            // after "Migrate from To Do" was closed. On all other pictures of the Planner it stands out
+    await planner(p);
+    await p.click("#plMigrateClose");
+    await p.evaluate(() => localStorage.removeItem("sp_migrate_closed"));
+    await p.waitForFunction(() => !document.querySelector(".toast"));
+    await p.click("#plExport summary");
+    await p.waitForSelector("#plImport button");
+  }],
   "calendar": [student, "/calendar"], "syllabix ai": [student, "/ai"],
   "calendar day, every kind of event": [student, "/calendar", p => everyKind(p, "day")], "calendar, every kind of event": [student, "/calendar", p => everyKind(p, "week")], "calendar month, every kind of event": [student, "/calendar", p => everyKind(p, "month")],
   "calendar, an event that the settings are silent about": [student, "/calendar", async p => {

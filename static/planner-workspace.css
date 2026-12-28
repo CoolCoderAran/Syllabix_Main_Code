@@ -91,6 +91,14 @@
 summary.pl-toolbtn { list-style: none; cursor: pointer; white-space: nowrap; }
 summary.pl-toolbtn::-webkit-details-marker { display: none; }
 [open] > summary.pl-toolbtn { border-color: var(--border-strong); color: var(--text-primary); }
+/* "Migrate from To Do" stands out until somebody has done it or closes it */
+.pl-offer { display: inline-flex; align-items: stretch; height: 34px; border-radius: 10px; border: 1px solid var(--accent-primary); background: var(--accent-soft); color: var(--accent-text); }
+.pl-offer[hidden], .pl-import[hidden] { display: none; }
+.pl-offer button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; background: none; color: inherit; font: inherit; font-size: 12.5px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.pl-offer-go { padding: 0 6px 0 11px; border-radius: 9px 0 0 9px; }
+.pl-offer-x { width: 30px; border-radius: 0 9px 9px 0; }
+.pl-offer button:hover { background: var(--accent-primary); color: var(--on-accent); }
+.pl-import { display: contents; }
 .pl-export-menu { width: 270px; gap: 2px; padding: 6px; }
 .pl-export-menu .pl-filter-label { padding: 6px 10px 2px; }
 .pl-export-menu button { border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
@@ -459,4 +467,7 @@ html:has(> .pl-body) { scroll-padding-top: 168px; }        /* the bar is sticky 
 @media (max-width: 640px) {
     .pl-tabbar { flex-direction: column; align-items: stretch; }
     .pl-tools { margin-left: 0; justify-content: flex-end; flex-wrap: wrap; }        /* in a large type they need two rows */
+    .pl-offer { flex: 1 1 100%; height: 40px; }
+    .pl-offer-go { flex: 1; padding-left: 40px; }                                  /* its words stay in the middle */
+    .pl-offer-x { width: 40px; }
 }

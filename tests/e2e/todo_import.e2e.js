@@ -1,5 +1,5 @@
-/* Import from Microsoft To Do in the browser (tests/e2e/test_todo_import_browser.py): a student on a phone with an empty planner
- * presses the button -> Microsoft asks for the account -> the tasks are there -> once more, and nobody asks -> Undo.
+/* "Migrate from To Do" in the browser (tests/e2e/test_todo_import_browser.py): a student on a phone with an empty planner
+ * presses the tab -> Microsoft asks for the account -> the tasks are there -> once more, and nobody asks -> Undo.
  * This script is the page at Microsoft. The lists behind it are tests/support/microsoft_todo.py.
  *     node tests/e2e/todo_import.e2e.js <base-url> <email> <password>           */
 const { open, check, drain, finish } = require("./lib");
@@ -29,9 +29,10 @@ setTimeout(() => { console.log("FAIL watchdog: the import hung"); process.exit(2
     await Promise.all([page.waitForURL(/\/dashboard$/), page.click("form:not([data-demo]) button[type=submit]")]);
     await page.goto(base + "/planner");
 
-    const offer = page.getByRole("button", { name: "Import from Microsoft To Do" });
+    const offer = page.getByRole("button", { name: "Migrate from To Do", exact: true });
     await offer.waitFor();
-    check("an empty planner offers the import, and it fits on a phone", (await sideways()) <= 0 && (await offer.boundingBox()).height >= 36, JSON.stringify(await offer.boundingBox()));
+    const box = await offer.boundingBox();
+    check("it stands out in the row above the list, as wide as a phone and easy to hit", (await sideways()) <= 0 && box.width > 250 && box.height >= 36, JSON.stringify(box));
     await offer.tap();
     await page.getByRole("link", { name: "maya@outlook.example" }).waitFor();
     check("Microsoft is asked for reading tasks, and nothing that lasts", asked.scope === "User.Read Tasks.Read", asked.scope);
@@ -53,6 +54,7 @@ setTimeout(() => { console.log("FAIL watchdog: the import hung"); process.exit(2
     await page.locator(".pl-view[data-view=active]").tap();
     await page.locator(".pl-row").first().waitFor();
     check("a reload imports nothing", !sent.some(path => path.includes("/import/")), sent.join());
+    check("whoever has done it doesn’t see the tab again", (await page.locator("#plMigrate").count()) === 0 && await page.getByText("Import & export").isVisible());
     await page.locator(".pl-row", { hasText: "Lab report" }).locator(".pl-title").tap();
     await page.locator("#plInspBody").getByText("Draw the graph").first().waitFor();
     const note = await page.locator("#plInspBody textarea").first().inputValue();
@@ -61,7 +63,7 @@ setTimeout(() => { console.log("FAIL watchdog: the import hung"); process.exit(2
 
     await page.locator("#plExport summary").tap();
     check("the menu fits on a phone", (await sideways()) <= 0 && (await page.locator(".pl-export-menu").boundingBox()).x >= 0);
-    await page.getByRole("button", { name: "Microsoft To Do" }).tap();
+    await page.getByRole("button", { name: "Migrate from To Do" }).tap();
     await toast.filter({ hasText: "Nothing new" }).waitFor();
     check("the second time nobody has to pick an account, and nothing comes twice", !asked.prompt && asked.login_hint === "maya@outlook.example" && (await toast.innerText()) === "Nothing new in Microsoft To Do.");
     await action("Use another account").tap();
@@ -70,7 +72,7 @@ setTimeout(() => { console.log("FAIL watchdog: the import hung"); process.exit(2
     allows = false;
     await page.goto(base + "/planner");
     await page.locator("#plExport summary").tap();
-    await page.getByRole("button", { name: "Microsoft To Do" }).tap();
+    await page.getByRole("button", { name: "Migrate from To Do" }).tap();
     await toast.filter({ hasText: "permission" }).waitFor();
     check("whoever doesn’t allow it is told so", await action("Try again").isVisible());
     drain(problems);                                                            // the browser logs the 403

@@ -458,7 +458,7 @@
         var is = state.query ? ["No tasks match “" + state.query + "”. Press Enter to add it."] :
             state.tag ? ["No tasks for " + state.tag + ". Type a title, too, to add one."] :
             anyFilter() ? ["No tasks match these filters.", "Clear filters", function () { $("#plClearFilters").click(); }] :
-            !data.tasks.length ? ["Your plan starts with one task.", "Try an example", tryExample, todoImport && "Import from Microsoft To Do", todoImport && function () { importTodo(); }] :
+            !data.tasks.length ? ["Your plan starts with one task.", "Try an example", tryExample].concat(migrate.quiet ? ["Migrate from To Do", function () { importTodo(); }] : []) :
             { today: ["Nothing due today.", "See the next 7 days", function () { setView("next7"); }],
               blocked: ["Nothing is waiting. Type after “task name” to make a task wait for another."],
               completed: ["Tick off a task and it lands here."] }[state.view];
@@ -525,6 +525,19 @@
         if (!filterMenu.hidden && !e.composedPath().some(function (n) { return n.classList && n.classList.contains("pl-filter-pop"); })) setFilterMenu(false);
     });
     var exportMenu = $("#plExport");
+    /* "Migrate from To Do" stands out in this row until the student has done it, or closes it (for good, like the card in install.js). From then
+       on it is in the menu beside it. `quiet`: that is where it is now. */
+    var migrate = { tab: $("#plMigrate"), quiet: false };
+    function showMigrate(standsOut) {
+        if (migrate.tab) migrate.tab.hidden = !standsOut;
+        var entry = $("#plImport");
+        if (!entry) return;
+        entry.hidden = standsOut;
+        migrate.quiet = !standsOut;
+        $("#plExportName").textContent = standsOut ? "Export" : "Import & export";
+        $("summary", exportMenu).title = standsOut ? "Export your tasks" : "Import or export tasks";
+    }
+    showMigrate(!!migrate.tab && store("sp_migrate_closed") === null);
     document.addEventListener("click", function (e) {
         if (exportMenu.open && (!exportMenu.contains(e.target) || e.target.closest("a, button"))) exportMenu.open = false;
     });
@@ -1474,10 +1487,16 @@
         loadRisk(true);
     }
 
-    /* ------------------------------------------------------------------ import from Microsoft To Do (backend/todo_import.py)
+    /* ------------------------------------------------------------------ migrate from Microsoft To Do (backend/todo_import.py)
      * Off to Microsoft, which leads back to this page with ?todo=…: then the tasks are fetched. That may take a few seconds. */
-    var todoImport = $("[data-todo-import]");
-    if (todoImport) todoImport.addEventListener("click", function () { importTodo(); });
+    $$("[data-todo-import]").forEach(function (b) { b.addEventListener("click", function () { importTodo(); }); });
+    if (migrate.tab) $("#plMigrateClose").addEventListener("click", function () {
+        store("sp_migrate_closed", "1");
+        showMigrate(false);
+        render();                                   // (an empty planner offers it now)
+        $("summary", exportMenu).focus();
+        window.SPToast.show("You’ll find “Migrate from To Do” under Import & export.");
+    });
     window.addEventListener("pageshow", function (e) { if (e.persisted) status(""); });         // the Back button at Microsoft
     async function importTodo(otherAccount) {
         status("Opening Microsoft…", "info");
@@ -1491,6 +1510,7 @@
         var res = await request("/planner/import/todo/finish", "POST", came), other = { label: "Use another account", run: function () { importTodo(true); }, seconds: 12 };
         status(res.data.details || "", "info");
         if (!res.ok) { noImport(res); return; }
+        showMigrate(false);
         if (!res.data.imported) { window.SPToast.show(res.data.summary + ".", other); return; }
         state.view = "active";                      // that is where all of them are. The next visit starts where the student was before
         await refresh();
