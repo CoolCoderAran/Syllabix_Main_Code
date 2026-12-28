@@ -130,7 +130,7 @@
         cells.forEach(function (cell) { cell.classList.add("is-set"); });
         function fill() {
             cells.forEach(function (cell, i) {
-                if (first[i]) window.setTimeout(function () { cell.textContent = first[i]; cell.classList.add("is-in"); }, still ? 0 : 700 + i * 420);
+                if (first[i]) window.setTimeout(function () { cell.firstChild.textContent = first[i]; cell.classList.add("is-in"); }, still ? 0 : 700 + i * 420);
             });
         }
         if (still || !window.IntersectionObserver) return fill();

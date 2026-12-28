@@ -33,8 +33,6 @@
 
     <!-- ===================== 1. MANIFESTO ===================== -->
     <section class="relative overflow-hidden px-4 sm:px-6">
-        <div class="sp-glow" aria-hidden="true"></div>
-        <div class="sp-grid" aria-hidden="true"></div>
 
         <div class="relative mx-auto max-w-6xl pb-20 pt-16 sm:pb-28 sm:pt-24">
             <p class="text-sm font-medium text-mute">Manifesto</p>
@@ -131,20 +129,20 @@
 
                 <div class="mt-8 flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center">
                     <a href="/#try"
-                       class="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-hair bg-white/[0.03] px-5 text-sm font-semibold text-fg transition-colors hover:bg-white/[0.07]">
+                       class="btn btn-ghost btn-lg">
                         <svg class="h-3.5 w-3.5" aria-hidden="true" focusable="false"><use href="#i-play"/></svg>
                         Try the planner
                     </a>
                     {% set member = user_prefs.authenticated and not user_prefs.demo %}
                     <a href="{{ '/dashboard' if member else '/signup' }}"
-                       class="inline-flex h-11 items-center justify-center rounded-lg bg-fg px-6 text-sm font-semibold text-ink transition-colors hover:bg-white">
+                       class="btn btn-primary btn-lg">
                         {{ 'Open your dashboard' if member else 'Create a free account' }}
                     </a>
                 </div>
 
                 <p class="mt-7 text-xs text-mute">
-                    Questions or feedback? <a href="mailto:aran.rath@outlook.com" class="text-zinc-300 underline decoration-white/25 underline-offset-2 hover:text-fg">aran.rath@outlook.com</a>
-                    or <a href="/contact" class="text-zinc-300 underline decoration-white/25 underline-offset-2 hover:text-fg">send feedback</a>.
+                    Questions or feedback? <a href="mailto:aran.rath@outlook.com" class="text-fg underline decoration-white/25 underline-offset-2 hover:text-fg">aran.rath@outlook.com</a>
+                    or <a href="/contact" class="text-fg underline decoration-white/25 underline-offset-2 hover:text-fg">send feedback</a>.
                 </p>
             </div>
         </div>

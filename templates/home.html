@@ -15,10 +15,10 @@
     <meta name="theme-color" content="#09090B">
     <meta name="color-scheme" content="dark">
 
-    <!-- Plus Jakarta Sans, the brand's typeface, and Source Serif 4 for the headlines of this page -->
+    <!-- Plus Jakarta Sans, as in the app -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Source+Serif+4:opsz,wght@8..60,600&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
     <!-- Compiled Tailwind (build.sh): no runtime CDN, no flash of unstyled content -->
     <link rel="stylesheet" href="{{ url_for('static', filename='landing-tailwind.css') }}">
@@ -35,8 +35,6 @@
 </head>
 {# Everything on this page is the app itself: the planner calculates (backend/try_plan.py), the pictures are taken of it
    (frontend/pictures.js), and what depends on a key of the server is only promised where there is one. #}
-{% set white = 'inline-flex h-12 items-center justify-center rounded-lg bg-fg px-6 text-[15px] font-semibold text-ink transition-colors hover:bg-white' %}
-{% set outline = 'inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg border border-white/15 px-5 text-[15px] font-semibold text-fg transition-colors hover:bg-white/[0.06]' %}
 {% from 'partials/pictures.html' import pictures %}
 {% macro icon(name, size='h-4 w-4') %}<svg class="{{ size }} shrink-0" aria-hidden="true" focusable="false"><use href="#i-{{ name }}"/></svg>{% endmacro %}
 <body class="bg-ink font-sans text-mute antialiased">
@@ -56,22 +54,22 @@
                             That is why work begins the night before. Syllabix reads your assignments, finds the hours between classes and commitments, and reserves time for each one before it is due.
                         </p>
                         <div class="mt-8 flex flex-col gap-3 sm:flex-row">
-                            <a href="#try" class="{{ white }}">Schedule my week</a>
-                            <a href="/signup" class="{{ outline }} sm:!w-auto">Create a free account</a>
+                            <a href="#try" class="btn btn-primary btn-lg">Schedule my week</a>
+                            <a href="/signup" class="btn btn-ghost btn-lg">Create a free account</a>
                         </div>
                         <p class="mt-5 text-pretty text-sm">For high school and college. The base tier is free, and no credit card is required.</p>
                     </div>
 
                     {# The start times come from the plan below, so they are what the scheduler says for this week (static/try_plan.js). #}
-                    <table class="lp-starts" id="starts">
+                    <div class="lp-starts-card"><table class="lp-starts" id="starts">
                         <caption>Example coursework, scheduled by Syllabix for this week</caption>
                         <thead><tr><th scope="col">Assignment</th><th scope="col">Due</th><th scope="col">Start</th></tr></thead>
                         <tbody>
                             {% for title, due in assignments %}
-                            <tr><th scope="row">{{ title }}</th><td>{{ due }}</td><td class="lp-start">Not set</td></tr>
+                            <tr><th scope="row">{{ title }}</th><td>{{ due }}</td><td class="lp-start"><span>Not set</span></td></tr>
                             {% endfor %}
                         </tbody>
-                    </table>
+                    </table></div>
                 </div>
             </div>
         </section>
@@ -103,7 +101,7 @@
                                 <input id="tpBusy" name="busy" type="text" maxlength="200" spellcheck="false" value="{{ example.busy }}" placeholder="work sat 10-4">
                             </div>
                         </div>
-                        <button type="submit" class="tp-go"><span>Plan my week</span></button>
+                        <button type="submit" class="btn btn-primary btn-lg tp-go"><span>Plan my week</span></button>
                         <p class="tp-problem" id="tpProblem" role="alert"></p>
                         <ul class="tp-tasks" id="tpTasks" aria-label="What Syllabix has understood"></ul>
                         <p class="tp-hint tp-private">{{ icon('lock', 'h-3.5 w-3.5') }} Your entries are used to calculate this plan. They are not stored.</p>
@@ -112,7 +110,7 @@
                     <div class="tp-plan">
                         <div class="tp-foot">
                             <p class="tp-says" id="tpSays" role="status"></p>
-                            <button type="button" class="tp-keep" id="tpKeep" disabled>Keep this plan</button>
+                            <button type="button" class="btn btn-primary btn-lg" id="tpKeep" disabled>Keep this plan</button>
                         </div>
                         <div class="tp-week" id="tpWeek" aria-label="Your week">
                             <noscript><p class="p-6">The scheduler on this page requires JavaScript. <a class="text-fg underline" href="/signup">Create a free account</a> or open the demo below.</p></noscript>
@@ -123,7 +121,7 @@
                 {% if demo_enabled() %}
                 <div class="mt-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                     <p class="text-base">The complete application is open to visitors, with a full example semester.</p>
-                    {% set demo_class = 'inline-flex h-11 w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-white/15 px-5 text-sm font-semibold text-fg transition-colors hover:bg-white/[0.06]' %}
+                    {% set demo_class = 'btn btn-ghost btn-lg btn-block' %}
                     {% include 'partials/demo_button.html' %}
                 </div>
                 {% endif %}
@@ -164,7 +162,7 @@
                     <div>
                         <h3>{{ title }}</h3>
                         <p class="mt-4 text-base leading-relaxed">{{ text }}</p>
-                        <p class="mt-5 text-sm text-zinc-300">In the application: {{ name }}</p>
+                        <p class="mt-5 text-sm text-fg">In the application: {{ name }}</p>
                     </div>
                     {% set wide, phone = pictures[picture], pictures[picture ~ '-phone'] %}
                     <picture>
@@ -205,7 +203,7 @@
                 <h2 class="lp-h2">Questions</h2>
                 <div class="lp-questions">
                     {% for picked, question, answer in [
-                        (true, 'What does Syllabix cost?', 'The Base Tier is fully free, with additional paid tiers' ~ (' On free tier, the only limit concerns Syllabix AI: 50 requests a day, because each one costs us money, as well as one hour of voice prompts a month.' if ai_configured else '')),
+                        (true, 'What does Syllabix cost?', 'The Base Tier is fully free, with additional paid tiers.' ~ (' On the free tier, the only limit concerns Syllabix AI: 50 requests a day, because each one costs us money, as well as one hour of voice prompts a month.' if ai_configured else '')),
                         (true, 'Does it complete assignments?', 'No. It determines when the work will be done and optimizes your schedule. The work remains yours to complete.'),
                         (true, 'Do I have to enter my class schedule by hand?', 'No. Connect ' ~ synced | join(', ') ~ ' or add the link of a calendar, and your classes appear.' ~ (' A syllabus or schedule can also be uploaded as a PDF.' if ai_configured else '')),
                         (true, 'What if I disagree with or change the plan?', 'Move a block, set a rule, or undo the plan. Nothing is scheduled unless you ask for it, and your own events are never automatically moved.'),
@@ -227,12 +225,12 @@
         <section class="border-t border-hair py-24 sm:py-32">
             <div class="mx-auto flex max-w-[75rem] flex-col gap-9 px-4 sm:px-6 lg:flex-row lg:items-end lg:justify-between">
                 <div>
-                    <h2 class="lp-h2 is-large">Give every assignment a start time.</h2>
+                    <h2 class="lp-h2 is-large">Give every assignment a plan.</h2>
                     <p class="lp-sub">An account is free and requires only an email address{{ ' or a Google account' if google_signin else '' }}.</p>
                 </div>
                 <div class="flex shrink-0 flex-col gap-3 sm:flex-row">
-                    <a href="/signup" class="{{ white }}">Create a free account</a>
-                    <a href="#try" class="{{ outline }} sm:!w-auto">Return to the scheduler</a>
+                    <a href="/signup" class="btn btn-primary btn-lg">Create a free account</a>
+                    <a href="#try" class="btn btn-ghost btn-lg">Return to the scheduler</a>
                 </div>
             </div>
         </section>

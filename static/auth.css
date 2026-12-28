@@ -28,7 +28,7 @@
     margin-bottom: 6px;
     font-size: 13px;
     font-weight: 500;
-    color: #d4d4d8;
+    color: var(--text-primary);
 }
 
 .auth-input {
@@ -36,8 +36,8 @@
     width: 100%;
     height: 44px;
     border-radius: 10px;
-    border: 1px solid var(--hair);
-    background: var(--panel);
+    border: 1px solid var(--border-strong);
+    background: var(--bg-surface);
     padding: 0 14px;
     font: inherit;
     font-size: 15px;
@@ -45,18 +45,16 @@
     transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.auth-input::placeholder { color: #90909b; }
-
-.auth-input:hover { border-color: rgba(255, 255, 255, 0.16); }
+.auth-input::placeholder { color: var(--text-muted); }
 
 .auth-input:focus {
     outline: none;
-    border-color: rgba(129, 140, 248, 0.6);
-    box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.2);
+    border-color: var(--accent-primary);
+    box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 .auth-input[aria-invalid="true"] {
-    border-color: rgba(239, 68, 68, 0.55);
+    border-color: var(--danger);
 }
 
 .auth-input--pw { padding-right: 46px; }
@@ -81,7 +79,7 @@
     transition: color 0.15s ease, background-color 0.15s ease;
 }
 
-.auth-eye:hover { color: var(--fg); background: rgba(255, 255, 255, 0.06); }
+.auth-eye:hover { color: var(--fg); background: var(--bg-elevated); }
 
 /* Buttons */
 .auth-btn {
@@ -102,22 +100,17 @@
     transition: background-color 0.15s ease, opacity 0.15s ease;
 }
 
-.auth-btn--primary { background: var(--fg); color: var(--ink); }
-.auth-btn--primary:hover { background: #fff; }
+.auth-btn--primary { background: var(--accent-primary); color: var(--on-accent); }
+.auth-btn--primary:hover { background: var(--accent-hover); box-shadow: 0 0 0 4px var(--accent-soft); }
 
 .auth-btn--ghost {
-    background: rgba(255, 255, 255, 0.03);
-    border-color: var(--hair);
+    background: transparent;
+    border-color: var(--border-strong);
     color: var(--fg);
 }
-.auth-btn--ghost:hover { background: rgba(255, 255, 255, 0.07); }
+.auth-btn--ghost:hover { background: var(--bg-elevated); }
 
 .auth-btn:disabled { cursor: wait; opacity: 0.85; }
-
-.auth-btn .sp-spinner {
-    border-color: rgba(9, 9, 11, 0.25);
-    border-top-color: var(--ink);
-}
 
 /* Inline callouts (replace alert() popups and flash banners) */
 .auth-error,
@@ -133,15 +126,15 @@
 }
 
 .auth-error {
-    border: 1px solid rgba(239, 68, 68, 0.4);
-    background: rgba(239, 68, 68, 0.1);
-    color: #fecaca;
+    border: 1px solid var(--danger);
+    background: var(--danger-soft);
+    color: var(--text-primary);
 }
 
 .auth-success {
-    border: 1px solid rgba(52, 211, 153, 0.3);
-    background: rgba(52, 211, 153, 0.08);
-    color: #a7f3d0;
+    border: 1px solid var(--success);
+    background: var(--success-soft);
+    color: var(--text-primary);
 }
 
 .auth-error svg,
@@ -169,7 +162,7 @@
 .auth-link {
     color: var(--fg);
     text-decoration: underline;
-    text-decoration-color: rgba(255, 255, 255, 0.28);
+    text-decoration-color: var(--border-strong);
     text-underline-offset: 3px;
     transition: text-decoration-color 0.15s ease;
 }
@@ -202,7 +195,7 @@
     height: 18px;
     margin: 1px 0 0;
     border-radius: 5px;
-    border: 1px solid rgba(255, 255, 255, 0.2);
+    border: 1px solid var(--border-strong);
     background: var(--panel);
     cursor: pointer;
     display: grid;
@@ -214,15 +207,15 @@
     content: "";
     width: 10px;
     height: 10px;
-    background: var(--ink);
+    background: var(--on-accent);
     transform: scale(0);
     transition: transform 0.12s ease;
     clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
 }
 
-.auth-check input:checked { background: var(--fg); border-color: var(--fg); }
+.auth-check input:checked { background: var(--accent-primary); border-color: var(--accent-primary); }
 .auth-check input:checked::after { transform: scale(1); }
-.auth-check input:focus-visible { outline: 2px solid var(--accent-soft); outline-offset: 2px; }
+.auth-check input:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 
 /* Password length meter */
 .auth-meter { margin-top: 10px; }
@@ -231,18 +224,18 @@
     height: 3px;
     overflow: hidden;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.08);
+    background: var(--bg-elevated);
 }
 
 .auth-meter-fill {
     height: 100%;
     border-radius: 999px;
-    background: #71717a;
+    background: var(--text-muted);
     transition: width 0.2s ease, background-color 0.2s ease;
 }
 
-.auth-meter-fill.is-ok { background: var(--ok); }
-.auth-meter-fill.is-warn { background: var(--warn); }
+.auth-meter-fill.is-ok { background: var(--success); }
+.auth-meter-fill.is-warn { background: var(--warning); }
 
 .auth-meter-row {
     display: flex;
@@ -255,7 +248,7 @@
 }
 
 .auth-meter-row .count { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.auth-meter-row .is-ok { color: #6ee7b7; }
+.auth-meter-row .is-ok { color: var(--success); }
 
 /* Status icon on the verification page */
 .auth-badge {
@@ -270,15 +263,15 @@
     background: var(--panel);
     color: var(--mute);
 }
-.auth-badge.is-ok { color: #6ee7b7; border-color: rgba(52, 211, 153, 0.3); background: rgba(52, 211, 153, 0.08); }
-.auth-badge.is-bad { color: #fca5a5; border-color: rgba(239, 68, 68, 0.35); background: rgba(239, 68, 68, 0.08); }
+.auth-badge.is-ok { color: var(--success); border-color: transparent; background: var(--success-soft); }
+.auth-badge.is-bad { color: var(--danger); border-color: transparent; background: var(--danger-soft); }
 
 /* ---- Beside the form on wide screens: the app itself ---------------------- */
 .auth-canvas { align-items: center; border-left: 1px solid var(--hair); background: var(--panel); }
-.auth-picture { width: 100%; height: auto; border: 1px solid rgba(255, 255, 255, 0.13); border-radius: 14px; }
+.auth-picture { width: 100%; height: auto; border: 1px solid var(--border-hairline); border-radius: 14px; }
 
 /* Somebody comes from the landing page with a plan. */
 .auth-kept {
-    margin-top: 18px; border: 1px solid rgba(52, 211, 153, 0.35); border-radius: 10px; background: rgba(52, 211, 153, 0.1); padding: 11px 14px;
-    font-size: 14.5px; font-weight: 600; line-height: 1.5; color: #a7f3d0;
+    margin-top: 18px; border: 1px solid var(--success); border-radius: 10px; background: var(--success-soft); padding: 11px 14px;
+    font-size: 14.5px; font-weight: 600; line-height: 1.5; color: var(--text-primary);
 }

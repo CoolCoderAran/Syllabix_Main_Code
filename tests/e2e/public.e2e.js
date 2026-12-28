@@ -18,7 +18,7 @@ async function planner(page, label) {
   const slots = () => page.evaluate(() => [...document.querySelectorAll(".tp-day")].map(d => [d.querySelector(".tp-head").getAttribute("aria-pressed"), d.querySelectorAll(".tp-slot:not(.is-busy)").length]));
   const says = () => page.locator("#tpSays").innerText(), total = days => days.reduce((sum, d) => sum + d[1], 0);
   check(`${label}: the page opens with why, and the planner comes second`, await page.evaluate(() => [...document.querySelectorAll("main > section")].findIndex(s => s.id === "try")) === 1
-    && (await page.locator("h1").innerText()).replace(/\s+/g, " ") === "Every assignment has a due date. None has a start time.");
+    && (await page.locator("h1").innerText()).replace(/\s+/g, " ") === "Every assignment has a deadline. None have a plan.");
   await page.waitForSelector(".tp-slot");
   let days = await slots();
   await page.locator("#starts").scrollIntoViewIfNeeded();

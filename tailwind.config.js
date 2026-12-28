@@ -57,10 +57,12 @@ module.exports = {
         mute: '#A1A1AA',
         hair: 'rgba(255,255,255,0.08)',
         accent: '#5C5FEE',      // hub.css' accent: white text on it is readable (4.85:1)
+        raised: '#1A1A1F',
+        link: '#A5B4FC',
+        ok: '#34D399',
+        bad: '#F87171',
       },
     },
   },
   plugins: [],
 };
-
-

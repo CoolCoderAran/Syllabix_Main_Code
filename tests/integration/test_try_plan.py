@@ -126,7 +126,7 @@ def test_awkward_moments(app, moment):
 # --------------------------------------------------------------------------- over HTTP
 def test_the_page_offers_an_example_that_can_be_planned(ask, anon):
     page = anon.get("/").get_data(as_text=True)
-    assert re.findall(r'<th scope="row">([^<]+)</th><td>([^<]+)</td><td class="lp-start">Not set</td>', page) == try_plan.example_rows() and len(try_plan.example_rows()) == 4
+    assert re.findall(r'<th scope="row">([^<]+)</th><td>([^<]+)</td><td class="lp-start"><span>Not set</span></td>', page) == try_plan.example_rows() and len(try_plan.example_rows()) == 4
     assert all(f"{title} {due.split()[0]}" in try_plan.example() for title, due in try_plan.example_rows())        # the opening and the planner are about the same
     assert try_plan.example() in page and f'value="{try_plan.EXAMPLE["busy"]}"' in page and '<option value="15:00" selected>3:00 PM</option>' in page
     answer = ask(homework=try_plan.example(), **try_plan.EXAMPLE).get_json()
