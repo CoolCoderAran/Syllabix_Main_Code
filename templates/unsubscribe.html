@@ -17,7 +17,7 @@
 
 {% if state == 'confirm' %}
     <h1 class="auth-title">Unsubscribe?</h1>
-    <p class="auth-sub">Stop sending weekly study tactics and product drops to <strong class="text-fg">{{ email }}</strong>. You’ll still get account emails, like password resets.</p>
+    <p class="auth-sub">Stop sending news about Syllabix to <strong class="text-fg">{{ email }}</strong>. You’ll still get account emails, like password resets.</p>
     <form action="{{ request.path }}" method="POST" class="mt-7 space-y-3">
         <button type="submit" class="auth-btn auth-btn--primary">Unsubscribe</button>
         <a href="/" class="auth-btn auth-btn--ghost">Keep me subscribed</a>

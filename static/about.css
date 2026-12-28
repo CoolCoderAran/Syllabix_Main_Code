@@ -1,6 +1,6 @@
 /* ==========================================================================
    Syllabix — About / manifesto (templates/about.html)
-   Loaded after landing-home.css (tokens, glow, grid). Only what Tailwind
+   Loaded after landing-home.css (tokens, buttons). Only what Tailwind
    utilities can't express cleanly lives here.
    ========================================================================== */
 
@@ -16,7 +16,7 @@
 .ab-fail {
     display: grid;
     border: 1px solid var(--hair);
-    border-radius: 18px;
+    border-radius: 14px;
     background: var(--panel);
     overflow: hidden;
 }
@@ -60,7 +60,7 @@
 .ab-principles {
     display: grid;
     border: 1px solid var(--hair);
-    border-radius: 20px;
+    border-radius: 14px;
     background: var(--panel);
     overflow: hidden;
 }
@@ -82,8 +82,8 @@
     margin-bottom: 22px;
     border-radius: 10px;
     border: 1px solid var(--hair);
-    background: rgba(255, 255, 255, 0.03);
-    color: #c7d2fe;
+    background: var(--bg-elevated);
+    color: var(--accent-text);
 }
 
 .ab-principle ul {
@@ -99,7 +99,7 @@
     padding-left: 18px;
     font-size: 0.875rem;
     line-height: 1.55;
-    color: #d4d4d8;
+    color: var(--text-primary);
 }
 
 .ab-principle li::before {
@@ -110,28 +110,22 @@
     width: 5px;
     height: 5px;
     border-radius: 999px;
-    background: var(--accent-soft);
+    background: var(--accent-text);
 }
 
 .ab-principle a {
-    color: #c7d2fe;
+    color: var(--accent-text);
     text-decoration: underline;
-    text-decoration-color: rgba(199, 210, 254, 0.35);
+    text-decoration-color: var(--border-strong);
     text-underline-offset: 3px;
 }
-.ab-principle a:hover { color: #fff; text-decoration-color: currentColor; }
+.ab-principle a:hover { color: var(--text-primary); text-decoration-color: currentColor; }
 
 /* Closing CTA panel */
 .ab-cta {
     position: relative;
     overflow: hidden;
     border: 1px solid var(--hair);
-    border-radius: 22px;
-    background:
-        radial-gradient(60% 90% at 50% 0%, rgba(99, 102, 241, 0.18), transparent 70%),
-        var(--panel);
+    border-radius: 14px;
+    background: var(--panel);
 }
-
-
-
-

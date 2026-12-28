@@ -119,8 +119,8 @@ const turns = async () => { for (let i = 0; i < 4; i++) await nextTurn(); };
 
   /* ===== closing it ===== */
   {
-    const w = load({ agent: IPHONE, on: LANDING }); w.pass(4000); $(w, "main a").focus(); $(w, "#installClose").click();
-    ok("one press closes it for good, and the focus stays where it was", !there(w) && closed(w) === "1" && w.document.activeElement === $(w, "main a"));
+    const w = load({ agent: IPHONE, on: LANDING }); w.pass(4000); $(w, "#questions a").focus(); $(w, "#installClose").click();
+    ok("one press closes it for good, and the focus stays where it was", !there(w) && closed(w) === "1" && w.document.activeElement === $(w, "#questions a"));
     const blocked = load({ agent: IPHONE, noStorage: true, on: LANDING }); blocked.pass(4000); const came = there(blocked); $(blocked, "#installClose").click();
     ok("...also in a browser that stores nothing", came && !there(blocked) && !blocked.__errors.length, blocked.__errors);
   }

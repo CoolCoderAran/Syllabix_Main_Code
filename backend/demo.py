@@ -40,6 +40,7 @@ PUBLIC = frozenset({
     "static", "health", "home", "about", "terms", "privacy", "contact", "favicon", "calendar_feed.private_feed",
     "login", "signup", "logout", "google_signin", "google_signin_callback", "forgot_password", "reset_password", "restore_address", "verify_email",
     "unsubscribe", "notifications.stop_mails", "notifications.renew_device", "notifications.service_worker", "start_demo", "exit_demo",
+    "plan_for_a_visitor",
 })
 # And this is the demo: it only ever touches the rows of the account that asks.
 OPEN = frozenset({

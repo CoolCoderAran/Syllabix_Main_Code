@@ -686,9 +686,9 @@ def test_mail_related_pages_render(anon, path, needle):
 
 def test_the_about_page_contract(anon, app):
     b = anon.get("/about").get_data(as_text=True)
-    assert all(f'href="/#{x}"' in b for x in ("demo", "engine", "how"))
+    assert all(f'href="/#{x}"' in b for x in ("try", "why", "features", "questions"))
     assert all(x in b for x in ("Zero-Friction Capture", "Context-Aware Pacing", "Deterministic Control"))
-    assert 'href="/#demo"' in b and 'href="/signup"' in b
+    assert 'href="/signup"' in b
     assert 'x-data="newsletter"' in b and 'action="/subscribe"' in b and 'name="csrf_token"' in b
     assert all(f'href="/{x}"' in b for x in ("login", "signup", "about", "privacy", "terms"))
     assert "resend_verification" in app.view_functions and "verify_email" in app.view_functions

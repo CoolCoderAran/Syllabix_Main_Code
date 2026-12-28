@@ -44,7 +44,7 @@ def test_somebody_who_is_logged_in_is_not_asked_to_log_in(client, path):
 @pytest.mark.parametrize("path", ["/", "/about", "/privacy", "/terms"])
 def test_a_visitor_and_a_guest_of_the_demo_are_offered_an_account(anon, start_demo, path):
     found = links(anon, path)
-    assert {("Start Free", "/signup"), ("Log in", "/login"), ("Sign up", "/signup")} <= set(found)
+    assert {("Create account", "/signup"), ("Log in", "/login"), ("Sign up", "/signup")} <= set(found)
     guest = links(start_demo().raw, path)
     assert {("Back to your demo", "/planner"), ("Log in", "/login"), ("Sign up", "/signup")} <= set(guest)
     assert not [link for link in found + guest if link[1] == "/dashboard"]

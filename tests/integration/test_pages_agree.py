@@ -174,7 +174,8 @@ def test_the_study_hours_of_a_day_are_the_same_for_every_page_and_every_plan(stu
     hours = {0: [(480, 1020), (1080, 1320)], 1: [], 2: [(600, 1020)], **{n: [(480, 1020), (1080, 1320)] for n in range(3, 7)}}
     student.set(day_hours={str(day(2).weekday()): ["10:00", "18:00"]}, rest_start="17:00", rest_end="18:00", max_daily_minutes=600, buffer_minutes=10,
                 work_days=[day(n).weekday() for n in range(7) if n != 1])
-    now = NOW.hour * 60 + NOW.minute
+    clock = lambda: (datetime.now(ZoneInfo(HERE)) - NOW.replace(hour=0, minute=0, second=0, microsecond=0)) // timedelta(minutes=1)  # noqa: E731
+    now = clock()                                                       # not NOW: this file may have been loaded minutes ago, at the full hour
     left_today = sum(end - max(start, now) for start, end in hours[0])
     student.task("Essay", due_date=day(6).isoformat(), estimated_minutes=2400)
     student.post("/api/rules", json={"lisp_code": '(defrule x :hard "Not at night." (slot) (< (slot-hour slot) 23))'})
@@ -199,7 +200,7 @@ def test_the_study_hours_of_a_day_are_the_same_for_every_page_and_every_plan(stu
     assert f", {free // 60} h {free % 60} min free" in pressure or f", {free // 60} h free" in pressure
 
     slots = student.get("/planner/insights/rules").get_json()["slots_checked"]                                    # what the rules are tried on
-    assert slots == sum(1 for n in hours for start, end in hours[n] for m in range(start, end - 49, 60) if n or m >= now)
+    assert slots in {sum(1 for n in hours for start, end in hours[n] for m in range(start, end - 49, 60) if n or m >= then) for then in (now, clock())}
 
     fake = use_ai({"message": "Rest.", "suggested_actions": [], "proposed_schedule": [], "proposed_tasks": None})        # Syllabix AI
     student.post("/api/ai/chat", json={"query": "What now?"})

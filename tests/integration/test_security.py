@@ -29,7 +29,7 @@ from support.fakes import completion
 
 PUBLIC = {"home", "about", "login", "signup", "forgot_password", "reset_password", "restore_address", "verify_email", "terms", "privacy",
           "contact", "favicon", "static", "google_signin", "google_signin_callback", "subscribe", "unsubscribe",
-          "api_newsletter", "calendar_feed.private_feed", "logout", "health.healthz", "start_demo", "exit_demo",
+          "api_newsletter", "calendar_feed.private_feed", "logout", "health.healthz", "start_demo", "exit_demo", "plan_for_a_visitor",
           "notifications.service_worker", "notifications.stop_mails", "notifications.renew_device"}
 CSRF_EXEMPT = {"unsubscribe", "notifications.stop_mails",       # RFC 8058 one-click: the signed token in the URL is the credential
                "notifications.renew_device"}                    # a browser with a new address: its old one and the secret of that are

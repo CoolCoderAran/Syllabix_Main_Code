@@ -8,23 +8,13 @@
 
 html { scroll-padding-top: 112px; }          /* the header and, on small screens, the table of contents below it */
 
-.lg-glow {
-    position: absolute;
-    inset: 0 0 auto 0;
-    height: 420px;
-    pointer-events: none;
-    background:
-        radial-gradient(55% 60% at 50% 0%, rgba(99, 102, 241, 0.16), transparent 72%),
-        radial-gradient(30% 40% at 85% 0%, rgba(139, 92, 246, 0.10), transparent 70%);
-}
-
 /* ---- Page header --------------------------------------------------------- */
 .lg-badge {
     display: inline-flex;
     align-items: center;
     gap: 8px;
     border: 1px solid var(--hair);
-    background: rgba(255, 255, 255, 0.03);
+    background: var(--bg-surface);
     border-radius: 999px;
     padding: 5px 12px;
     font-size: 12px;
@@ -37,8 +27,8 @@ html { scroll-padding-top: 112px; }          /* the header and, on small screens
     width: 6px;
     height: 6px;
     border-radius: 999px;
-    background: var(--accent-soft);
-    box-shadow: 0 0 0 3px rgba(129, 140, 248, 0.18);
+    background: var(--accent-text);
+    box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 .lg-meta {
@@ -75,7 +65,7 @@ html { scroll-padding-top: 112px; }          /* the header and, on small screens
         overflow-y: auto;
         padding-right: 4px;
         scrollbar-width: thin;
-        scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
+        scrollbar-color: var(--border-strong) transparent;
     }
 }
 
@@ -104,7 +94,7 @@ html { scroll-padding-top: 112px; }          /* the header and, on small screens
 .lg-toc a.is-active,
 .lg-mtoc-list a.is-active {
     color: var(--fg);
-    border-left-color: var(--accent-soft);
+    border-left-color: var(--accent-text);
 }
 
 /* Mobile: collapsible "On this page" bar, pinned under the header */
@@ -114,7 +104,7 @@ html { scroll-padding-top: 112px; }          /* the header and, on small screens
     z-index: 40;
     margin: 0 -16px 20px;
     border-bottom: 1px solid var(--hair);
-    background: rgba(9, 9, 11, 0.88);
+    background: var(--bg-header);
     -webkit-backdrop-filter: blur(14px);
             backdrop-filter: blur(14px);
 }
@@ -194,17 +184,17 @@ html { scroll-padding-top: 112px; }          /* the header and, on small screens
 
 .lg-doc p { margin: 0 0 0.9rem; }
 
-.lg-doc strong { color: #e4e4e7; font-weight: 600; }
+.lg-doc strong { color: var(--text-primary); font-weight: 600; }
 
 .lg-doc a {
-    color: #c7d2fe;
+    color: var(--accent-text);
     text-decoration: underline;
-    text-decoration-color: rgba(199, 210, 254, 0.35);
+    text-decoration-color: var(--border-strong);
     text-underline-offset: 3px;
     transition: text-decoration-color 0.15s ease, color 0.15s ease;
 }
 
-.lg-doc a:hover { color: #fff; text-decoration-color: currentColor; }
+.lg-doc a:hover { color: var(--text-primary); text-decoration-color: currentColor; }
 
 /* Numbered clause: number hangs in the left gutter */
 .lg-doc p.c,
@@ -221,7 +211,7 @@ html { scroll-padding-top: 112px; }          /* the header and, on small screens
     font-size: 0.8125rem;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
-    color: #a1a1aa;
+    color: var(--text-secondary);
 }
 
 .lg-doc div.c > p:last-child { margin-bottom: 0; }
@@ -247,14 +237,14 @@ html { scroll-padding-top: 112px; }          /* the header and, on small screens
     width: 4px;
     height: 4px;
     border-radius: 999px;
-    background: #52525b;
+    background: var(--text-muted);
 }
 
 .lg-doc div.c ul,
 .lg-doc p.c + ul { margin-left: 3.1rem; }
 
 .lg-doc dl { margin: 0 0 1rem; }
-.lg-doc dt { margin-top: 0.6rem; font-size: 0.9375rem; font-weight: 600; color: #e4e4e7; }
+.lg-doc dt { margin-top: 0.6rem; font-size: 0.9375rem; font-weight: 600; color: var(--text-primary); }
 .lg-doc dd { margin: 0.1rem 0 0; font-size: 0.9375rem; line-height: 1.7; color: var(--mute); }
 .lg-doc div.c dl { margin-left: 0; }
 
@@ -273,10 +263,8 @@ html { scroll-padding-top: 112px; }          /* the header and, on small screens
 .lg-callout ul li:last-child { margin-bottom: 0; }
 
 .lg-callout--key {
-    background:
-        linear-gradient(180deg, rgba(99, 102, 241, 0.07), rgba(99, 102, 241, 0) 70%),
-        var(--panel);
-    border-color: rgba(129, 140, 248, 0.22);
+    background: linear-gradient(var(--accent-soft), var(--accent-soft)) var(--bg-surface);
+    border-color: transparent;
 }
 
 /* Legally conspicuous (all-caps) paragraphs */
@@ -288,7 +276,7 @@ html { scroll-padding-top: 112px; }          /* the header and, on small screens
     font-size: 0.78rem;
     line-height: 1.75;
     letter-spacing: 0.015em;
-    color: #b4b4bc;
+    color: var(--text-secondary);
 }
 
 /* ---- Related documents / actions ----------------------------------------- */
@@ -312,13 +300,13 @@ html { scroll-padding-top: 112px; }          /* the header and, on small screens
     text-decoration: none;
     border: 1px solid var(--hair);
     color: var(--fg);
-    background: rgba(255, 255, 255, 0.03);
+    background: var(--bg-surface);
     transition: background-color 0.15s ease;
 }
 
-.lg-related a.lg-btn:hover { background: rgba(255, 255, 255, 0.07); color: var(--fg); }
-.lg-related a.lg-btn--primary { background: var(--fg); color: var(--ink); border-color: transparent; }
-.lg-related a.lg-btn--primary:hover { background: #fff; color: var(--ink); }
+.lg-related a.lg-btn:hover { background: var(--bg-elevated); color: var(--fg); }
+.lg-related a.lg-btn--primary { background: var(--accent-primary); border-color: transparent; color: var(--on-accent); }
+.lg-related a.lg-btn--primary:hover { background: var(--accent-hover); box-shadow: 0 0 0 4px var(--accent-soft); color: var(--on-accent); }
 
 /* ---- Small screens -------------------------------------------------------- */
 @media (max-width: 639px) {
@@ -333,7 +321,7 @@ html { scroll-padding-top: 112px; }          /* the header and, on small screens
 /* ---- Print: just the document -------------------------------------------- */
 @media print {
     html, body { background: #fff !important; }
-    .lg-glow, .lg-toc, .lg-mtoc, header, footer, .lg-related { display: none !important; }
+    .lg-toc, .lg-mtoc, header, footer, .lg-related { display: none !important; }
     .lg-shell { display: block; }
     .lg-doc { max-width: none; }
     .lg-doc h2, .lg-doc h3, h1 { color: #000 !important; }
@@ -342,7 +330,3 @@ html { scroll-padding-top: 112px; }          /* the header and, on small screens
     .lg-doc p.caps, .lg-callout { background: none !important; border-color: #bbb !important; }
     .lg-doc a { color: #000 !important; }
 }
-
-
-
-

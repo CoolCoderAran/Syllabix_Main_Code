@@ -41,6 +41,7 @@ load_dotenv()
 # These modules define Blueprints and do not import app.py.
 import ai
 import ai_metrics
+import calendar_engine
 import calendar_hub
 import calendar_sync
 import config
@@ -77,6 +78,7 @@ import static_files
 import streaks
 import throttle
 import todo_import
+import try_plan
 import voice
 import weekly_reset
 from timezones import clock, day_bounds, duration, user_zone, zone
@@ -228,6 +230,7 @@ app.register_blueprint(health.health_bp)
 
 # 25 MB cap for syllabus PDF uploads (the ingest service enforces 10 MB per PDF); JSON gets less (below).
 app.config.setdefault("MAX_CONTENT_LENGTH", 25 * 1024 * 1024)
+MAX_FORM_BYTES = 500_000
 
 
 @app.context_processor
@@ -323,6 +326,8 @@ def bring_schema_up_to_date():
 def protect_state_changes():
     if request.is_json:
         request.json_module, request.max_content_length = safe_json, safe_json.MAX_BYTES
+    elif request.mimetype == "application/x-www-form-urlencoded":
+        request.max_content_length = MAX_FORM_BYTES         # (Werkzeug's own limit no longer counts for these)
     if request.method not in {"POST", "PUT", "PATCH", "DELETE"}:
         return None
 
@@ -490,7 +495,30 @@ def _page_that_asked():
 def home():
     if has_account():
         return redirect(_first_page(get_authenticated_user_id()))
-    return render_template("home.html")
+    return render_template("home.html", homework=try_plan.example(), assignments=try_plan.example_rows(), example=try_plan.EXAMPLE, free_from=try_plan.FREE_FROM,
+                           ai_configured=openai_client.is_configured(),
+                           calendars=[p["id"] for p in calendar_engine.provider_availability() if p["configured"]],
+                           google_signin=_google_signin_url() is not None)
+
+
+@app.route("/try-plan", methods=["POST"])
+def plan_for_a_visitor():
+    """The planner on the landing page (try_plan.py). It answers with a plan; with ``keep`` the plan waits in the visitor's own cookie for their account."""
+    data = json_body()
+    ready = try_plan.answer_to_the_example(data)
+    if ready:
+        return jsonify({"success": True, **ready})
+    wait = try_plan.wait()
+    if wait:
+        return api_error(throttle.retry_message(wait, "Many plans have been requested from here"), "RATE_LIMITED", 429, retry_after=wait)
+    asked = try_plan.read(data)
+    if not asked.tasks:
+        return api_error(asked.problems[0] if asked.problems else "Enter at least one assignment.", "NOTHING_TO_PLAN", 400)
+    option, moved = try_plan.make(asked)
+    if data.get("keep") is True:
+        session["kept_plan"] = try_plan.pack(asked, option)
+        return jsonify({"success": True, "redirect": url_for("signup")})
+    return jsonify({"success": True, **try_plan.show(asked, option, moved)})
 
 
 @app.route("/about")
@@ -528,6 +556,25 @@ def _auth_failure(template, message, code, status, *, retry_after=None, **contex
     if retry_after:
         response.headers["Retry-After"] = str(retry_after)
     return response
+
+
+def _kept_plan(new=True):
+    """"4 tasks and 12 study blocks", if somebody comes from the landing page with a plan. An account that is there already gets the tasks."""
+    kept = try_plan.waiting(session)
+    return try_plan.in_words(kept, new) if kept else None
+
+
+def _bring_plan(user_id, kept, new=False):
+    """What somebody has planned on the landing page comes with them. It never keeps them from getting in."""
+    if not kept:
+        return
+    conn = db.get_db()
+    try:
+        try_plan.bring_along(conn, user_id, kept, new)
+        conn.commit()
+    except Exception:  # noqa: BLE001
+        conn.rollback()
+        app.logger.exception("Could not bring the plan of the landing page along")
 
 
 def _start_session(user_id, username, session_version=0):
@@ -590,7 +637,7 @@ def signup():
         return redirect(_first_page(get_authenticated_user_id()))
 
     if request.method == "GET":
-        return render_template("signup.html", google_signin_url=_google_signin_url())
+        return render_template("signup.html", google_signin_url=_google_signin_url(), kept_plan=_kept_plan())
 
     data = sent_fields()
     email = str(data.get("email", "")).strip().lower()
@@ -600,7 +647,7 @@ def signup():
     # Legacy API clients may still send a username; the web form does not.
     legacy_username = str(data.get("username", "")).strip()
     ctx = {"email": email, "newsletter": newsletter,
-           "google_signin_url": _google_signin_url()}
+           "google_signin_url": _google_signin_url(), "kept_plan": _kept_plan()}
 
     wait = throttle.acquire(("signup_ip", throttle.client_ip(), *SIGNUP_ATTEMPTS))
     if wait:
@@ -667,7 +714,9 @@ def signup():
                              "We couldn’t create your account. Please try again.",
                              "SIGNUP_FAILED", 500, **ctx)
 
+    kept = try_plan.waiting(session)
     _start_session(user_id, username, 0)
+    _bring_plan(user_id, kept, new=True)
 
     # Deferred, non-blocking side effects: neither can fail the sign-up.
     if newsletter:
@@ -685,13 +734,13 @@ def login():
         return redirect(_first_page(get_authenticated_user_id()))
 
     if request.method == "GET":
-        return render_template("login.html", google_signin_url=_google_signin_url(), email=ownership.address_shown())
+        return render_template("login.html", google_signin_url=_google_signin_url(), email=ownership.address_shown(), kept_plan=_kept_plan(new=False))
 
     data = sent_fields()
     # The form sends "email". Legacy clients send "username"; both still work.
     identifier = str(data.get("email") or data.get("username") or "").strip()
     password = str(data.get("password", ""))
-    ctx = {"email": identifier, "google_signin_url": _google_signin_url()}
+    ctx = {"email": identifier, "google_signin_url": _google_signin_url(), "kept_plan": _kept_plan(new=False)}
 
     # Only failures count, but the account's slot is taken before the password is checked: guesses that arrive
     # together must not all pass.
@@ -726,8 +775,9 @@ def login():
 
     throttle.release("login_id", identifier)
     ownership.password_was_right(conn, row["id"])           # before the new session forgets what this browser has shown
-    back = _page_that_asked()
+    back, kept = _page_that_asked(), try_plan.waiting(session)
     _start_session(row["id"], row["username"], row["session_version"])
+    _bring_plan(row["id"], kept)
     first_page = back or _first_page(row["id"])
     return jsonify({"success": True, "redirect": first_page}) if wants_json() else redirect(first_page)
 
@@ -905,7 +955,7 @@ def google_signin_callback():
     sub = str(claims["sub"])
 
     conn = db.get_db()
-    user_id = username = None
+    user_id = username = created = None
     session_version = 0
 
     for _ in range(2):   # second pass only if a concurrent request was faster
@@ -959,8 +1009,9 @@ def google_signin_callback():
     if user_id is None:
         return _google_fail("We couldn’t create your account. Please try again.")
 
-    back = _page_that_asked()
+    back, kept = _page_that_asked(), try_plan.waiting(session)
     _start_session(user_id, username, session_version)
+    _bring_plan(user_id, kept, new=created is not None)
     return redirect(back or _first_page(user_id))
 
 

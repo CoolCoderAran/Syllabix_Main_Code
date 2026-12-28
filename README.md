@@ -25,6 +25,8 @@ around your calendar. You see why every block is where it is, and every change c
   shows them, the most important ones come by mail.
 - **Weekly Reset**: a minute to see what got done and to move or archive the rest, without a word about what was missed
 - **Focus Mode**, spaced repetition, statistics, badges, four themes. `/docs` explains it to students.
+- **A plan before the account**: the planner on the landing page is the real one. “Keep this plan” brings tasks, study blocks and busy times
+  along into the new account
 - **Live demo** without signing up: one click on the landing page opens a planner with a full sample semester
 
 **Built with** Python 3.12+, Flask, PostgreSQL (Psycopg 3), plain JavaScript and CSS, and an optional helper in Go for small servers.
@@ -153,6 +155,19 @@ With Docker Compose that is `docker compose exec -T web python -m flask --app ba
 Limits: 10 demos a minute, 30 an hour and 60 a day from one address (a class can try it together), 1,000 a day in all, which is about
 90 MB; 20 AI requests a day from one address and 200 in all, the most that guests can spend of your OpenAI budget. `DEMO_MODE=0` and a restart switch
 the demo off and delete its accounts.
+
+## The landing page
+
+Its planner is the app's own reader and scheduler ([`backend/try_plan.py`](backend/try_plan.py)). It stores nothing, takes about 10 ms and is
+limited to 60 plans a minute from one address and 300 in all. The pictures of the app are taken of the app. After you have changed the Planner,
+Rescue, Analytics, the calendar or “Energy today”, take them again, against a server that is running on your computer:
+
+```bash
+node frontend/pictures.js http://127.0.0.1:5000 static/pictures
+```
+
+The comparison with twelve named alternatives is in [`templates/partials/comparison.html`](templates/partials/comparison.html), with a source for each and the
+month in which it was checked. Products change, so go through it again every few months. A wrong red mark is a false statement about somebody else's product.
 
 ## Feedback and the funnel
 

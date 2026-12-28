@@ -384,7 +384,7 @@ def send_newsletter_welcome_email(email: str) -> bool:
     try:
         link = unsubscribe_url(email)
         html, text = _render("newsletter_welcome", unsubscribe_url=link)
-        return _queue_email("newsletter-welcome", email, "You’re on the list: weekly study tactics from Syllabix", html, text,
+        return _queue_email("newsletter-welcome", email, "You’re on the list: news from Syllabix", html, text,
                             link=link, headers=_one_click(link))
     except Exception:  # noqa: BLE001
         logger.warning("Could not prepare newsletter welcome email.", exc_info=True)

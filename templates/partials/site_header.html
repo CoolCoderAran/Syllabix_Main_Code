@@ -1,10 +1,10 @@
 {%- from 'partials/brand.html' import mark, wordmark -%}
 {# The bar on top of the landing page, About and the legal pages. Needs static/site.js for the menu on phones. #}
 {% set member = user_prefs.authenticated and not user_prefs.demo %}
-{% set nav = [('/#demo', 'See an example'), ('/#engine', 'What it does'), ('/#how', 'How it works')] %}
-{% set button = 'inline-flex h-8 items-center whitespace-nowrap rounded-lg bg-fg px-3.5 text-[13px] font-semibold text-ink transition-colors hover:bg-white' %}
-{% set entry = 'rounded-lg px-3 py-2.5 text-sm font-medium text-mute hover:bg-white/5 hover:text-fg' %}
-<header class="sticky top-0 z-50 border-b border-hair bg-ink/90 backdrop-blur-xl">
+{% set nav = [('/#try', 'Scheduler'), ('/#why', 'Comparison'), ('/#features', 'Features'), ('/#questions', 'Questions')] %}
+{% set button = 'btn !h-9 !px-3.5 ' ~ ('btn-ghost' if quiet_header else 'btn-primary') %}
+{% set entry = 'rounded-lg px-3 py-2.5 text-sm font-medium text-mute hover:bg-raised hover:text-fg' %}
+<header class="sticky top-0 z-50 border-b border-hair bg-ink/95 backdrop-blur-xl">
     <div class="mx-auto flex h-14 max-w-[75rem] items-center justify-between gap-3 px-4 sm:px-6">
 
         <a href="/" class="flex items-center gap-2.5" aria-label="Syllabix home">
@@ -23,10 +23,10 @@
             {% else %}
             <a href="/login" class="sp-nav-link hidden sm:inline-flex">Log in</a>
             {% if user_prefs.demo %}<a href="/planner" class="{{ button }}">Back to your demo</a>
-            {% else %}<a href="/signup" class="{{ button }}">Start Free</a>{% endif %}
+            {% else %}<a href="/signup" class="{{ button }}">Create account</a>{% endif %}
             {% endif %}
             <button type="button" id="menuBtn"
-                    class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-hair text-mute transition-colors hover:text-fg md:hidden"
+                    class="inline-flex h-11 w-11 -mr-1.5 items-center justify-center rounded-lg text-mute transition-colors hover:text-fg md:hidden"
                     aria-expanded="false" aria-controls="mobile-menu" aria-label="Menu">
                 <svg data-icon="open" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
                 <svg data-icon="close" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:none"><path d="M6 6l12 12M18 6L6 18"/></svg>

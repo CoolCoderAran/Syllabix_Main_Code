@@ -10,7 +10,8 @@
 
 <div x-data='authForm({{ cfg|tojson }})'>
     <h1 class="auth-title">Create your account</h1>
-    <p class="auth-sub">Free forever for the basics. No credit card required.{% if user_prefs.demo %} You start with a fresh planner; the demo stays behind.{% endif %}</p>
+    <p class="auth-sub">The base tier is free. No credit card is required, and there is no advertising.{% if user_prefs.demo %} You start with a fresh planner; the demo stays behind.{% endif %}</p>
+    {% if kept_plan %}<p class="auth-kept" role="status">Your plan will be added to your account: {{ kept_plan }}.</p>{% endif %}
 
     <div class="mt-7">
         {{ error_callout(message) }}
@@ -37,7 +38,7 @@
 
             <label class="auth-check">
                 <input type="checkbox" name="newsletter" value="true" x-model="newsletter" {% if newsletter %}checked{% endif %}>
-                <span>Send me weekly study tactics &amp; Syllabix product drops</span>
+                <span>Email me when there’s something new in Syllabix</span>
             </label>
 
             <div class="pt-1">

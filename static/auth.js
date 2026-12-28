@@ -7,8 +7,6 @@
 (function () {
     'use strict';
 
-    var REDUCED_MOTION = window.matchMedia &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
     var MIN_LENGTH = 12; // mirrors settings_store.password_is_secure
@@ -51,6 +49,12 @@
                         var tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
                         if (tz) this.tz = tz;
                     } catch (e) { /* keep UTC */ }
+
+                    // What was typed or filled in by a password manager before this script was there stays.
+                    var root = this.$root, typed = function (name) { var field = root.querySelector('[name="' + name + '"]'); return field ? field.value : ''; };
+                    this.email = typed('email') || this.email;
+                    this.password = typed('password');
+                    this.newsletter = !!root.querySelector('[name="newsletter"]:checked');
 
                     // A server-rendered error (non-JS fallback) puts focus where the fix is.
                     if (this.error) {
@@ -199,76 +203,5 @@
                 }
             };
         });
-
-        /* ---- Right-hand product showcase ----------------------------------- */
-        // Plays once on load, then rests on the finished schedule.
-        Alpine.data('showcase', function () {
-            return {
-                step: 0,        // 0 raw input, 1 reasoning, 2 placing, 3 done
-                placed: 0,
-                hours: [15, 16, 17, 18, 19, 20, 21],
-
-                // Existing commitments the schedule has to work around
-                busy: [
-                    { d: 0, s: 15,   e: 17,   t: 'Practice' },
-                    { d: 2, s: 15,   e: 18,   t: 'Work' },
-                    { d: 3, s: 18,   e: 19,   t: 'Family dinner' }
-                ],
-
-                // Scheduled study blocks (hours as decimals, 24h clock)
-                tasks: [
-                    { d: 0, s: 17.5, e: 19,   t: 'Chem lab report', sub: 'Part 1, deep focus',   c: 'chem' },
-                    { d: 1, s: 16,   e: 17.5, t: 'Calc FRQ set',    sub: 'Due Thursday',          c: 'calc' },
-                    { d: 1, s: 19,   e: 20,   t: 'Chem lab report', sub: 'Part 2',                c: 'chem' },
-                    { d: 2, s: 19,   e: 20.5, t: 'APUSH DBQ',       sub: 'Outline and draft',     c: 'hist' },
-                    { d: 3, s: 15.5, e: 17,   t: 'Chem lab report', sub: 'Finish and submit',     c: 'chem' },
-                    { d: 4, s: 16,   e: 17.5, t: 'APUSH DBQ',       sub: 'Revise and submit',     c: 'hist' }
-                ],
-
-                init() {
-                    var self = this;
-                    if (REDUCED_MOTION) {
-                        this.step = 3;
-                        this.placed = this.tasks.length;
-                        return;
-                    }
-                    setTimeout(function () { self.step = 1; }, 900);
-                    setTimeout(function () {
-                        self.step = 2;
-                        var timer = setInterval(function () {
-                            self.placed += 1;
-                            if (self.placed >= self.tasks.length) {
-                                clearInterval(timer);
-                                setTimeout(function () { self.step = 3; }, 350);
-                            }
-                        }, 260);
-                    }, 1900);
-                },
-
-                label(h) {
-                    var hr = h % 12 === 0 ? 12 : h % 12;
-                    return hr + (h < 12 ? ' AM' : ' PM');
-                },
-
-                pos(b) {
-                    var hourPx = 44;
-                    return 'left:calc(' + (b.d * 20) + '% + 2px);width:calc(20% - 4px);' +
-                           'top:' + ((b.s - 15) * hourPx + 1) + 'px;' +
-                           'height:' + ((b.e - b.s) * hourPx - 2) + 'px;';
-                },
-
-                get status() {
-                    return ['Your list', 'Reading it', 'Planning', 'Planned'][this.step];
-                },
-
-                get scheduledHours() {
-                    return this.tasks.reduce(function (sum, t) { return sum + (t.e - t.s); }, 0);
-                }
-            };
-        });
     });
 })();
-
-
-
-
