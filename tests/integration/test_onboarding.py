@@ -14,6 +14,7 @@ import pytest
 import achievements
 import dashboard_data
 import db
+import guide
 import sample_seeder
 import settings_store
 import streaks
@@ -75,6 +76,18 @@ def test_new_accounts_start_un_onboarded_and_see_the_walk_in_modal(signup, sql):
         assert text in html
     assert all(x in html for x in ('id="tourBtn"', "vendor/driver/driver.js.iife.js", "vendor/driver/driver.css",
                                    "tour.css", "tour.js", "onboarding.js"))
+
+
+def test_the_first_task_is_asked_for_in_plain_words(signup, monkeypatch):
+    """The example is a sentence and no shorthand, the rule says which tasks it counts for, and a syllabus is only mentioned
+    where one can be read."""
+    c, _uid = signup("plain")
+    html = c.get("/dashboard").get_data(as_text=True)
+    assert 'placeholder="Math homework due tomorrow"' in html and "Upload it later under Syllabix AI → Syllabus." in html
+    assert "This one counts for tasks with #math in them." in html and '(task-course task) "Math"' in guide.RULES[0]["code"]
+    monkeypatch.delenv("OPENAI_API_KEY")
+    html = c.get("/dashboard").get_data(as_text=True)
+    assert "Type one task, the way you’d say it." in html and "whole syllabus" not in html
 
 
 def test_complete_requires_auth_csrf_and_a_valid_mode(app, signup, sql):

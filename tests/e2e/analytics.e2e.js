@@ -45,7 +45,7 @@ setTimeout(() => { console.log("FAIL watchdog: Analytics hung"); process.exit(2)
     check("no bar before there is a plan", (await bars()) === 0);
     await page.click("#anRebalance");
     await page.waitForFunction(() => /planned before/.test(document.querySelector("#anAheadText").textContent), null, { timeout: 20000 }).catch(() => null);
-    check("Rebalance week plans it, right here", (await text("#anAheadText")) === "All of it is planned before it’s due." && !(await page.isVisible("#anRebalance")) && (await bars()) > 0, await text("#anAheadText"));
+    check("“Plan my week” plans it, right here", (await text("#anAheadText")) === "All of it is planned before it’s due." && !(await page.isVisible("#anRebalance")) && (await bars()) > 0, await text("#anAheadText"));
     check("...every task says so", (await page.locator(".an-due .an-ret-next").allInnerTexts()).every(t => /all planned$/.test(t)));
     await level(page, "...and the columns still end at the same height");
     await page.locator(".toast-action", { hasText: "Undo" }).click();

@@ -1369,6 +1369,7 @@ def dashboard(user_id):
         first_name=first_name,
         show_onboarding=show_onboarding,
         first_rule=guide.RULES[0],
+        ai_configured=openai_client.is_configured(),
         has_sample_data=has_sample,
         study_mode=study_mode,
         terra=terra,

@@ -1001,7 +1001,7 @@
         var s = section("Study blocks");
         if (!blocks.length) {
             s.appendChild(el("p", { class: "pl-muted" }, "None planned yet. ",
-                el("a", { href: "/dashboard", class: "pl-link", text: "Rebalance week" }), " finds time for it."));
+                el("a", { href: "/dashboard", class: "pl-link", text: "Plan my week" }), " finds time for it."));
             return s;
         }
         var ul = el("ul", { class: "pl-blocks" });
@@ -1334,13 +1334,13 @@
     function calibrationPill(t, c) {
         if (c.basis === "none" || (c.minutes === c.estimate && !c.opt_out)) return el("p", { class: "pl-calib is-none", text: c.text });
         return el("div", { class: "pl-calib" + (c.opt_out ? " is-off" : ""), title: "Learned from your focus sessions." },
-            el("span", { class: "pl-calib-text" }, icon("gauge"), c.opt_out ? "“Rebalance week” uses your " + fmtMinutes(c.estimate) + ". Your focus sessions say " + fmtMinutes(c.minutes) + "." : c.text),
+            el("span", { class: "pl-calib-text" }, icon("gauge"), c.opt_out ? "“Plan my week” uses your " + fmtMinutes(c.estimate) + ". Your focus sessions say " + fmtMinutes(c.minutes) + "." : c.text),
             el("button", { type: "button", class: "pl-linkbtn", onclick: function () { setOverride(t, !c.opt_out); } }, c.opt_out ? "Use " + fmtMinutes(c.minutes) : "Use my " + fmtMinutes(c.estimate)));
     }
     async function setOverride(t, useMine) {
         var res = await request("/api/telemetry/override", "POST", { task_id: t.id, use_my_estimate: useMine });
         if (!res.ok) { status(res.data.error || "Couldn’t update the estimate.", "error"); return; }
-        status(useMine ? "“Rebalance week” uses your own estimate for “" + t.title + "”." : "“Rebalance week” uses the time you really need for “" + t.title + "”.", "success");
+        status(useMine ? "“Plan my week” uses your own estimate for “" + t.title + "”." : "“Plan my week” uses the time you really need for “" + t.title + "”.", "success");
         openInspector(t.id, null, true);
         loadRisk(true);
     }
@@ -1359,7 +1359,7 @@
             el("div", {}, el("strong", { text: r == null ? "New" : Math.round(r * 100) + "%" }), el("span", { text: "remembered now" })),
             el("div", {}, el("strong", { text: st.stability_days == null ? "–" : st.stability_days < 1.5 ? "1 day" : Math.round(st.stability_days) + " days" }), el("span", { text: "it lasts about" })),
             el("div", {}, el("strong", { text: st.next_review_at ? (st.due ? "Now" : fmtDay(dayOf(st.next_review_at))) : "–" }), el("span", { text: "next review" }))));
-        s.appendChild(el("p", { class: "pl-muted", text: "“Rebalance week” plans each review just before you’d remember less than " + Math.round((st.desired_retention || 0.9) * 100) + "% of it." }));
+        s.appendChild(el("p", { class: "pl-muted", text: "“Plan my week” puts each review just before you’d remember less than " + Math.round((st.desired_retention || 0.9) * 100) + "% of it." }));
         var row = el("div", { class: "pl-rate", role: "group", "aria-label": "How well did you remember it?" });
         [["again", "Again"], ["hard", "Hard"], ["good", "Good"], ["easy", "Easy"]].forEach(function (x) {
             row.appendChild(el("button", { type: "button", class: "pl-rate-btn is-" + x[0], onclick: function () { rateReview(t, x[0]); } }, x[1]));
@@ -1371,7 +1371,7 @@
     async function setMemoryUnit(t, enabled) {
         var res = await request("/api/fsrs/units", "POST", { task_id: t.id, enabled: enabled });
         if (!res.ok) { status(res.data.error || "Couldn’t change that.", "error"); return; }
-        status(enabled ? "“Rebalance week” plans short reviews for “" + t.title + "” from now on." : "No more reviews for “" + t.title + "”.", "success");
+        status(enabled ? "“Plan my week” adds short reviews for “" + t.title + "” from now on." : "No more reviews for “" + t.title + "”.", "success");
         openInspector(t.id, null, true);
     }
     async function rateReview(t, rating) {

@@ -1,7 +1,7 @@
 {# Welcome steps of a new account: focus + time zone, sample semester, first task + rule. Every step can be skipped,
    and nothing is saved before the student finishes or skips (static/onboarding.js sends one request at the end).
    Later "Change focus" reopens the first step alone, so it is always rendered; `hidden` once the account is set up.
-   Needs: show_onboarding, study_mode, first_rule. Expects the sprite from partials/icons.html on the page. #}
+   Needs: show_onboarding, study_mode, first_rule, ai_configured. Expects the sprite from partials/icons.html on the page. #}
 {% set ob_modes = [
     ('finals_crunch', 'Finals crunch', 'Prioritize high-weight exams and urgent deadlines.', 'graduation-cap'),
     ('daily_flow', 'Daily homework flow', 'Steady pacing across classes and assignments.', 'book-open-check'),
@@ -46,7 +46,7 @@
         {% if show_onboarding %}
         <section class="ob-step" data-step="2" hidden>
             <h2 id="obTitle2">Look around first?</h2>
-            <p id="obDesc2" class="ob-sub">A sample semester shows every page at work. Clearing it later never touches your own tasks.</p>
+            <p id="obDesc2" class="ob-sub">A sample semester shows every page at work. Its made-up homework sits among your own tasks until you clear it. Yours always stay.</p>
             <div class="ob-cards ob-cards-2" role="group" aria-labelledby="obTitle2">
                 <button type="button" class="ob-card" data-sample="semester">
                     <span class="ob-icon" aria-hidden="true"><svg class="ic" focusable="false"><use href="#i-sparkles"/></svg></span>
@@ -61,15 +61,15 @@
 
         <section class="ob-step" data-step="3" hidden>
             <h2 id="obTitle3">Add your first task</h2>
-            <p id="obDesc3" class="ob-sub">Type it the way you’d say it. Syllabix picks out the date, priority, course and length.</p>
+            <p id="obDesc3" class="ob-sub">Type one task, the way you’d say it. Syllabix finds the date by itself.{% if ai_configured %} Got a whole syllabus? Upload it later under Syllabix AI → Syllabus.{% endif %}</p>
             <label class="sr-only" for="obTask">Your first task (optional)</label>
             <input id="obTask" class="ob-field ob-task" type="text" maxlength="255" autocomplete="off" spellcheck="false"
-                   placeholder="Lab report fri 5pm p1 #bio 45m" aria-describedby="obPreview">
+                   placeholder="Math homework due tomorrow" aria-describedby="obPreview">
             <p class="ob-preview" id="obPreview" aria-live="polite"></p>
             <label class="ob-rule">
                 <input type="checkbox" id="obRule" value="{{ first_rule.code }}" data-title="{{ first_rule.title }}">
                 <span><strong>Also add a rule: {{ first_rule.title }}</strong>
-                    <span>Your plan follows rules like this one. Turn it off in the Planner any time.</span></span>
+                    <span>A rule is something your plan always sticks to. This one counts for tasks with #math in them. Turn it off in the Planner any time.</span></span>
             </label>
         </section>
         {% endif %}

@@ -57,7 +57,8 @@ was taken back. So the first rule is about looking.
     | --- | --- |
     | Syllabix AI (the chat, and what uses a language model); Syllabix (everything else) | Terra, Syllabix Intelligence |
     | log in, log out | sign in, sign out |
-    | Rebalance week, Rescue my week, Start focus | Rebalance Week, Start Focus |
+    | Plan my week, Rescue my week, Start focus | Rebalance week, Plan My Week, Start Focus |
+    | demo (the app with a made-up semester, for visitors), example (the box on the landing page) | sandbox, sample plan |
     | Best Fit (the order of the plan, in the Planner) | MCTS order |
     | done, course, badge, time zone, scheduling rules | complete, subject, achievement, timezone, Lisp rules |
     | reminder (what it says), notification (how a device shows it) | alert, push, ping |

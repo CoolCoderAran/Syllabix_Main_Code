@@ -275,7 +275,7 @@ const ENGINE = /MCTS|iteration|Monte Carlo|slot-|task-|\bref\b|Lisp|OPENAI|API|\
     const use = await post(w);
     ok("the first plan is the one that is used", use.url === "/api/intelligence/rebalance/apply" && use.body.option === API.plan.options[0].key && use.body.proposal_id === API.plan.proposal_id);
     use.answer(API.used); await until(() => toasts(w).length);
-    ok("...with a sentence and Undo", toasts(w)[0] === API.used.summary + "." && /^Rebalanced \(.+\): \d+ new$/.test(API.used.summary) && !!undo(w), API.used.summary);
+    ok("...with a sentence and Undo", toasts(w)[0] === API.used.summary + "." && /^Planned \(.+\): \d+ new study blocks?$/.test(API.used.summary) && !!undo(w), API.used.summary);
     ok("no script errors", !w.__errors.length, w.__errors);
   }
 

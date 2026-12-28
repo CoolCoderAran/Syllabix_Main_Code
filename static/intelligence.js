@@ -136,7 +136,7 @@
     };
 
     // --------------------------------------------------------------
-    // Rebalance
+    // Plans
     // --------------------------------------------------------------
     window.runRebalance = async function () {
         const btn = document.getElementById("rebalanceBtn");
@@ -334,7 +334,7 @@
         try {
             const res = await postJson("/api/intelligence/ingest/apply", { proposal_id: lastIngest.proposal_id, refs });
             lastIngest = null;
-            notice(out, `${res.summary}. Rebalance finds study time for them.`, "success");
+            notice(out, `${res.summary}. Find study time for them under Plans.`, "success");
             window.SPToast.applied(`${res.summary}.`, res.revision_id, () => { notice(out, "They are out of your Planner again."); refreshRevisions(); });
             refreshRevisions();
         } catch (e) {

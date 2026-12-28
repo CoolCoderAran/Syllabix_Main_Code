@@ -9,7 +9,7 @@ around your calendar. You see why every block is where it is, and every change c
 
 - **Planner** with natural quick add (`Essay draft p1 tomorrow 45m`), typed or spoken, there and on the dashboard; subtasks,
   prerequisites and recurring tasks
-- **Rebalance week** and **Rescue my week**: a tree search plans study blocks around busy times, buffers and prerequisites. A student's
+- **Plan my week** and **Rescue my week**: a tree search plans study blocks around busy times, buffers and prerequisites. A student's
   own events are never moved.
 - **Energy today**: low, okay or high. One tap on the dashboard makes the day lighter or gets ahead, within deadlines, rules and the
   student's daily limit. Only the latest level is stored.

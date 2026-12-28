@@ -213,8 +213,8 @@
             else {
                 if (p.due_date) labels.push(window.SPText.date(new Date(p.due_date + "T12:00:00Z"), { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }));
                 if (p.due_time) labels.push(window.AppPrefs.formatTime(new Date("2000-01-01T" + p.due_time)));
-                if (p.priority) labels.push("P" + p.priority);
-                if (p.subject) labels.push("#" + p.subject);
+                if (p.priority) labels.push(["High", "Medium", "Low"][p.priority - 1] + " priority");      // in words, as on the dashboard
+                if (p.subject) labels.push(p.subject);
                 if (p.estimated_minutes) labels.push(window.SPText.duration(p.estimated_minutes));
                 if (p.recurrence) labels.push("Repeats");
             }

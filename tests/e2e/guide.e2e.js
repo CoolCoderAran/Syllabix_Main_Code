@@ -42,7 +42,7 @@ setTimeout(() => { console.log("FAIL watchdog: the guide hung"); process.exit(2)
     await press("Enter");
     check("...and to step 3, in the task field", (await focused()) === "obTask", await focused());
     await page.keyboard.type("Is it due? Physics worksheet tomorrow 4pm p2 #physics 30m");
-    check("the preview reads the task", /Is it due\? Physics worksheet.*4:00.PM.*P2.*#Physics.*30 min/s.test(await page.locator("#obPreview").innerText()), await page.locator("#obPreview").innerText());
+    check("the preview reads the task", /Is it due\? Physics worksheet.*4:00.PM.*Medium priority.*Physics.*30 min/s.test(await page.locator("#obPreview").innerText()), await page.locator("#obPreview").innerText());
     await press("Tab");
     await press("Space");
     check("the rule can be ticked from the keyboard", await page.isChecked("#obRule"));

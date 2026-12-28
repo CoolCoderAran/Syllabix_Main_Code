@@ -419,7 +419,7 @@
     async function rebalance() {
         var button = $("anRebalance");
         button.disabled = true;
-        $("anAheadText").textContent = "Rebalancing your week…";
+        $("anAheadText").textContent = "Planning your week…";
         try {
             var plan = await postJSON("/api/intelligence/rebalance", { horizon_days: 7 });
             if (plan.empty) window.SPToast.show(plan.message);

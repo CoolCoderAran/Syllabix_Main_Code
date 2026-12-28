@@ -31,8 +31,8 @@
                 element: "#dictation",
                 popover: {
                     title: "Capture anything, hands-free",
-                    description: "Type a task the way you’d say it, like “Lab report fri 5pm #bio 45m”, and it lands in your planner " +
-                        "with its day, time, course and length. Or press the microphone and say it.",
+                    description: "Type a task the way you’d say it, like “Lab report due Friday at 5pm”, and it lands in your planner " +
+                        "with its day and time. Or press the microphone and say it.",
                     side: "bottom", align: "center"
                 }
             },
@@ -40,8 +40,8 @@
                 element: "#schedule",
                 popover: {
                     title: "Your adaptive schedule",
-                    description: "See overlapping blocks side by side, jump between the next 7 days with the tabs, " +
-                        "and sort out a crowded week with one click on “Rebalance week”.",
+                    description: "One click on “Plan my week” finds study time for your tasks, around everything on your calendar. " +
+                        "Click it again whenever something changes. The tabs show the next 7 days.",
                     side: "top", align: "start"
                 }
             },

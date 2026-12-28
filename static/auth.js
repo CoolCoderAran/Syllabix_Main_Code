@@ -258,7 +258,7 @@
                 },
 
                 get status() {
-                    return ['Raw input', 'Reasoning', 'Scheduling', 'Scheduled'][this.step];
+                    return ['Your list', 'Reading it', 'Planning', 'Planned'][this.step];
                 },
 
                 get scheduledHours() {
