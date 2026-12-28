@@ -10,7 +10,7 @@
 
 <div x-data='authForm({{ cfg|tojson }})'>
     <h1 class="auth-title">Create your account</h1>
-    <p class="auth-sub">Free of charge. No credit card, no advertising.{% if user_prefs.demo %} You start with a fresh planner; the demo stays behind.{% endif %}</p>
+    <p class="auth-sub">The base tier is free. No credit card is required, and there is no advertising.{% if user_prefs.demo %} You start with a fresh planner; the demo stays behind.{% endif %}</p>
     {% if kept_plan %}<p class="auth-kept" role="status">Your plan will be added to your account: {{ kept_plan }}.</p>{% endif %}
 
     <div class="mt-7">
