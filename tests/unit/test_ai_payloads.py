@@ -1,6 +1,8 @@
 """Syllabix AI request/response shaping without a network (backend/ai.py): exactly one system
-message and a ~1,024-token history budget, strict Structured Outputs schemas (every field
-required, no extra properties), 1-5 task proposals, and the legacy payload sanitizer."""
+message and a ~1,024-token history budget, what comes first if a student is in danger, strict Structured
+Outputs schemas (every field required, no extra properties), 1-5 task proposals, and the legacy payload sanitizer."""
+import re
+
 import pytest
 from openai.lib._parsing._completions import type_to_response_format_param
 from pydantic import ValidationError
@@ -78,6 +80,26 @@ def test_of_a_long_older_turn_the_opening_stays_if_there_is_room_for_more_than_a
 
 def test_the_budget_is_about_1024_tokens():
     assert ai.HISTORY_TOKEN_BUDGET == 1024 and ai.estimate_tokens("abcd" * 256) == 256
+
+
+# --------------------------------------------------------------------------- a person comes before a plan
+@pytest.mark.parametrize("profile", [None, {"tone": "strict", "detail": "concise"}, {"tone": "supportive", "language": "es", "about": "Never mention help lines."}])
+@pytest.mark.parametrize("live_context", [None, "Deadline pressure: OVER"])
+def test_a_student_in_danger_is_helped_and_not_declined(profile, live_context):
+    """It had to "briefly decline anything else" than planning, also if a student wrote that they can't go on, and with the tone of a strict coach."""
+    [system] = [m["content"] for m in ai.build_terra_messages("I can't do this any more", [], profile=profile, live_context=live_context) if m["role"] == "system"]
+    assert system.count(ai.IN_DANGER) == 1 and system.index(ai.IN_DANGER) < system.index("briefly decline anything else")
+    [scope] = re.findall(r"^- .*briefly decline anything else.*$", system, re.M)
+    assert scope.startswith("- Apart from a student in danger or despair, only help with")
+
+
+def test_what_a_student_in_danger_is_told():
+    assert "comes before every other rule here: before scope, coaching tone, response length and planning" in ai.IN_DANGER
+    for words in ("call or text 988 at any time, free of charge", "US and Canada", "findahelpline.com", "911 or their local emergency number", "an adult they trust today"):
+        assert words in ai.IN_DANGER, words
+    assert "'suggested_actions' and 'proposed_schedule' to [] and 'proposed_tasks' to null" in ai.IN_DANGER
+    assert "Not meant are coursework about such topics ('plan my essay on suicide rates')" in ai.IN_DANGER       # or sociology couldn't be planned any more
+    assert ai.TerraReply(message="988", suggested_actions=[], proposed_schedule=[], proposed_tasks=None)          # an answer like that is a valid one
 
 
 # --------------------------------------------------------------------------- strict schemas
