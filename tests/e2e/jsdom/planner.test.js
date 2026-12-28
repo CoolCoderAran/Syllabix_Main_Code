@@ -510,7 +510,11 @@ const undoOf = (action, ids, created = []) => ({ action, task_ids: ids, created_
     await until(() => !banner().hidden);
     ok("a full week: one calm line, no alarm", title() === "This week is fuller than it fits" && !!act("Rescue my week") && !act("Look through them") && !banner().querySelector("[class*=danger], .is-high"), title());
     ok("...the numbers are there on request", !banner().querySelector("details").open && banner().querySelector("li").textContent === API.risk.summary.headline);
-    { const risk = API.risk, hours = (n) => new Date(Date.now() + n * 3600000).toISOString(), at = (title, due, level = "high") => ({ title, due, level, probability: 1 });
+    { const hours = (n) => {                 // a moment as the server writes it, on the student's clock. (In UTC, every evening in New York is a day ahead)
+        const then = Date.now() + n * 3600000, clock = new Date(then).toLocaleString("sv-SE", { timeZone: w.server.tz }).replace(" ", "T"), ahead = Math.round((Date.parse(clock + "Z") - then) / 3600000);
+        return clock + (ahead < 0 ? "-" : "+") + String(Math.abs(ahead)).padStart(2, "0") + ":00";
+      };
+      const risk = API.risk, at = (title, due, level = "high") => ({ title, due, level, probability: 1 });
       const all = () => [title(), ...[...banner().querySelectorAll("li")].map(l => l.textContent)].join(" | ");
       const says = async (summary, top_risks) => { const was = all(); API.risk = { ...risk, next_spike: null, top_bottleneck: null, top_risks, summary: { ...risk.summary, spike_days: 0, bottlenecks: 0, rescue_recommended: true, ...summary } }; w.document.dispatchEvent(new w.Event("visibilitychange")); await until(() => all() !== was); return all(); };
       const one = await says({ at_risk: 1, late: 1, headline: "1 deadline is over" }, [at("Worksheet", hours(-1)), at("Essay", hours(90), "low")]);
