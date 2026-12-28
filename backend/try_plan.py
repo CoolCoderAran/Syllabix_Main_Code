@@ -231,7 +231,7 @@ def show(asked, option, moved):
     later = sum(b["date"] >= until for b in option["blocks"])
     return {
         "tasks": [{"title": t["title"], "due": _due(t, now), "minutes": duration(t["minutes"]), "guessed": t["guessed"]} for t in asked.tasks],
-        "days": days, "from": minutes_of_day(s["work_start"]), "to": minutes_of_day(s["work_end"]), "now": now.hour * 60 + now.minute,
+        "days": days,
         "blocks": len(option["blocks"]), "summary": words + (f" ({count(later, 'block')} after these seven days.)" if later else ""), "good": good,
         "problems": asked.problems,
     }

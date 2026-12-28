@@ -1,14 +1,17 @@
 /* The planner on the landing page (templates/home.html). It sends what the visitor has typed to POST /try-plan, where the app's own reader
- * and scheduler work it out (backend/try_plan.py), and draws the answer: a calendar on wide screens, a list on small ones.
- * A press on a day keeps it free and plans the rest again. "Keep this plan" takes everything along to the sign-up. */
+ * and scheduler work it out (backend/try_plan.py), and draws the answer: seven columns on wide screens, a list on small ones.
+ * A press on a day keeps it free and plans the rest again. "Keep this plan" takes everything along to the sign-up.
+ * At first there is an example. It makes room as soon as somebody goes into the field, and it can't be kept: nobody wants our homework
+ * in their account. */
 (function () {
     "use strict";
     var box = document.getElementById("try");
     if (!box) return;
     var $ = function (id) { return document.getElementById(id); };
-    var form = $("tpForm"), homework = $("tpHomework"), week = $("tpWeek"), says = $("tpSays"), problem = $("tpProblem"), tasks = $("tpTasks"), keep = $("tpKeep");
+    var form = $("tpForm"), homework = $("tpHomework"), busy = $("tpBusy"), week = $("tpWeek"), says = $("tpSays"), problem = $("tpProblem"), tasks = $("tpTasks");
+    var keep = $("tpKeep"), own = $("tpOwn"), EXAMPLE = homework.defaultValue, EXAMPLE_BUSY = busy.defaultValue;
     var go = form.querySelector(".tp-go"), label = go.querySelector("span"), LABEL = label.textContent;
-    var still = window.matchMedia("(prefers-reduced-motion: reduce)").matches, off = [], before = null, sent = null, asked = 0;
+    var still = window.matchMedia("(prefers-reduced-motion: reduce)").matches, off = [], before = null, sent = null, asked = 0, whole = false;
 
     function el(tag, className, text) {
         var node = document.createElement(tag);
@@ -19,7 +22,29 @@
     function typed() {
         var here = "";
         try { here = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { /* UTC then */ }
-        return { homework: homework.value, free_from: $("tpFree").value, busy: $("tpBusy").value, off: off, timezone: here };
+        return { homework: homework.value, free_from: $("tpFree").value, busy: busy.value, off: off, timezone: here };
+    }
+
+    /* The example makes room for what is typed, and comes back if nothing is. */
+    function room() {
+        if (homework.value !== EXAMPLE) return;
+        if (busy.value === EXAMPLE_BUSY) busy.value = "";
+        if (this === homework) homework.value = "";
+    }
+    function back() {
+        if (!homework.value.trim()) homework.value = EXAMPLE;
+        if (homework.value === EXAMPLE && !busy.value.trim()) busy.value = EXAMPLE_BUSY;
+        weigh();
+    }
+    /* What comes next is the filled button, and there is only one: to plan what was typed, then to keep the plan. */
+    function weigh() {
+        var mine = !!sent && sent.homework !== EXAMPLE, planned = mine && sent.homework === homework.value && sent.busy === busy.value;
+        keep.hidden = !mine;
+        own.hidden = mine;
+        [[go, !planned], [keep, planned]].forEach(function (pair) {
+            pair[0].classList.toggle("btn-primary", pair[1]);
+            pair[0].classList.toggle("btn-ghost", !pair[1]);
+        });
     }
 
     /* A page that was open for hours has an old token. The front page has a new one, and nothing that was typed is lost. */
@@ -53,6 +78,7 @@
         problem.textContent = answer.data.problems.join(" ");
         draw(answer.data);
         keep.disabled = false;
+        weigh();
     }
 
     function draw(plan) {
@@ -66,25 +92,11 @@
 
         off = off.filter(function (date) { return plan.days.some(function (day) { return day.off && day.date === date; }); });
 
-        // The hours that are needed: from the first thing on any day to the last.
-        var all = plan.days.flatMap(function (day) { return day.items; });
-        var from = Math.floor(Math.min.apply(null, [15 * 60].concat(all.map(function (i) { return i.from; }))) / 60);
-        var to = Math.ceil(Math.max.apply(null, [21 * 60].concat(all.map(function (i) { return Math.min(i.to, 1440); }))) / 60);
-        var hours = to - from, at = function (minutes) { return Math.max(0, Math.min(100, (minutes - from * 60) / hours / 0.6)) + "%"; };
-        week.style.setProperty("--hours", hours);
-
-        var scale = el("div", "tp-hours"), marks = [];
-        scale.setAttribute("aria-hidden", "true");
-        for (var h = from; h < to; h += hours > 9 ? 2 : 1) marks.push(h);
-        marks.forEach(function (hour) {
-            var mark = el("span", "tp-hour", (hour % 12 || 12) + (hour < 12 ? " AM" : " PM"));
-            mark.style.top = at(hour * 60);
-            scale.append(mark);
-        });
-
         var now = {};
-        week.replaceChildren.apply(week, [scale].concat(plan.days.map(function (day) {
-            var column = el("section", "tp-day" + (day.off ? " is-off" : "")), head = el("button", "tp-head", day.name + " " + day.number), slots = el("div", "tp-slots");
+        var first = plan.days.findIndex(function (day) { return day.items.some(function (item) { return item.kind === "study"; }); });
+        week.replaceChildren.apply(week, plan.days.map(function (day, number) {
+            var column = el("section", "tp-day" + (day.off ? " is-off" : "") + (day.today ? " is-today" : "") + (number > Math.max(first, 1) ? " is-later" : ""));
+            var head = el("button", "tp-head", day.name + " " + day.number), slots = el("div", "tp-slots");
             head.type = "button";
             head.setAttribute("aria-pressed", String(day.off));
             head.setAttribute("aria-label", "Keep " + day.long + " free");
@@ -93,14 +105,11 @@
                 off = day.off ? off.filter(function (d) { return d !== day.date; }) : off.concat(day.date);
                 plan_(day.date);
             });
-            marks.forEach(function (hour) { var line = el("i", "tp-rule"); line.style.top = at(hour * 60); slots.append(line); });
-            if (day.school !== null && day.school > from * 60) { var school = el("i", "tp-school", "School"); school.style.height = at(day.school); slots.append(school); }
+            if (day.school !== null) slots.append(el("p", "tp-school", "School"));
             day.items.forEach(function (item) {
                 var study = item.kind === "study", slot = el("div", "tp-slot" + (study ? "" : " is-busy") + (item.late ? " is-late" : "")), key = [day.date, item.task, item.from].join();
-                slot.append(el("b", "", item.title), el("small", "tp-long", item.time), el("small", "tp-short", item.time.replace(/ [AP]M/g, "").replace(" – ", "–")));
+                slot.append(el("b", "", item.title), el("small", "", brief(item.time)));
                 slot.title = item.title + (item.part ? ", part " + item.part : "") + "\n" + item.time + (study ? "\n" + item.why : "");
-                slot.style.top = at(item.from);
-                slot.style.height = "calc(" + at(item.to).slice(0, -1) + "% - " + at(item.from).slice(0, -1) + "% - 2px)";
                 if (study) {
                     slot.dataset.c = item.task;
                     now[key] = true;
@@ -108,16 +117,34 @@
                 }
                 slots.append(slot);
             });
-            if (day.today) { var line = el("i", "tp-now"); line.style.top = at(plan.now); if (plan.now > from * 60 && plan.now < to * 60) slots.append(line); }
             if (!day.items.length) slots.append(el("p", "tp-none", day.off ? "Kept free." : "Nothing planned."));
             column.append(head, slots);
             return column;
-        })));
+        }));
+        var later = week.querySelectorAll(".is-later");
+        week.classList.toggle("is-whole", whole);
+        if (!whole && later.length) {                       // on a small screen the first days are enough to see what it does
+            var more = el("button", "tp-more", "Show " + (later.length === 1 ? "one more day" : later.length + " more days"));
+            more.type = "button";
+            more.addEventListener("click", function () {
+                whole = true;
+                week.classList.add("is-whole");
+                more.remove();
+                later[0].querySelector(".tp-head").focus({ preventScroll: true });
+            });
+            week.append(more);
+        }
         before = now;
 
         starts(plan);
         says.classList.toggle("is-tight", !plan.good);
-        says.replaceChildren(plan.summary, el("small", "", off.length ? "Select the day again to use it after all." : "Select a day to keep it free, and Syllabix reschedules the rest."));
+        says.replaceChildren(plan.summary, el("small", "", (homework.value === EXAMPLE ? "This is an example. " : "") + (off.length ? "Select the day again to use it after all." : "Select a day to keep it free, and Syllabix reschedules the rest.")));
+    }
+
+    /* "7:00 PM – 7:50 PM" is "7–7:50 PM", which fits into a column. */
+    function brief(time) {
+        var ends = time.replace(/:00/g, "").split(" – ");
+        return (ends[0].slice(-2) === ends[1].slice(-2) ? ends[0].replace(/ [AP]M$/, "") : ends[0]) + "–" + ends[1];
     }
 
     /* The first screen: when each assignment of the example begins. One after the other, once. */
@@ -151,7 +178,17 @@
         e.preventDefault();
         off = [];
         await plan();
-        if (!problem.textContent) keep.scrollIntoView({ block: "nearest" });        // on a phone the plan is below what was typed
+        if (!problem.textContent && !window.matchMedia("(min-width: 1024px)").matches) says.parentNode.scrollIntoView();      // there the plan is below what was typed
+    });
+    homework.addEventListener("focus", room);
+    busy.addEventListener("focus", room);
+    form.addEventListener("focusout", back);
+    form.addEventListener("input", weigh);
+    own.addEventListener("click", function () { homework.focus(); });
+    document.querySelectorAll('a.btn[href="#try"]').forEach(function (link) {
+        link.addEventListener("click", function () {        // where there is a keyboard, typing can begin at once; on a phone it would cover the page
+            if (window.matchMedia("(pointer: fine)").matches) window.setTimeout(function () { homework.focus({ preventScroll: true }); }, 0);
+        });
     });
     $("tpFree").addEventListener("change", plan);
     homework.addEventListener("keydown", function (e) {

@@ -40,6 +40,7 @@
 <body class="bg-ink font-sans text-mute antialiased">
 
     {% include 'partials/icons.html' %}
+    {% set quiet_header = true %}{# the filled button is the one in the text #}
     {% include 'partials/site_header.html' %}
 
     <main id="main">
@@ -75,7 +76,7 @@
         </section>
 
         <!-- ================================================================== the planner -->
-        <section id="try" class="border-t border-hair pb-20 pt-14 sm:pb-28 sm:pt-[4.5rem]" data-url="{{ url_for('plan_for_a_visitor') }}" data-csrf="{{ csrf_token() }}">
+        <section id="try" class="border-t border-hair pb-14 pt-12 sm:pb-28 sm:pt-[4.5rem]" data-url="{{ url_for('plan_for_a_visitor') }}" data-csrf="{{ csrf_token() }}">
             <div class="mx-auto max-w-[75rem] px-4 sm:px-6">
                 <h2 class="lp-h2">Schedule your own week</h2>
                 <p class="lp-sub">This is the scheduler itself, not a recording. Enter what is due and when you are occupied. No account is required.</p>
@@ -84,8 +85,8 @@
                     <form class="tp-ask" id="tpForm" autocomplete="off">
                         <div>
                             <label for="tpHomework">Assignments</label>
-                            <textarea id="tpHomework" name="homework" rows="5" maxlength="600" spellcheck="false" aria-describedby="tpHow" enterkeyhint="enter">{{ homework }}</textarea>
-                            <p id="tpHow" class="tp-hint">Replace the example with your own, one per line. “Essay fri 2h” is sufficient.</p>
+                            <textarea id="tpHomework" name="homework" rows="5" maxlength="600" spellcheck="false" aria-describedby="tpHow" enterkeyhint="enter" placeholder="{{ homework }}">{{ homework }}</textarea>
+                            <p id="tpHow" class="tp-hint">Enter your own in place of the example, one per line. “Essay fri 2h” is sufficient.</p>
                         </div>
                         <div class="tp-pair">
                             <div>
@@ -98,7 +99,7 @@
                             </div>
                             <div>
                                 <label for="tpBusy">Other commitments</label>
-                                <input id="tpBusy" name="busy" type="text" maxlength="200" spellcheck="false" value="{{ example.busy }}" placeholder="work sat 10-4">
+                                <input id="tpBusy" name="busy" type="text" maxlength="200" spellcheck="false" value="{{ example.busy }}" placeholder="{{ example.busy }}">
                             </div>
                         </div>
                         <button type="submit" class="btn btn-primary btn-lg tp-go"><span>Plan my week</span></button>
@@ -110,7 +111,8 @@
                     <div class="tp-plan">
                         <div class="tp-foot">
                             <p class="tp-says" id="tpSays" role="status"></p>
-                            <button type="button" class="btn btn-primary btn-lg" id="tpKeep" disabled>Keep this plan</button>
+                            <button type="button" class="btn btn-ghost" id="tpOwn">Enter my own</button>
+                            <button type="button" class="btn btn-ghost" id="tpKeep" hidden>Keep this plan</button>
                         </div>
                         <div class="tp-week" id="tpWeek" aria-label="Your week">
                             <noscript><p class="p-6">The scheduler on this page requires JavaScript. <a class="text-fg underline" href="/signup">Create a free account</a> or open the demo below.</p></noscript>
@@ -129,17 +131,17 @@
         </section>
 
         <!-- ================================================================== compared with other tools -->
-        <section id="why" class="border-t border-hair py-20 sm:py-28">
+        <section id="why" class="border-t border-hair py-14 sm:py-28">
             <div class="mx-auto max-w-[75rem] px-4 sm:px-6">
                 <h2 class="lp-h2">Compared with twelve alternatives</h2>
                 <p class="lp-sub">Coursework asks nine things of a tool. Each alternative offers some of them. Syllabix offers all nine.</p>
 
-                <div class="mt-12">{% include 'partials/comparison.html' %}</div>
+                <div class="mt-8 sm:mt-12">{% include 'partials/comparison.html' %}</div>
             </div>
         </section>
 
         <!-- ================================================================== what makes the difference -->
-        <section id="features" class="border-t border-hair py-20 sm:py-28">
+        <section id="features" class="border-t border-hair py-14 sm:py-28">
             <div class="mx-auto max-w-[75rem] px-4 sm:px-6">
                 <h2 class="lp-h2">What sets Syllabix apart</h2>
                 <p class="lp-sub">Every image below was taken in the application.</p>
@@ -175,11 +177,11 @@
         </section>
 
         <!-- ================================================================== and the rest -->
-        <section class="border-t border-hair py-20 sm:py-28">
+        <section class="border-t border-hair py-14 sm:py-28">
             <div class="mx-auto max-w-[75rem] px-4 sm:px-6">
                 <h2 class="lp-h2">Also included</h2>
                 {% set synced = ['Google Calendar'] * ('google' in calendars) + ['Outlook'] * ('microsoft' in calendars) + ['iCloud'] %}
-                <dl class="lp-list mt-12">
+                <dl class="lp-list mt-8 sm:mt-12">
                     {% for picked, title, text in [
                         (ai_configured, 'Syllabus import', 'Upload a PDF or paste the text. Syllabix extracts the dates, and you confirm them before anything is added.'),
                         (true, 'Calendar sync', 'Two-way sync with ' ~ synced | join(', ') ~ '. Any calendar that has a link can be added, including that of your school.'),
@@ -198,7 +200,7 @@
         </section>
 
         <!-- ================================================================== questions -->
-        <section id="questions" class="border-t border-hair py-20 sm:py-28">
+        <section id="questions" class="border-t border-hair py-14 sm:py-28">
             <div class="mx-auto grid max-w-[75rem] gap-10 px-4 sm:px-6 lg:grid-cols-[1fr_1.7fr] lg:gap-16">
                 <h2 class="lp-h2">Questions</h2>
                 <div class="lp-questions">
@@ -222,7 +224,7 @@
         </section>
 
         <!-- ================================================================== start -->
-        <section class="border-t border-hair py-24 sm:py-32">
+        <section class="border-t border-hair py-16 sm:py-28">
             <div class="mx-auto flex max-w-[75rem] flex-col gap-9 px-4 sm:px-6 lg:flex-row lg:items-end lg:justify-between">
                 <div>
                     <h2 class="lp-h2 is-large">Give every assignment a plan.</h2>

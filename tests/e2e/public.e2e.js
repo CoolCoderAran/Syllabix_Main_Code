@@ -25,7 +25,7 @@ async function planner(page, label) {
   await page.waitForFunction(() => document.querySelectorAll("#starts .lp-start.is-in").length === 4);
   const starts = await page.evaluate(() => [...document.querySelectorAll("#starts tbody tr")].map((row, i) => {
     const day = [...document.querySelectorAll(".tp-day")].find(d => d.querySelector(`.tp-slot[data-c="${i}"]`)), slot = day.querySelector(`.tp-slot[data-c="${i}"]`);
-    return [row.lastElementChild.textContent, day.querySelector(".tp-head").firstChild.textContent.slice(0, 3) + " " + slot.querySelector(".tp-long").textContent.split(" – ")[0].replace(":00", "")];
+    return [row.lastElementChild.textContent, day.querySelector(".tp-head").firstChild.textContent.slice(0, 3) + " " + slot.title.split("\n")[1].split(" – ")[0].replace(":00", "")];
   }));
   check(`${label}: every assignment gets its start time there, the same as in the plan`, starts.length === 4 && starts.every(([said, is]) => said === is), JSON.stringify(starts));
   check(`${label}: the example is planned at once`, /^13 study blocks, 10 h in total\. Every deadline is met\./.test(await says()) && total(days) === 13, await says() + JSON.stringify(days));
@@ -38,16 +38,39 @@ async function planner(page, label) {
   await page.locator(".tp-head").nth(busiest).click();
   await page.getByText(/^13 study blocks/).waitFor();
 
-  await page.fill("#tpHomework", "");
-  await page.click(".tp-go");
+  const fields = () => page.evaluate(() => ["tpHomework", "tpBusy"].map(id => document.getElementById(id).value));
+  const filled = () => page.evaluate(() => [...document.querySelectorAll(".tp .btn-primary")].filter(b => b.checkVisibility()).map(b => b.textContent).join());
+  const example = await fields();
+  check(`${label}: the example can't be kept, and says that it is one`, !(await page.locator("#tpKeep").isVisible()) && /This is an example\./.test(await says()) && await filled() === "Plan my week", await filled());
+  await page.getByRole("button", { name: "Enter my own" }).click();
+  check(`${label}: one press makes room for one's own homework`, (await fields()).join() === "," && await page.evaluate(() => document.activeElement.id) === "tpHomework", (await fields()).join());
+  await page.keyboard.press("Control+Enter");
   await page.getByText("Enter at least one assignment.").waitFor();
   check(`${label}: without homework it says what is missing, and the plan stays`, total(await slots()) === 13);
+  await page.locator("#tpFree").focus();
+  check(`${label}: ...and the example comes back if nothing was typed`, (await fields()).join() === example.join() && example.every(Boolean), (await fields()).join());
   await page.fill("#tpHomework", `Robotics log <b>x</b> in 3 days 2h\nVocab`);
   await page.fill("#tpBusy", "no mornings");
   await page.click(".tp-go");
   await page.getByText("“no mornings” needs a start and an end").waitFor();
   const understood = (await page.locator("#tpTasks").innerText()).replace(/\s+/g, " ");
   check(`${label}: one's own homework, with what wasn't said or understood`, /Robotics log <b>x<\/b> .* 2 h Vocab 30 min\?/.test(understood), understood);
+  check(`${label}: ...can be kept, and that is what comes next`, await filled() === "Keep this plan" && !(await page.locator("#tpOwn").isVisible()), await filled());
+  await page.fill("#tpBusy", "");
+  await page.click(".tp-go");
+  const inSight = await page.waitForFunction(() => !document.querySelector("#tpProblem").textContent
+    && [...document.querySelectorAll(".tp-slot:not(.is-busy)")].filter(s => { const box = s.getBoundingClientRect(); return box.height && box.top > 56 && box.bottom < innerHeight; }).length >= 3).catch(() => null);
+  check(`${label}: ...and the plan is in sight, not below what was typed`, inSight);
+  const more = page.locator(".tp-more"), days_ = page.locator(".tp-day");
+  if (label !== "desktop") {
+    const shown = async () => (await days_.evaluateAll(all => all.map(d => d.checkVisibility()))).filter(Boolean).length;
+    const few = await shown();
+    await more.click();
+    check(`${label}: the other days are one press away, and the keyboard goes on there`, few < 7 && await shown() === 7 && !(await more.count()) && await page.evaluate(n => document.activeElement === document.querySelectorAll(".tp-head")[n], few), few);
+  }
+  await page.locator("#tpHomework").press("End");
+  await page.keyboard.type("!");
+  check(`${label}: after a change, planning comes first again`, await filled() === "Plan my week", await filled());
   await page.route("**/try-plan", route => route.abort(), { times: 1 });
   await page.click(".tp-go");
   await page.getByText("Couldn’t reach Syllabix.").waitFor();
@@ -82,10 +105,12 @@ async function early(page, label) {
 async function keep(page, label) {
   await page.goto(base + "/");
   await page.waitForSelector(".tp-slot");
-  const planned = await page.evaluate(() => [...document.querySelectorAll(".tp-day")].map(d => d.querySelectorAll(".tp-slot").length));
+  await page.fill("#tpHomework", (await page.inputValue("#tpHomework")).replace("Calculus problem set", "Algebra worksheet"));
+  await page.click(".tp-go");
   await page.click("#tpKeep");
+  const planned = await page.evaluate(() => document.querySelectorAll(".tp-slot").length), ours = await page.evaluate(() => document.querySelectorAll(".tp-slot:not(.is-busy)").length);
   await page.waitForURL(/\/signup$/);
-  check(`${label}: the plan waits on the page of the sign-up`, await seen(page, "Your plan will be added to your account: 4 tasks and 13 study blocks."));
+  check(`${label}: the plan waits on the page of the sign-up, without the commitments of the example`, planned === ours && await seen(page, `Your plan will be added to your account: 4 tasks and ${ours} study blocks.`), [planned, ours].join());
   await page.fill("#email", `keeps-${label.replace(" ", "-")}@e2e.test`);
   await page.fill("#password", "Str0ng-Passw0rd!");
   await Promise.all([page.waitForURL(/\/dashboard$/), page.press("#password", "Enter")]);
@@ -94,8 +119,8 @@ async function keep(page, label) {
   await page.locator('.pl-view[data-view="next7"]').click();
   await page.waitForSelector(".pl-row");
   const rows = (await page.locator("#plList").innerText()).replace(/\s+/g, " ");
-  check(`${label}: every task has its time and the reason for it`, ["Chemistry lab report", "Calculus problem set", "History essay draft", "Literature reading"].every(t => rows.includes(t)) && (rows.match(/before it’s due/g) || []).length === 4, rows);
-  check(`${label}: ...as many as before`, planned.reduce((a, b) => a + b) >= 12, planned.join());
+  check(`${label}: every task has its time and the reason for it`, ["Chemistry lab report", "Algebra worksheet", "History essay draft", "Literature reading"].every(t => rows.includes(t)) && (rows.match(/before it’s due/g) || []).length === 4, rows);
+  check(`${label}: ...as many as before`, planned >= 10, planned);
 }
 
 async function newsletter(page, label, problems) {
@@ -116,6 +141,14 @@ async function newsletter(page, label, problems) {
   await page.getByRole("button", { name: "Subscribe" }).click();
   await page.getByText("on the list").waitFor();
   check(`${label}: somebody subscribes without leaving the page`, page.url() === base + "/", page.url());
+}
+
+/** Whoever has reached the last row of the comparison still sees what the columns are. */
+async function comparison(page, label) {
+  const at = await page.evaluate(() => { const row = document.querySelector(".lp-compare .is-ours"); scrollTo({ top: row.getBoundingClientRect().top + scrollY - innerHeight + 130, behavior: "instant" });
+    const head = document.querySelector(".lp-compare thead th:last-child").getBoundingClientRect(), bar = document.querySelector("header").getBoundingClientRect(), own = row.getBoundingClientRect(); return [head.top - bar.bottom, own.top - head.bottom, own.top, innerHeight].map(Math.round); });
+  check(`${label}: the comparison keeps the names of its columns in sight`, at[0] >= -2 && at[0] <= 2 && at[1] > 0 && at[2] < at[3], at.join());
+  await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
 }
 
 async function menu(page, label) {
@@ -173,7 +206,7 @@ async function keyboard(page, label) {
       await page.goto(base + path);
       await page.addStyleTag({ content: calm });
       await settled(page);
-      if (path === "/") await planner(page, label);
+      if (path === "/") { await planner(page, label); await comparison(page, label); }
       none(`${label} ${path}: readable, nothing cut off`, await page.evaluate(() => [...AUDIT.contrast(), ...AUDIT.layout()]));
       if (label !== "desktop") none(`${label} ${path}: everything can be tapped`, await page.evaluate(() => AUDIT.touch()));
       const icons = await page.evaluate(() => [...document.querySelectorAll("svg use")].filter(u => !document.querySelector(u.getAttribute("href"))).map(u => u.getAttribute("href")));

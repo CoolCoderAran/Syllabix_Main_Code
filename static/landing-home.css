@@ -74,6 +74,7 @@ h1, h2, h3 {
 .btn-ghost:hover { background: var(--bg-elevated); }
 .btn-lg { height: 44px; padding: 0 22px; font-size: 14px; }
 .btn-block { width: 100%; }
+.btn[hidden] { display: none; }
 .btn:disabled { opacity: 0.55; cursor: not-allowed; box-shadow: none; }
 
 .field {

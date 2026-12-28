@@ -73,6 +73,8 @@ was taken back. So the first rule is about looking.
     **The landing page shows the app itself.** Its planner calculates (`backend/try_plan.py`), its pictures are taken of the app
     (`frontend/pictures.js`), and it mentions only what this server can do. No drawn screens, no invented figures, users or quotes.
     It opens with what every student knows, “Every assignment has a deadline. None have a plan.”, and the planner comes second.
+    Its example makes room as soon as somebody goes into the field, and it can't be kept: an account begins with the student's own homework.
+    One button at a time is filled, the one that comes next. After “Plan my week” the plan is in sight, on a phone as well.
     Its tone is formal: whole sentences, no contractions, no jokes. Its comparison (`templates/partials/comparison.html`) makes statements about
     other people's products: only what is documented, with sources and a date, and in doubt the green mark goes to the other product.
     **The public pages look like the app:** its default theme, buttons, fields and typeface (`static/landing-home.css`), and no color of their
