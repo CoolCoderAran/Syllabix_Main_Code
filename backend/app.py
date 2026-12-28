@@ -228,6 +228,7 @@ app.register_blueprint(health.health_bp)
 
 # 25 MB cap for syllabus PDF uploads (the ingest service enforces 10 MB per PDF); JSON gets less (below).
 app.config.setdefault("MAX_CONTENT_LENGTH", 25 * 1024 * 1024)
+MAX_FORM_BYTES = 500_000
 
 
 @app.context_processor
@@ -323,6 +324,8 @@ def bring_schema_up_to_date():
 def protect_state_changes():
     if request.is_json:
         request.json_module, request.max_content_length = safe_json, safe_json.MAX_BYTES
+    elif request.mimetype == "application/x-www-form-urlencoded":
+        request.max_content_length = MAX_FORM_BYTES         # (Werkzeug's own limit no longer counts for these)
     if request.method not in {"POST", "PUT", "PATCH", "DELETE"}:
         return None
 
