@@ -2,7 +2,8 @@
 
 A token leaves the server in one mail and nowhere else; the table has its SHA-256, so reading the database is not enough
 to use one. It works once, for half an hour, and only while the password and the address of its account stay the same:
-following the link proves control of exactly that address.
+following the link proves control of exactly that address. (If it isn't certain that the address belongs to the owner of the
+account, see ownership.py, a new password in the settings doesn't end it: that may be the work of whoever it is to get rid of.)
 
 Everything here locks the account first and its tokens second. So a reset, another reset, a new request and a change in
 the settings take turns, and none of them can act on what another one is just changing. The caller commits.

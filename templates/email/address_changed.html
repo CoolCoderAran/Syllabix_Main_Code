@@ -3,11 +3,12 @@
 {% block title %}Your email address was changed{% endblock %}
 {% block preheader %}If that wasn’t you, you can take it back.{% endblock %}
 {% block heading %}Your address was changed{% endblock %}
+{# Without new_address: this may not be the mailbox of the account's owner (ownership.py). #}
 {% block body %}
-<p style="margin:0 0 14px;">Your Syllabix account now uses <strong style="color:#FAFAFA;">{{ new_address }}</strong>. Emails about your account go there from now on.</p>
-<p style="margin:0 0 22px;">Was that you? Then there is nothing to do. If not, this puts your old address back, signs out every device and lets you choose a new password:</p>
+<p style="margin:0 0 14px;">Your Syllabix account {% if new_address %}now uses <strong style="color:#FAFAFA;">{{ new_address }}</strong>{% else %}uses another address now{% endif %}. Emails about your account go there from now on.</p>
+<p style="margin:0 0 22px;">Was that you? Then there is nothing to do. If not, this puts your old address back, signs out every device and lets you choose a new password{{ ':' if new_address else '. You need the password that you had until now:' }}</p>
 {{ button(cta_url, 'This wasn’t me') }}
 <p style="margin:0 0 6px;font-size:13px;">Or paste this link into your browser:</p>
 <p style="margin:0 0 22px;font-size:12px;word-break:break-all;"><a href="{{ cta_url }}" style="color:#C7D2FE;">{{ cta_url }}</a></p>
-<p style="margin:0;font-size:12px;color:#71717A;">The link works for {{ days }} days.</p>
+<p style="margin:0;font-size:12px;color:#71717A;">The link works for {{ days }} days.{% if not new_address %} If you&rsquo;ve never had an account at Syllabix, somebody had mistyped their address, and you can ignore this email.{% endif %}</p>
 {% endblock %}

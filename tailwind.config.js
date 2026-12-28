@@ -17,6 +17,7 @@ module.exports = {
     './templates/verify_email.html',
     './templates/forgot_password.html',
     './templates/reset_password.html',
+    './templates/restore_address.html',
     './templates/unsubscribe.html',
     './templates/simple_base.html',
     './templates/error.html',

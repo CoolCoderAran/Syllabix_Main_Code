@@ -26,6 +26,7 @@ import requests
 import db
 import email_service
 import notifications
+import ownership
 import reminders
 import settings_store
 import web_push
@@ -167,6 +168,7 @@ def _tidy_up(conn, now):
     conn.execute("DELETE FROM notifications WHERE created_at < %s", (now - KEEP_NOTICES,))
     conn.execute("""DELETE FROM push_devices d USING users u
                      WHERE u.id = d.user_id AND (d.session_version <> u.session_version OR d.failing_since < %s)""", (now - GIVE_UP_ON_A_DEVICE,))
+    ownership.forget_passwords(conn, now)
     conn.commit()
 
 

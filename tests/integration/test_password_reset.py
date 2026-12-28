@@ -249,18 +249,25 @@ def test_a_reset_withdraws_the_other_links_of_this_account_only(app, account):
     assert [c.get(f"/reset-password/{t}").status_code for t in (first, second, stranger)] == [400, 400, 200]
 
 
+@pytest.mark.parametrize("certain", [True, False], ids=["the owner's for sure", "nobody knows whose"])
 @pytest.mark.parametrize("url, change", [
     ("/api/settings/password", lambda: {"current_password": OLD, "new_password": NEW, "confirm_password": NEW}),
     ("/api/settings", lambda: {"changes": {"email": f"{uuid.uuid4().hex[:12]}@school.edu"}, "password": OLD}),
 ], ids=["password", "address"])
-def test_a_change_in_the_settings_withdraws_the_links(app, account, login, url, change):
-    """A link that went to the old address must not open the account to whoever reads mail there."""
-    uid, address = account()
+def test_a_change_in_the_settings_withdraws_the_links(app, account, login, url, change, certain):
+    """A link that went to the old address must not open the account to whoever reads mail there. But as long as nobody knows whether the
+    address belongs to whoever is logged in, its owner may be about to get in by that link (ownership.py): somebody who has signed up with it
+    could keep them out for good, by changing the password again and again."""
+    uid, address = account(verified_by_owner=certain)
     token, c = issue(address), login(uid)
     assert c.post("/api/settings", json={"changes": {"display_name": "Ada"}}).status_code == 200
     assert app.test_client().get(f"/reset-password/{token}").status_code == 200         # nothing to do with it
     assert c.post(url, json=change()).status_code == 200
-    assert app.test_client().get(f"/reset-password/{token}").status_code == 400
+    if certain or url == "/api/settings":
+        assert app.test_client().get(f"/reset-password/{token}").status_code == 400
+    else:
+        assert post(browser(app), f"/reset-password/{token}", {"password": NEW + "2"}).status_code == 200
+        assert signs_in(app, address, NEW + "2") and not signs_in(app, address, NEW) and c.get("/api/settings").status_code == 401
 
 
 # --------------------------------------------------------------------------- the new password

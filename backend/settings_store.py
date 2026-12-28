@@ -22,6 +22,7 @@ import achievements
 import db
 import email_service
 import newsletter_list
+import ownership
 import password_reset
 import study_hours
 import throttle
@@ -685,11 +686,13 @@ def take_new_address(conn, user_id, email):
 
     Whoever only reads mail there can't do that. Otherwise somebody could put your address on their account and wait until you use it,
     and that way back would be theirs."""
-    was = conn.execute("SELECT email, newsletter_subscribed FROM users WHERE id = %s AND new_email = %s FOR NO KEY UPDATE", (user_id, email)).fetchone()
+    was = conn.execute("SELECT email, newsletter_subscribed, verified_by_owner FROM users WHERE id = %s AND new_email = %s FOR NO KEY UPDATE",
+                       (user_id, email)).fetchone()
     if was is None:
         return False
     check_again(conn, user_id)
     try:
+        ownership.keep_password(conn, user_id)
         conn.execute("UPDATE users SET email = %s, email_verified = TRUE, verified_by_owner = TRUE WHERE id = %s", (email, user_id))
     except UniqueViolation:
         conn.rollback()
@@ -699,7 +702,7 @@ def take_new_address(conn, user_id, email):
     password_reset.withdraw(conn, user_id)          # those links went to the old address
     conn.commit()
     _send_news(was["newsletter_subscribed"] and was["email"], was["newsletter_subscribed"] and email)
-    email_service.send_address_changed_email(user_id, was["email"], email)
+    email_service.send_address_changed_email(user_id, was["email"], email, certain=was["verified_by_owner"])
     return True
 
 
@@ -803,8 +806,11 @@ def change_password(user_id):
 
     new_hash = generate_password_hash(new_password)
     check_again(conn, user_id)
-    conn.execute("UPDATE users SET password_hash = %s WHERE id = %s", (new_hash, user_id))
-    password_reset.withdraw(conn, user_id)
+    ownership.keep_password(conn, user_id)
+    certain = conn.execute("UPDATE users SET password_hash = %s, new_email = NULL WHERE id = %s RETURNING verified_by_owner",
+                           (new_hash, user_id)).fetchone()["verified_by_owner"]
+    if certain:                                     # otherwise somebody may have signed up with an address that isn't theirs. Its owner
+        password_reset.withdraw(conn, user_id)      # gets in by “Forgot password”, and nobody in here must be able to keep them out
     # Sign every other device out; keep this one.
     session["sv"] = _bump_session_version(conn, user_id)
     return jsonify({"success": True, "message": "Password updated. Other devices were logged out."})
