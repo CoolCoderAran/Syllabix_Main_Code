@@ -104,6 +104,7 @@
 <h3>2.8 Information collected automatically</h3>
 <ul>
     <li><strong>Usage logs:</strong> feature interactions, timestamped log entries, and session durations.</li>
+    <li><strong>The planner on our front page:</strong> what you type there is sent to our server to make the plan, and is not stored there. Only if you press “Keep this plan”, your browser keeps the plan in our session cookie, for an hour at most, so that it can come along when you create an account or log in.</li>
     <li><strong>Milestones:</strong> the time at which your account first finished the welcome steps, added a task, created a rule, finished a focus session, and accepted a Rescue plan. We record <em>that</em> it happened, never what you typed, and only in our own database.</li>
     <li><strong>Device and web information:</strong> IP address, browser type, operating system version, referring URL, and language settings.</li>
 </ul>
@@ -153,7 +154,7 @@
 
 <!-- 6 -->
 <h2 id="cookies">6. Cookies &amp; Web Storage</h2>
-<p class="c"><span class="n">6.1</span><strong>What we use.</strong> Syllabix uses essential HTTP cookies and browser storage (such as sessionStorage and localStorage) to keep you logged in, store your theme and display preferences, and remember interface state, such as a focus session in progress or whether this browser shows notifications, on your own device.</p>
+<p class="c"><span class="n">6.1</span><strong>What we use.</strong> Syllabix uses essential HTTP cookies and browser storage (such as sessionStorage and localStorage) to keep you logged in, store your theme and display preferences, and remember interface state, such as a focus session in progress, a plan you made on our front page, or whether this browser shows notifications, on your own device.</p>
 <p class="c"><span class="n">6.2</span><strong>Session cookie.</strong> Our session cookie is marked HttpOnly and SameSite=Lax, and Secure in production.</p>
 <p class="c"><span class="n">6.3</span><strong>No tracking.</strong> We do not use advertising cookies or third-party analytics or tracking scripts.</p>
 <p class="c"><span class="n">6.4</span><strong>Fonts.</strong> All our pages load their typeface from Google Fonts. Google receives your IP address and browser details when your browser fetches it. Everything else on our pages, including all scripts, comes from our own server.</p>

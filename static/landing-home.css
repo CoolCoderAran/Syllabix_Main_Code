@@ -70,27 +70,6 @@ h1, h2, h3 {
             mask-image: radial-gradient(ellipse 70% 70% at 50% 0%, #000 25%, transparent 78%);
 }
 
-/* --------------------------------------------------------------------------
-   Sandbox window
-   -------------------------------------------------------------------------- */
-.sp-window {
-    box-shadow:
-        0 0 0 1px rgba(255, 255, 255, 0.02),
-        0 40px 120px -48px rgba(99, 102, 241, 0.45);
-    transition: box-shadow 0.25s ease;
-}
-
-/* The ~400ms "reasoning" pulse */
-.sp-window.sp-thinking {
-    animation: sp-ring 0.42s ease-out;
-}
-
-@keyframes sp-ring {
-    0%   { box-shadow: 0 0 0 1px rgba(129, 140, 248, 0.0), 0 40px 120px -48px rgba(99, 102, 241, 0.45); }
-    45%  { box-shadow: 0 0 0 1px rgba(129, 140, 248, 0.55), 0 0 60px -6px rgba(99, 102, 241, 0.4); }
-    100% { box-shadow: 0 0 0 1px rgba(129, 140, 248, 0.0), 0 40px 120px -48px rgba(99, 102, 241, 0.45); }
-}
-
 .sp-spinner {
     width: 14px;
     height: 14px;
@@ -101,105 +80,6 @@ h1, h2, h3 {
 }
 
 @keyframes sp-spin { to { transform: rotate(360deg); } }
-
-.sp-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 999px;
-    background: var(--accent-soft);
-    animation: sp-blink 0.7s ease-in-out infinite;
-}
-
-@keyframes sp-blink { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
-
-.sp-skel {
-    border-radius: 10px;
-    background: linear-gradient(90deg, rgba(255,255,255,0.03), rgba(255,255,255,0.075), rgba(255,255,255,0.03));
-    background-size: 200% 100%;
-    animation: sp-shimmer 1.1s linear infinite;
-}
-
-@keyframes sp-shimmer {
-    from { background-position: 200% 0; }
-    to   { background-position: -200% 0; }
-}
-
-/* Timeline rows & workload bars replay each run (keyed in Alpine) */
-.sp-row { animation: sp-in 0.36s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
-
-@keyframes sp-in {
-    from { opacity: 0; transform: translateY(6px); }
-    to   { opacity: 1; transform: none; }
-}
-
-.sp-bar {
-    transform-origin: bottom;
-    background: linear-gradient(to top, rgba(99, 102, 241, 0.35), rgba(129, 140, 248, 0.95));
-    animation: sp-grow 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
-}
-
-@keyframes sp-grow {
-    from { transform: scaleY(0); }
-    to   { transform: scaleY(1); }
-}
-
-/* Voice waveform (live in sandbox, static in bento) */
-.sp-wave {
-    display: flex;
-    align-items: center;
-    gap: 3px;
-}
-
-.sp-wave i {
-    display: block;
-    width: 3px;
-    border-radius: 2px;
-    background: var(--accent-soft);
-    opacity: 0.9;
-}
-
-.sp-wave.is-live i {
-    transform-origin: center;
-    animation: sp-wave 1.1s ease-in-out infinite;
-}
-
-@keyframes sp-wave {
-    0%, 100% { transform: scaleY(0.35); }
-    50%      { transform: scaleY(1); }
-}
-
-/* --------------------------------------------------------------------------
-   Tags: cognitive load + risk tone (explicit CSS, no runtime class lookup)
-   -------------------------------------------------------------------------- */
-.sp-tag {
-    display: inline-flex;
-    align-items: center;
-    border-radius: 999px;
-    border: 1px solid transparent;
-    padding: 1px 8px;
-    font-size: 11px;
-    font-weight: 600;
-    line-height: 18px;
-    white-space: nowrap;
-}
-
-.sp-tag--deep     { color: #c4b5fd; background: rgba(139, 92, 246, 0.12); border-color: rgba(167, 139, 250, 0.22); }
-.sp-tag--moderate { color: #7dd3fc; background: rgba(14, 165, 233, 0.10); border-color: rgba(56, 189, 248, 0.22); }
-.sp-tag--light    { color: #d4d4d8; background: rgba(255, 255, 255, 0.05); border-color: rgba(255, 255, 255, 0.10); }
-.sp-tag--recovery { color: #6ee7b7; background: rgba(16, 185, 129, 0.10); border-color: rgba(52, 211, 153, 0.22); }
-
-.sp-tone--ok   { color: var(--ok); }
-.sp-tone--warn { color: var(--warn); }
-.sp-tone--bad  { color: var(--bad); }
-
-.sp-fill--ok   { background: var(--ok); }
-.sp-fill--warn { background: var(--warn); }
-.sp-fill--bad  { background: var(--bad); }
-
-/* --------------------------------------------------------------------------
-   Terra card: block shifting when a suggestion is accepted
-   -------------------------------------------------------------------------- */
-.sp-shift { animation: sp-in 0.35s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
 
 /* --------------------------------------------------------------------------
    Misc
@@ -223,11 +103,6 @@ h1, h2, h3 {
         transition-duration: 0.001ms !important;
     }
 }
-
-
-
-
-
 
 /* ------------------------------------------------------------------ brand */
 .sx-mark { display: block; flex: none; border-radius: 22%; }

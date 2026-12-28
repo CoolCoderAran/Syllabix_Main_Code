@@ -1,6 +1,6 @@
 You're on the list.
 
-Thanks for subscribing. You'll get weekly study systems and Syllabix product drops, short and free.
+Thanks for subscribing. You'll get a short email when there's something new in Syllabix.
 
 Changed your mind? Unsubscribe in one click: {{ unsubscribe_url }}
 --

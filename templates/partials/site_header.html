@@ -1,7 +1,7 @@
 {%- from 'partials/brand.html' import mark, wordmark -%}
 {# The bar on top of the landing page, About and the legal pages. Needs static/site.js for the menu on phones. #}
 {% set member = user_prefs.authenticated and not user_prefs.demo %}
-{% set nav = [('/#demo', 'See an example'), ('/#engine', 'What it does'), ('/#how', 'How it works')] %}
+{% set nav = [('/#why', 'Why Syllabix'), ('/#features', 'What it does'), ('/#questions', 'Questions')] %}
 {% set button = 'inline-flex h-8 items-center whitespace-nowrap rounded-lg bg-fg px-3.5 text-[13px] font-semibold text-ink transition-colors hover:bg-white' %}
 {% set entry = 'rounded-lg px-3 py-2.5 text-sm font-medium text-mute hover:bg-white/5 hover:text-fg' %}
 <header class="sticky top-0 z-50 border-b border-hair bg-ink/90 backdrop-blur-xl">

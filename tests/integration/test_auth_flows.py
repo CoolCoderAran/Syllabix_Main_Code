@@ -100,7 +100,7 @@ def test_auth_pages_have_no_alerts_link_out_and_hide_google_when_unconfigured(an
     for path in ("/login", "/signup"):
         b = anon.get(path).get_data(as_text=True)
         assert "alert(" not in b and "alert(" not in auth_js
-        assert all(x in b for x in ('href="/terms"', 'href="/privacy"', 'href="/#demo"', 'href="/"'))
+        assert all(x in b for x in ('href="/terms"', 'href="/privacy"', 'href="/#try"', 'href="/"'))
         assert "Continue with Google" not in b
     b = anon.get("/signup").get_data(as_text=True)
     assert 'name="username"' not in b and 'name="confirm_password"' not in b and 'name="terms_accepted"' not in b

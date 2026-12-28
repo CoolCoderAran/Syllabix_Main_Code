@@ -50,10 +50,7 @@
         </main>
 
         <footer class="flex flex-col gap-3 text-[13px] sm:flex-row sm:items-center sm:justify-between">
-            <a href="/#demo" class="auth-muted-link inline-flex items-center gap-1.5 font-medium">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z"/></svg>
-                See an example
-            </a>
+            <a href="/#try" class="auth-muted-link inline-flex items-center font-medium">Try the planner first</a>
             <p class="flex gap-5 text-mute">
                 <a href="/terms" class="transition-colors hover:text-fg">Terms</a>
                 <a href="/privacy" class="transition-colors hover:text-fg">Privacy</a>
@@ -61,62 +58,17 @@
         </footer>
     </section>
 
-    <!-- ===================== RIGHT: product showcase (desktop) ===================== -->
-    <aside class="auth-canvas hidden lg:flex" aria-hidden="true" x-data="showcase">
-        <div class="auth-canvas-grid"></div>
-        <div class="auth-canvas-glow"></div>
-
-        <div class="relative z-10 mx-auto flex w-full max-w-[640px] flex-col justify-center px-10 py-12 xl:px-14">
-            <p class="text-xs font-medium text-mute">A week with Syllabix</p>
-            <h2 class="mt-3 text-balance text-3xl font-bold leading-[1.1] xl:text-[2.5rem]">
-                One messy assignment list. One conflict-free week.
-            </h2>
-
-            <!-- raw input -->
-            <div class="sc-input mt-8">
-                <pre>chem lab report, due thu 11:59pm
-apush dbq fri
-calc frq set before thurs</pre>
-                <span class="sc-chip" :class="step === 3 && 'is-done'">
-                    <span x-show="step === 1 || step === 2" x-cloak class="sp-dot"></span>
-                    <span x-text="status">Your list</span>
-                </span>
-            </div>
-
-            <!-- week -->
-            <div class="sc-week">
-                <div class="sc-days">
-                    <span></span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span>
-                </div>
-                <div class="sc-body">
-                    <div class="sc-times">
-                        <template x-for="(h, i) in hours.slice(0, 6)" :key="h">
-                            <span :style="`top:${i * 44}px`" x-text="label(h)"></span>
-                        </template>
-                    </div>
-                    <div class="sc-grid">
-                        <template x-for="(b, i) in busy" :key="'b' + i">
-                            <div class="sc-block sc-block--busy is-in" :style="pos(b)">
-                                <b x-text="b.t"></b>
-                            </div>
-                        </template>
-                        <template x-for="(t, i) in tasks" :key="'t' + i">
-                            <div class="sc-block sc-block--task" :class="['sc-block--' + t.c, i < placed && 'is-in']" :style="pos(t)">
-                                <b x-text="t.t"></b>
-                                <small x-text="t.sub"></small>
-                            </div>
-                        </template>
-                    </div>
-                </div>
-            </div>
-
-            <dl class="sc-stats" :class="step === 3 && 'is-in'">
-                <div class="sc-stat"><dt>Conflicts</dt><dd class="ok">0</dd></div>
-                <div class="sc-stat"><dt>Study time</dt><dd x-text="scheduledHours.toFixed(1) + ' h'">8.5 h</dd></div>
-                <div class="sc-stat"><dt>On time</dt><dd class="ok">97% likely</dd></div>
-            </dl>
-
-            <p class="mt-5 text-xs text-mute">Sample preview. Your plan is built from your own tasks and calendar.</p>
+    <!-- ===================== RIGHT: the app itself (desktop). The picture is taken by frontend/pictures.js ===================== -->
+    <aside class="auth-canvas hidden lg:flex" aria-label="About Syllabix">
+        <div class="mx-auto flex w-full max-w-[680px] flex-col justify-center px-10 py-12 xl:px-14">
+            <h2 class="text-balance text-3xl font-bold leading-[1.1] xl:text-[2.5rem]">A time for everything that’s due.</h2>
+            <ul class="mt-6 space-y-2.5 text-[15px] text-zinc-300">
+                {% for fact in ('Plans around your classes and events, and never moves them', 'Plans again when something comes up', 'Free, without ads or a credit card') %}
+                <li class="flex items-start gap-2.5"><svg class="mt-[3px] h-4 w-4 shrink-0 text-emerald-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>{{ fact }}</li>
+                {% endfor %}
+            </ul>
+            {% from 'partials/pictures.html' import pictures %}
+            <img class="auth-picture mt-9" src="{{ url_for('static', filename='pictures/week.webp') }}" alt="The calendar in Syllabix: a week with practice, and study blocks around it." width="{{ pictures.week[0] }}" height="{{ pictures.week[1] }}">
         </div>
     </aside>
 </div>

@@ -1,11 +1,8 @@
 """Static front-end contract, no server needed: the four themes define the full semantic token
 set, themed stylesheets use tokens instead of literal colours, required assets exist, and the
 production build checks for them."""
-import json
 import os
 import re
-import shutil
-import subprocess
 
 import pytest
 
@@ -262,42 +259,16 @@ def test_every_icon_is_in_the_sprite_and_every_symbol_is_an_icon_somewhere():
     assert "<symbol" not in sprite[:sprite.index("#}")]
 
 
-def test_the_samples_of_the_landing_page_add_up():
-    """Hours, subtasks and "more blocks" are typed in. One sample planned a review for after the class it was due in, and Sunday
-    afternoon for somebody who has practice until six."""
-    node = shutil.which("node")
-    if not node:
-        pytest.skip("node isn't installed")
-    script = """
-        const parts = {}; let ready;
-        globalThis.window = { matchMedia: () => ({ matches: true }) };
-        globalThis.document = { addEventListener: (_name, f) => { ready = f; } };
-        globalThis.Alpine = { data: (name, make) => { parts[name] = make; } };
-        require(process.argv[1]); ready();
-        console.log(JSON.stringify(parts.sandbox().presets));"""
-    out = subprocess.run([node, "-e", script, os.path.join(ROOT, "static", "landing-home.js")], capture_output=True, text=True, timeout=30, check=True)
-    presets = {p["id"]: p for p in json.loads(out.stdout)}
-    minutes = lambda clock, half: (int(clock.split(":")[0]) % 12 + 12 * (half == "PM")) * 60 + int(clock.split(":")[1])
-    for name, sample in presets.items():
-        tasks, subtasks, hours = re.match(r"(\d+) tasks became (\d+) subtasks across ([\d.]+) hours", sample["summary"]).groups()
-        assert int(tasks) == len(sample["deadlines"]), name
-        assert float(hours) == sum(day["h"] for day in sample["week"]), name
-        assert all(day["h"] <= 4 for day in sample["week"]), name                     # "Dashed line is a 4 h daily cap"
-        rest = 2 if "2 recovery blocks" in sample["summary"] else 1
-        assert int(subtasks) + rest == len(sample["blocks"]) + sample["more"], name
-        shown, spans = {}, []
-        for block in sample["blocks"]:
-            start, end, half = re.match(r"([\d:]+)\u2013([\d:]+) (AM|PM)", block["time"]).groups()
-            begin, finish = minutes(start, half), minutes(end, half)
-            assert begin < finish, block
-            shown[block["day"]] = shown.get(block["day"], 0) + (finish - begin) / 60
-            spans.append(("Mon Tue Wed Thu Fri Sat Sun".split().index(block["day"]), begin, finish))
-        assert spans == sorted(spans), name
-        for number, day in enumerate("Mon Tue Wed Thu Fri Sat Sun".split()):
-            assert shown.get(day, 0) <= sample["week"][number]["h"], (name, day)
-    evenings = [int(b["time"].split(":")[0]) for b in presets["voice"]["blocks"]]
-    assert min(evenings) >= 6 and all("PM" in b["time"] for b in presets["voice"]["blocks"])              # "Practice until 6 PM daily"
-    assert presets["voice"]["week"][5]["h"] == 0                                                           # "Sat night blocked"
-    assert not [b for b in presets["ap"]["blocks"] if "AM" in b["time"]]                                   # "No mornings"
-    review = [n for n, b in enumerate(presets["syllabus"]["blocks"]) if b["title"].startswith("Peer review")]
-    assert [presets["syllabus"]["blocks"][n]["day"] for n in review] == ["Tue"]                            # "BEFORE Wed class"
+def test_the_pictures_of_the_app_are_there_in_the_size_that_the_pages_expect():
+    """They are taken of the app by frontend/pictures.js, which writes the sizes, too. With a wrong one the page would jump while it loads."""
+    sizes = {name: (int(w), int(h)) for name, w, h in re.findall(r"'([a-z-]+)': \((\d+), (\d+)\)", read("templates/partials/pictures.html"))}
+    folder = os.path.join(ROOT, "static", "pictures")
+    assert {f"{name}.webp" for name in sizes} | {"share.png"} == set(os.listdir(folder))
+    for name, (width, height) in sizes.items():
+        with open(os.path.join(folder, name + ".webp"), "rb") as fh:
+            head = fh.read(30)
+        assert head[8:16] == b"WEBPVP8X", name                     # as Chromium writes them
+        real = int.from_bytes(head[24:27], "little") + 1, int.from_bytes(head[27:30], "little") + 1
+        assert real == (2 * width, 2 * height), name
+        assert os.path.getsize(os.path.join(folder, name + ".webp")) < 120_000, name                       # phones on a slow connection
+    assert {name for name in re.findall(r"\('([a-z]+)', '", read("templates/home.html")) if name in sizes} | {"week"} == {name for name in sizes if not name.endswith("-phone")}

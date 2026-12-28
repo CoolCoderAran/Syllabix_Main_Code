@@ -1,12 +1,17 @@
-{%- from 'partials/brand.html' import mark -%}
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     {% include 'partials/head_icons.html' %}
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Syllabix — Turn your homework into a plan for the week</title>
-    <meta name="description" content="Add what’s due and when you’re busy, and Syllabix plans your week around it. Try a sample, no sign-up needed.">
+    <title>Syllabix — Type your homework, get a plan for the week</title>
+    <meta name="description" content="A free planner for high school and college. Syllabix finds time for everything that’s due, around your classes, and plans again when something comes up. Try it without an account.">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Syllabix">
+    <meta property="og:title" content="Type your homework. Get a plan for the week.">
+    <meta property="og:description" content="A free planner for high school and college. Try it without an account.">
+    <meta property="og:image" content="{{ url_for('static', filename='pictures/share.png', _external=True) }}">
+    <meta name="twitter:card" content="summary_large_image">
     <meta name="theme-color" content="#09090B">
     <meta name="color-scheme" content="dark">
 
@@ -18,440 +23,210 @@
     <!-- Compiled Tailwind (build.sh): no runtime CDN, no flash of unstyled content -->
     <link rel="stylesheet" href="{{ url_for('static', filename='landing-tailwind.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='landing-home.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='try_plan.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='install.css') }}">
 
     <!-- Order matters: our components must register before Alpine boots -->
     <script defer src="{{ url_for('static', filename='site.js') }}"></script>
+    <script defer src="{{ url_for('static', filename='try_plan.js') }}"></script>
     <script defer src="{{ url_for('static', filename='landing-home.js') }}"></script>
     <script defer src="{{ url_for('static', filename='install.js') }}"></script>
     <script defer src="{{ url_for('static', filename='vendor/alpine/alpine.min.js') }}"></script>
 </head>
+{# Everything on this page is the app itself: the planner calculates (backend/try_plan.py), the pictures are taken of it
+   (frontend/pictures.js), and what depends on a key of the server is only promised where there is one. #}
+{% set white = 'inline-flex h-12 items-center justify-center rounded-lg bg-fg px-6 text-[15px] font-semibold text-ink transition-colors hover:bg-white' %}
+{% set outline = 'inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg border border-white/15 px-5 text-[15px] font-semibold text-fg transition-colors hover:bg-white/[0.06]' %}
+{% from 'partials/pictures.html' import pictures %}
+{% macro icon(name, size='h-4 w-4') %}<svg class="{{ size }} shrink-0" aria-hidden="true" focusable="false"><use href="#i-{{ name }}"/></svg>{% endmacro %}
 <body class="bg-ink font-sans text-mute antialiased">
 
     {% include 'partials/icons.html' %}
     {% include 'partials/site_header.html' %}
 
     <main>
-
-        <!-- ==================================================================
-             2. HERO + EXAMPLE
-             ================================================================== -->
-        <section class="relative overflow-hidden">
-            <div class="sp-glow" aria-hidden="true"></div>
-            <div class="sp-grid" aria-hidden="true"></div>
-
-            <div class="relative mx-auto max-w-[75rem] px-4 pt-12 sm:px-6 sm:pt-16">
-                <div class="mx-auto max-w-4xl text-center">
-                    <h1 class="text-balance text-[2.5rem] font-bold leading-[1.05] sm:text-6xl lg:text-[4rem]">
-                        Turn your homework into a plan for the week.
-                    </h1>
-                    <p class="mx-auto mt-5 max-w-xl text-base leading-relaxed text-mute sm:text-lg">
-                        Add what’s due and when you’re busy, and Syllabix finds the time to study. When your week changes, one click plans it again.
+        <!-- ================================================================== the planner -->
+        <section class="pb-20 pt-9 sm:pb-28 sm:pt-11">
+            <div class="mx-auto max-w-[75rem] px-4 sm:px-6">
+                <div class="text-center">
+                    <h1 class="text-balance text-[2.375rem] font-extrabold leading-[1.06] sm:text-5xl xl:text-[3.25rem]">Type your homework. Get a plan for the week.</h1>
+                    <p class="mx-auto mt-4 max-w-3xl text-balance text-base leading-relaxed sm:text-lg">
+                        Syllabix is a free planner for high school and college. It finds time for everything that’s due, around your classes and practice. When something comes up, it plans again.
                     </p>
-
-                    <div class="mt-8 flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center">
-                        <a href="/signup"
-                           class="inline-flex h-11 items-center justify-center rounded-lg bg-fg px-6 text-sm font-semibold text-ink transition-colors hover:bg-white">
-                            Build Your Week Free
-                        </a>
-                        {% set demo_class = 'inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-hair bg-white/[0.03] px-5 text-sm font-semibold text-fg transition-colors hover:bg-white/[0.07]' %}
-                        {% if demo_enabled() %}
-                        {% include 'partials/demo_button.html' %}
-                        {% else %}
-                        <a href="#demo" class="{{ demo_class }}">Try It</a>
-                        {% endif %}
-                    </div>
-                    <p class="mt-4 text-xs text-mute">Free forever for basic use. No credit card required.</p>
                 </div>
 
-                <!-- ---------- The example: fixed samples, nothing can be typed (static/landing-home.js) ---------- -->
-                <div id="demo" class="relative mt-12 scroll-mt-6 pb-6 sm:mt-16" x-data="sandbox">
-                    <div class="sp-window overflow-hidden rounded-2xl border border-hair bg-panel"
-                         :class="running && 'sp-thinking'">
-
-                        <!-- title bar -->
-                        <div class="flex items-center justify-between border-b border-hair px-4 py-2.5 sm:px-5">
-                            <p class="text-xs font-medium text-fg">Sample Experience (No Data Required)</p>
-                            <p class="hidden text-xs text-mute sm:block">Made-up homework. Nothing is saved.</p>
+                <div id="try" class="tp mt-8 scroll-mt-20" data-url="{{ url_for('plan_for_a_visitor') }}" data-csrf="{{ csrf_token() }}">
+                    <form class="tp-ask" id="tpForm" autocomplete="off">
+                        <div>
+                            <label for="tpHomework">What’s due?</label>
+                            <textarea id="tpHomework" name="homework" rows="5" maxlength="600" spellcheck="false" aria-describedby="tpHow" enterkeyhint="enter">{{ homework }}</textarea>
+                            <p id="tpHow" class="tp-hint">An example. Type your own, one per line: “Essay fri 2h” is enough.</p>
                         </div>
-
-                        <div class="grid lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-
-                            <!-- LEFT: raw input -->
-                            <div class="flex flex-col border-b border-hair p-4 sm:p-5 lg:border-b-0 lg:border-r">
-                                <div class="flex items-center justify-between gap-3">
-                                    <h2 class="text-sm font-semibold tracking-tight">What you tell Syllabix</h2>
-                                    <p class="flex items-center gap-1.5 text-xs text-mute">
-                                        <span x-show="!current.voice" class="inline-flex"><svg class="h-3.5 w-3.5" aria-hidden="true" focusable="false"><use href="#i-file-text"/></svg></span>
-                                        <span x-show="current.voice" class="inline-flex"><svg class="h-3.5 w-3.5" aria-hidden="true" focusable="false"><use href="#i-mic"/></svg></span>
-                                        <span x-text="current.meta"></span>
-                                    </p>
-                                </div>
-
-                                <div class="mt-3 flex flex-wrap gap-2" role="group" aria-label="Sample inputs">
-                                    <template x-for="(p, i) in presets" :key="p.id">
-                                        <button type="button" :aria-pressed="active === i"
-                                                @click="select(i)"
-                                                class="rounded-full border px-3 py-1.5 text-[13px] font-medium transition-colors"
-                                                :class="active === i
-                                                    ? 'border-indigo-400/40 bg-indigo-500/10 text-indigo-200'
-                                                    : 'border-hair text-mute hover:border-white/20 hover:text-fg'"
-                                                x-text="p.label"></button>
-                                    </template>
-                                </div>
-
-                                <div class="mt-3 rounded-xl border border-hair bg-ink/70 p-4 sm:p-5">
-                                    <div x-show="current.voice" class="sp-wave is-live mb-3 h-7" aria-hidden="true">
-                                        <template x-for="(w, i) in wave" :key="i">
-                                            <i :style="`height:${w.h}px;animation-delay:${w.d}s`"></i>
-                                        </template>
-                                    </div>
-                                    <p class="whitespace-pre-line text-sm leading-7 text-zinc-300" x-text="current.raw"></p>
-                                </div>
-
-                                <dl class="mt-4 space-y-2.5">
-                                    <div class="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-                                        <dt class="w-full text-xs text-mute sm:w-auto sm:min-w-[84px]">Deadlines found</dt>
-                                        <template x-for="d in current.deadlines" :key="d.t">
-                                            <dd class="rounded-full border border-hair bg-white/[0.03] px-2.5 py-1 text-xs">
-                                                <span class="text-zinc-200" x-text="d.t"></span>
-                                                <span class="text-mute" x-text="d.w"></span>
-                                            </dd>
-                                        </template>
-                                    </div>
-                                    <div class="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-                                        <dt class="w-full text-xs text-mute sm:w-auto sm:min-w-[84px]">Busy times</dt>
-                                        <template x-for="c in current.constraints" :key="c">
-                                            <dd class="rounded-full border border-dashed border-white/15 px-2.5 py-1 text-xs text-zinc-300" x-text="c"></dd>
-                                        </template>
-                                    </div>
-                                </dl>
-
-                                <button type="button" @click="simulate()" :disabled="running"
-                                        class="mt-5 inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-accent px-5 text-sm font-semibold text-white shadow-[0_10px_30px_-10px_rgba(99,102,241,0.8)] transition-colors hover:bg-indigo-600 disabled:cursor-wait disabled:opacity-90 sm:w-auto sm:self-start lg:mt-auto">
-                                    <span x-show="!running" class="inline-flex"><svg class="h-4 w-4" aria-hidden="true" focusable="false"><use href="#i-zap"/></svg></span>
-                                    <span x-show="running" x-cloak class="sp-spinner" aria-hidden="true"></span>
-                                    <span x-text="running ? 'Planning…' : 'Plan it again'"></span>
-                                </button>
+                        <div class="tp-pair">
+                            <div>
+                                <label for="tpFree">On weekdays I’m free from</label>
+                                <select id="tpFree" name="free_from">
+                                    <option value="">all day</option>
+                                    {% for time in free_from %}<option value="{{ time }}"{% if time == example.free_from %} selected{% endif %}>{{ time | clock }}</option>
+                                    {% endfor %}
+                                </select>
                             </div>
-
-                            <!-- RIGHT: output -->
-                            <div class="flex flex-col p-4 sm:p-5" aria-live="polite">
-                                <div class="flex items-center justify-between gap-3">
-                                    <h2 class="text-sm font-semibold tracking-tight">What you get</h2>
-                                    <p class="text-xs text-mute">This week</p>
-                                </div>
-
-                                <!-- risk + workload -->
-                                <div class="mt-3 grid gap-4 rounded-xl border border-hair bg-ink/70 p-3.5 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-end sm:gap-6">
-                                    <div class="min-w-0">
-                                        <p class="text-xs text-mute">Chance to finish on time</p>
-                                        <p class="mt-1 flex items-baseline gap-1.5 transition-opacity" :class="running && 'opacity-40'">
-                                            <span class="text-[32px] font-semibold leading-none tabular-nums tracking-tight"
-                                                  :class="'sp-tone--' + tone" x-text="shownRisk + '%'"></span>
-                                        </p>
-                                        <div class="mt-3 h-1 w-full overflow-hidden rounded-full bg-white/10 sm:w-44">
-                                            <div class="h-full rounded-full" :class="'sp-fill--' + tone" :style="`width:${shownRisk}%`"></div>
-                                        </div>
-                                        <p class="mt-2 text-xs text-mute">
-                                            The same week without a plan:
-                                            <span class="tabular-nums text-zinc-300" x-text="current.unplanned + '%'"></span>
-                                        </p>
-                                    </div>
-
-                                    <div class="min-w-0" :class="running && 'opacity-40'">
-                                        <div class="relative flex h-14 items-end gap-1.5" aria-hidden="true">
-                                            <div class="pointer-events-none absolute inset-x-0 border-t border-dashed border-white/20" style="bottom:44px"></div>
-                                            <template x-for="(d, i) in current.week" :key="run + '-d' + i">
-                                                <div class="flex h-full flex-1 flex-col items-center justify-end">
-                                                    <span x-show="d.due" class="mb-1 h-1.5 w-1.5 rounded-full bg-rose-400"></span>
-                                                    <div class="sp-bar w-full rounded-[3px]"
-                                                         :style="`height:${4 + d.h * 10}px;animation-delay:${i * 45}ms`"></div>
-                                                </div>
-                                            </template>
-                                        </div>
-                                        <div class="mt-1.5 grid grid-cols-7 gap-1.5 text-center text-[10px] text-mute" aria-hidden="true">
-                                            <template x-for="(d, i) in current.week" :key="'l' + i">
-                                                <span x-text="d.d"></span>
-                                            </template>
-                                        </div>
-                                        <p class="mt-2 text-xs text-mute">Dashed line is a 4 h daily cap. Red dots mark deadlines.</p>
-                                    </div>
-                                </div>
-
-                                <!-- summary -->
-                                <div class="mt-4 min-h-[20px] text-[13px]">
-                                    <p x-show="!running" class="text-zinc-300" x-text="current.summary"></p>
-                                    <p x-show="running" x-cloak class="flex items-center gap-2 text-mute">
-                                        <span class="sp-dot"></span>
-                                        <span x-text="'Finding time for ' + current.deadlines.length + ' deadlines'"></span>
-                                    </p>
-                                </div>
-
-                                <!-- timeline -->
-                                <ul x-show="!running" class="mt-3 space-y-1.5">
-                                    <template x-for="(b, i) in current.blocks" :key="run + '-' + i">
-                                        <li class="sp-row flex min-h-[58px] items-stretch gap-3 rounded-lg border border-hair bg-white/[0.02] px-3 py-2 sm:h-[58px]"
-                                            :style="`animation-delay:${i * 55}ms`">
-                                            <span class="w-1 shrink-0 rounded-full" :style="`background:${courseColor(b.course)}`"></span>
-                                            <div class="flex min-w-0 flex-1 flex-col justify-between">
-                                                <div class="flex items-start justify-between gap-3 sm:items-center">
-                                                    <p class="text-[13px] font-medium leading-snug text-fg sm:truncate" x-text="b.title"></p>
-                                                    <p class="shrink-0 text-xs font-medium tabular-nums text-zinc-300">
-                                                        <span class="sm:hidden" x-text="b.day + ' ' + startTime(b)"></span>
-                                                        <span class="hidden sm:inline" x-text="b.day + ' ' + b.time"></span>
-                                                    </p>
-                                                </div>
-                                                <div class="flex items-center justify-between gap-3">
-                                                    <p class="truncate text-xs text-mute">
-                                                        <span x-text="b.parent"></span><span x-show="b.split" x-text="', part ' + b.split"></span>
-                                                    </p>
-                                                    <span class="sp-tag" :class="'sp-tag--' + b.load" x-text="loadLabel(b.load)"></span>
-                                                </div>
-                                            </div>
-                                        </li>
-                                    </template>
-                                    <li class="px-1 pt-1 text-xs text-mute" x-text="'+ ' + current.more + ' more blocks placed around your busy times'"></li>
-                                </ul>
-
-                                <!-- skeleton while planning -->
-                                <div x-show="running" x-cloak class="mt-3 space-y-1.5" aria-hidden="true">
-                                    <template x-for="n in 6" :key="n">
-                                        <div class="sp-skel h-[58px]"></div>
-                                    </template>
-                                </div>
+                            <div>
+                                <label for="tpBusy">Also busy</label>
+                                <input id="tpBusy" name="busy" type="text" maxlength="200" spellcheck="false" value="{{ example.busy }}" placeholder="work sat 10-4">
                             </div>
+                        </div>
+                        <button type="submit" class="tp-go">{{ icon('zap') }}<span>Plan my week</span></button>
+                        <p class="tp-problem" id="tpProblem" role="alert"></p>
+                        <ul class="tp-tasks" id="tpTasks" aria-label="What Syllabix has understood"></ul>
+                        <p class="tp-hint tp-private">{{ icon('lock', 'h-3.5 w-3.5') }} This is the real planner. What you type here isn’t stored.</p>
+                    </form>
+
+                    <div class="tp-plan">
+                        <div class="tp-foot">
+                            <p class="tp-says" id="tpSays" role="status"></p>
+                            <button type="button" class="tp-keep" id="tpKeep" disabled>Keep this plan</button>
+                        </div>
+                        <div class="tp-week" id="tpWeek" aria-label="Your week">
+                            <noscript><p class="p-6">The planner here needs JavaScript. <a class="text-fg underline" href="/signup">Create a free account</a> or start the demo below.</p></noscript>
                         </div>
                     </div>
+                </div>
 
-                    <p class="mt-4 text-center text-xs text-mute">
-                        This is only an example. Yours is made from your own tasks and calendar.
-                    </p>
+                {% if demo_enabled() %}
+                <div class="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
+                    <p class="text-sm">Want to see all of it first?</p>
+                    {% set demo_class = 'inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-white/15 px-5 text-sm font-semibold text-fg transition-colors hover:bg-white/[0.06]' %}
+                    {% include 'partials/demo_button.html' %}
+                </div>
+                {% endif %}
+            </div>
+        </section>
+
+        <!-- ================================================================== compared with other apps -->
+        <section id="why" class="border-t border-hair py-20 sm:py-28">
+            <div class="mx-auto max-w-[75rem] px-4 sm:px-6">
+                <h2 class="max-w-3xl text-balance text-3xl font-bold leading-tight sm:text-[2.75rem]">Your other apps remember your homework. This one finds the time for it.</h2>
+
+                <table class="lp-compare mt-12">
+                    <thead>
+                        <tr><th scope="col">If you use</th><th scope="col">it’s good at</th><th scope="col">but you still have to</th><th scope="col">Syllabix</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for what, good, left, here in [
+                            ('A to-do list or paper planner', 'remembering what’s due.', 'work out when to do it all.', 'gives every task a time before it’s due, and splits the big ones.'),
+                            ('A calendar', 'showing when you’re busy.', 'drag in every study block, and all of them again when the week changes.', 'plans around your events with one press, and never moves them.'),
+                            ('An AI chatbot', 'writing a plan that sounds right.', 'check every date in it against your real week.', 'calculates the plan, so nothing overlaps. If something won’t fit in time, it says so.'),
+                            ('A scheduling app for work', 'planning automatically.', 'make tools for meetings and teams fit school, and often pay every month.', 'is made for courses, exams and practice. And it’s free.'),
+                        ] %}
+                        <tr>
+                            <th scope="row">{{ what }}</th>
+                            <td data-label="is good at">{{ good }}</td>
+                            <td data-label="But you still have to">{{ left }}</td>
+                            <td data-label="Syllabix">{{ here }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- ================================================================== what makes the difference -->
+        <section id="features" class="border-t border-hair py-20 sm:py-28">
+            <div class="mx-auto max-w-[75rem] px-4 sm:px-6">
+                <h2 class="max-w-3xl text-balance text-3xl font-bold leading-tight sm:text-[2.75rem]">What it does that a planner usually doesn’t</h2>
+                <p class="mt-4 max-w-2xl text-base leading-relaxed sm:text-lg">These are pictures of the app, not drawings.{% if demo_enabled() %} You can open all of it in the demo.{% endif %}</p>
+
+                {% for picture, name, title, text, alt in [
+                    ('why', 'Plan my week', 'It tells you why',
+                     'Every study block says why it’s there: how long before the deadline, in your best hours, or because of a rule of yours, like “No Calculus after 8 PM”. If you don’t agree, drag it somewhere else or undo the plan.',
+                     'The Planner. Under each task there is the reason for its time, for example “Your rule: No Calculus after 8 PM”.'),
+                    ('rescue', 'Rescue my week', 'Fell behind? You get three ways out',
+                     'Move as little as possible, keep the days light, or put the deadlines first. You see what each one costs before you choose, and Undo takes you back.',
+                     'Rescue my week. Three plans, called Fewest changes, Lighter days and Deadlines first, each with what would be late and how many study blocks move.'),
+                    ('pace', 'Focus Mode and Analytics', 'It learns how long you really take',
+                     'You thought one hour, and chemistry took 70 minutes. Study with the focus timer a few times, and new plans leave the time you really need, course by course.',
+                     'Analytics. Planned and needed time for each course: AP Chemistry took longer than planned, English Literature less.'),
+                    ('energy', 'Energy today', 'Bad day? Say so with one tap',
+                     'Low energy makes today lighter and moves what can wait. High gets you ahead. Deadlines always hold, and nobody keeps a record of how you felt.',
+                     'Energy today. Low is chosen, and a sentence says what has moved to other days.'),
+                ] %}
+                <div class="lp-feature is-{{ picture }}{% if loop.index is even %} is-turned{% endif %}">
+                    <div>
+                        <h3 class="text-balance text-2xl font-bold leading-snug sm:text-[1.75rem]">{{ title }}</h3>
+                        <p class="mt-3 text-base leading-relaxed">{{ text }}</p>
+                        <p class="mt-4 text-sm font-semibold text-indigo-300">{{ name }}</p>
+                    </div>
+                    {% set wide, phone = pictures[picture], pictures[picture ~ '-phone'] %}
+                    <picture>
+                        <source media="(max-width: 640px)" srcset="{{ url_for('static', filename='pictures/' ~ picture ~ '-phone.webp') }}" width="{{ phone[0] }}" height="{{ phone[1] }}">
+                        <img src="{{ url_for('static', filename='pictures/' ~ picture ~ '.webp') }}" alt="{{ alt }}" width="{{ wide[0] }}" height="{{ wide[1] }}" loading="lazy" decoding="async">
+                    </picture>
+                </div>
+                {% endfor %}
+            </div>
+        </section>
+
+        <!-- ================================================================== and the rest -->
+        <section class="border-t border-hair py-20 sm:py-28">
+            <div class="mx-auto max-w-[75rem] px-4 sm:px-6">
+                <h2 class="max-w-3xl text-balance text-3xl font-bold leading-tight sm:text-4xl">Everything else a semester needs</h2>
+                {% set synced = ['Google Calendar'] * ('google' in calendars) + ['Outlook'] * ('microsoft' in calendars) + ['iCloud'] %}
+                <dl class="mt-12 grid gap-x-10 gap-y-9 sm:grid-cols-2 lg:grid-cols-3">
+                    {% for picked, symbol, title, text in [
+                        (ai_configured, 'upload', 'Syllabus import', 'Upload the PDF or paste the text. Syllabix finds the dates, and you check them before anything is added.'),
+                        (true, 'calendar-days', 'Your calendars', 'Syncs both ways with ' ~ synced | join(', ') ~ '. Any calendar with a link works, too, such as the one of your school.'),
+                        (true, 'bell', 'Reminders', 'On your phone and computer, also while Syllabix is closed. Every kind can be turned off, and there are quiet hours.'),
+                        (true, 'mic', 'Type it or say it', '“Lab report friday 5pm two hours” becomes a task with a date, a time and a length.'),
+                        (true, 'brain', 'Exam reviews', 'It asks how well you remembered, and brings a topic back just before you’d forget it.'),
+                        (ai_configured, 'sparkles', 'Syllabix AI', 'A chat that knows your week. It can break down a paper or suggest study times, and adds nothing before you say yes.'),
+                        ('microsoft' in calendars, 'inbox', 'Move from Microsoft To Do', 'One press brings your open tasks along, with their notes, dates and steps.'),
+                        (true, 'download', 'On your phone', 'Install it like an app, straight from this website. There’s no app store in between.'),
+                        (true, 'shield-check', 'Yours', 'Download everything or delete your account in the settings, at any time.'),
+                    ] if picked %}
+                    <div>
+                        <dt class="flex items-center gap-2.5 text-[17px] font-semibold text-fg"><span class="text-indigo-300">{{ icon(symbol, 'h-[18px] w-[18px]') }}</span>{{ title }}</dt>
+                        <dd class="mt-2 text-[15px] leading-relaxed">{{ text }}</dd>
+                    </div>
+                    {% endfor %}
+                </dl>
+            </div>
+        </section>
+
+        <!-- ================================================================== questions -->
+        <section id="questions" class="border-t border-hair py-20 sm:py-28">
+            <div class="mx-auto grid max-w-[75rem] px-4 sm:px-6 gap-10 lg:grid-cols-[1fr_1.7fr] lg:gap-16">
+                <h2 class="text-balance text-3xl font-bold leading-tight sm:text-4xl">Fair questions</h2>
+                <div class="lp-questions">
+                    {% for picked, question, answer in [
+                        (true, 'Is it really free?', 'Yes. There is no paid version, no ad and no credit card.' ~ (' The only limit is on Syllabix AI: 50 requests a day, because each one costs us money.' if ai_configured else '')),
+                        (true, 'Does it do my homework for me?', 'No. It works out when you do it. The work stays yours.'),
+                        (true, 'Do I have to type in my whole timetable?', 'No. Connect ' ~ synced | join(', ') ~ ' or paste the link of a calendar, and your classes are there.' ~ (' Your syllabus can be a PDF.' if ai_configured else '')),
+                        (true, 'What if I don’t like the plan?', 'Drag a block somewhere else, set a rule, or press Undo. Nothing is planned unless you ask for it, and your own events never move.'),
+                        (true, 'What happens to my data?', 'It’s used to plan your week, and for nothing else. We don’t sell it, and there are no ads and no tracking scripts. The code is open, so anybody can check that.'),
+                        (true, 'Does it work on my phone?', 'Yes, in the browser or installed like an app. You see the same plan on every device.'),
+                    ] if picked %}
+                    <details{% if loop.first %} open{% endif %}>
+                        <summary>{{ question }}{{ icon('chevron-down') }}</summary>
+                        <p>{{ answer }}</p>
+                    </details>
+                    {% endfor %}
+                    <p class="mt-6 text-sm">More in the <a href="/privacy" class="text-fg underline decoration-white/30 underline-offset-4 hover:decoration-white">privacy policy</a> and in the <a href="https://github.com/CoolCoderAran/Syllabix_Main_Code" target="_blank" rel="noopener noreferrer" class="text-fg underline decoration-white/30 underline-offset-4 hover:decoration-white">source code</a>. Something missing? <a href="/contact" class="text-fg underline decoration-white/30 underline-offset-4 hover:decoration-white">Ask us</a>.</p>
                 </div>
             </div>
         </section>
 
-        <!-- ==================================================================
-             3. BENTO GRID
-             ================================================================== -->
-        <section id="engine" class="px-4 py-24 sm:px-6 sm:py-32">
-            <div class="mx-auto max-w-6xl">
-                <div class="max-w-2xl">
-                    <h2 class="text-balance text-3xl font-bold leading-tight sm:text-5xl">What Syllabix does for you</h2>
-                    <p class="mt-4 text-base leading-relaxed text-mute sm:text-lg">
-                        Three things it takes care of, so you spend your week studying instead of rearranging it.
-                    </p>
+        <!-- ================================================================== start -->
+        <section class="border-t border-hair py-20 sm:py-28">
+            <div class="mx-auto flex max-w-[75rem] px-4 sm:px-6 flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
+                <div>
+                    <h2 class="max-w-2xl text-balance text-4xl font-extrabold leading-[1.08] sm:text-5xl">This week can have a plan in a minute.</h2>
+                    <p class="mt-4 text-base sm:text-lg">Free. All you need is an email address{{ ' or a Google account' if google_signin else '' }}.</p>
                 </div>
-
-                <div class="mt-12 grid gap-4 sm:mt-16 md:grid-cols-2 lg:grid-cols-3">
-
-                    <!-- Card 1: syllabus, list or voice -->
-                    <article class="flex flex-col overflow-hidden rounded-[20px] border border-hair bg-panel">
-                        <div class="flex flex-1 p-4 sm:p-5" aria-hidden="true">
-                            <div class="flex w-full flex-col justify-center rounded-xl border border-hair bg-ink/70 p-3.5">
-                                <div class="grid grid-cols-2 gap-2">
-                                    <div class="flex min-w-0 items-center gap-2 rounded-lg border border-hair bg-white/[0.03] px-2.5 py-2">
-                                        <span class="flex h-7 w-6 shrink-0 items-center justify-center rounded-[4px] bg-rose-500/15 text-[8px] font-bold text-rose-300">PDF</span>
-                                        <span class="min-w-0">
-                                            <span class="block truncate text-[11px] font-medium text-zinc-200">psyc201_syllabus</span>
-                                            <span class="block text-[10px] text-mute">14 pages</span>
-                                        </span>
-                                    </div>
-                                    <div class="flex min-w-0 items-center gap-2 rounded-lg border border-hair bg-white/[0.03] px-2.5 py-2">
-                                        <svg class="h-3.5 w-3.5 shrink-0 text-indigo-300" aria-hidden="true" focusable="false"><use href="#i-mic"/></svg>
-                                        <span class="sp-wave h-6 min-w-0 overflow-hidden">
-                                            {% for h in [6, 12, 18, 10, 20, 14, 8, 16, 22, 12, 7, 15] %}<i style="height:{{ h }}px"></i>{% endfor %}
-                                        </span>
-                                    </div>
-                                </div>
-
-                                <div class="my-2.5 flex items-center gap-2 text-mute">
-                                    <span class="h-px flex-1 bg-white/10"></span>
-                                    <svg class="h-3.5 w-3.5" aria-hidden="true" focusable="false"><use href="#i-chevron-down"/></svg>
-                                    <span class="h-px flex-1 bg-white/10"></span>
-                                </div>
-
-                                <ul class="space-y-1.5">
-                                    <li class="flex items-center gap-2.5 rounded-lg border border-hair bg-white/[0.02] px-2.5 py-2">
-                                        <span class="h-3.5 w-3.5 shrink-0 rounded-full border border-white/25"></span>
-                                        <span class="min-w-0 flex-1 truncate text-xs font-medium text-fg">Midterm II prep</span>
-                                        <span class="text-[11px] tabular-nums text-mute">Thu</span>
-                                        <span class="sp-tag sp-tag--deep">Deep focus</span>
-                                    </li>
-                                    <li class="flex items-center gap-2.5 rounded-lg border border-hair bg-white/[0.02] px-2.5 py-2">
-                                        <span class="h-3.5 w-3.5 shrink-0 rounded-full border border-white/25"></span>
-                                        <span class="min-w-0 flex-1 truncate text-xs font-medium text-fg">Research proposal</span>
-                                        <span class="text-[11px] tabular-nums text-mute">Fri</span>
-                                        <span class="sp-tag sp-tag--moderate">Moderate</span>
-                                    </li>
-                                    <li class="flex items-center gap-2.5 rounded-lg border border-hair bg-white/[0.02] px-2.5 py-2">
-                                        <span class="h-3.5 w-3.5 shrink-0 rounded-full border border-white/25"></span>
-                                        <span class="min-w-0 flex-1 truncate text-xs font-medium text-fg">Email Prof. Okafor</span>
-                                        <span class="text-[11px] tabular-nums text-mute">Mon</span>
-                                        <span class="sp-tag sp-tag--light">Light</span>
-                                    </li>
-                                </ul>
-                            </div>
-                        </div>
-                        <div class="border-t border-hair p-5 sm:p-6">
-                            <h3 class="text-lg font-semibold">Type it, say it or upload it</h3>
-                            <p class="mt-2 text-sm leading-relaxed text-mute">
-                                A syllabus PDF, a pasted list or a voice ramble becomes tasks with due dates and priorities, in one step.
-                            </p>
-                        </div>
-                    </article>
-
-                    <!-- Card 2: how long things take -->
-                    <article class="flex flex-col overflow-hidden rounded-[20px] border border-hair bg-panel">
-                        <div class="flex flex-1 p-4 sm:p-5" aria-hidden="true">
-                            <div class="w-full rounded-xl border border-hair bg-ink/70 p-3.5">
-                                <div class="flex items-center justify-between">
-                                    <p class="text-xs font-medium text-fg">Tasks done, week 12</p>
-                                    <div class="flex items-center gap-3 text-[11px] text-mute">
-                                        <span class="flex items-center gap-1.5"><span class="h-0 w-3.5 border-t border-dashed border-zinc-400"></span>Estimated</span>
-                                        <span class="flex items-center gap-1.5"><span class="h-0.5 w-3.5 rounded bg-indigo-400"></span>Actual</span>
-                                    </div>
-                                </div>
-
-                                <svg viewBox="0 0 300 150" class="mt-3 h-auto w-full" role="img" aria-label="Chart: actual pace falls behind the estimate midweek, then recovers after a re-plan.">
-                                    <defs>
-                                        <linearGradient id="sp-area" x1="0" y1="0" x2="0" y2="1">
-                                            <stop offset="0" stop-color="#818CF8" stop-opacity=".28"/>
-                                            <stop offset="1" stop-color="#818CF8" stop-opacity="0"/>
-                                        </linearGradient>
-                                    </defs>
-                                    <g stroke="rgba(255,255,255,0.07)" stroke-width="1">
-                                        <line x1="10" y1="30" x2="290" y2="30"/>
-                                        <line x1="10" y1="65" x2="290" y2="65"/>
-                                        <line x1="10" y1="100" x2="290" y2="100"/>
-                                        <line x1="10" y1="130" x2="290" y2="130"/>
-                                    </g>
-                                    <path d="M10 130 L50 118 L90 109 L150 96 L190 72 L240 46 L290 30 L290 130 Z" fill="url(#sp-area)"/>
-                                    <path d="M10 130 L290 28" fill="none" stroke="#A1A1AA" stroke-width="1.5" stroke-dasharray="4 4"/>
-                                    <path d="M10 130 L50 118 L90 109 L150 96 L190 72 L240 46 L290 30" fill="none" stroke="#818CF8" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-                                    <line x1="150" y1="96" x2="150" y2="130" stroke="rgba(251,191,36,0.5)" stroke-dasharray="2 3"/>
-                                    <circle cx="150" cy="96" r="7" fill="rgba(251,191,36,0.15)"/>
-                                    <circle cx="150" cy="96" r="3.5" fill="#FBBF24"/>
-                                    <g fill="#A1A1AA" font-size="9" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif">
-                                        <text x="10" y="146" text-anchor="start">Mon</text>
-                                        <text x="80" y="146">Tue</text>
-                                        <text x="150" y="146">Wed</text>
-                                        <text x="220" y="146">Thu</text>
-                                        <text x="290" y="146" text-anchor="end">Fri</text>
-                                    </g>
-                                </svg>
-
-                                <div class="mt-2 flex items-start gap-2 rounded-lg border border-amber-300/15 bg-amber-300/[0.06] px-2.5 py-2">
-                                    <span class="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-300"></span>
-                                    <p class="text-[11px] leading-snug text-amber-100/90">
-                                        Wednesday pace was 18% behind. Syllabix added a 45 minute buffer and moved one block earlier.
-                                    </p>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="border-t border-hair p-5 sm:p-6">
-                            <h3 class="text-lg font-semibold">Learns how long your work really takes</h3>
-                            <p class="mt-2 text-sm leading-relaxed text-mute">
-                                It compares your guesses with how long things really took, and leaves more time before you fall behind.
-                            </p>
-                        </div>
-                    </article>
-
-                    <!-- Card 3: Syllabix AI -->
-                    <article class="flex flex-col overflow-hidden rounded-[20px] border border-hair bg-panel md:col-span-2 lg:col-span-1"
-                             x-data="{ moved: false, kept: false }">
-                        <div class="flex flex-1 p-4 sm:p-5">
-                            <div class="w-full rounded-xl border border-hair bg-ink/70 p-3.5">
-                                <div class="flex items-center gap-2.5">
-                                    {{ mark(28) }}
-                                    <div>
-                                        <p class="text-xs font-semibold text-fg">Syllabix AI</p>
-                                        <p class="text-[11px] text-mute">Tuesday, 12:10 AM</p>
-                                    </div>
-                                </div>
-
-                                <div class="mt-3 rounded-lg border border-hair bg-white/[0.03] px-3 py-2.5">
-                                    <div class="flex items-center justify-between gap-3">
-                                        <p class="truncate text-xs font-medium text-fg">Stats problem set</p>
-                                        <p class="shrink-0 text-[11px] tabular-nums text-zinc-300">
-                                            11:30 PM to <span x-text="moved ? '12:30 AM' : '1:00 AM'">1:00 AM</span>
-                                        </p>
-                                    </div>
-                                    <div class="mt-2 h-1 overflow-hidden rounded-full bg-white/10">
-                                        <div class="h-full rounded-full bg-indigo-400" :style="moved ? 'width:100%' : 'width:44%'" style="width:44%"></div>
-                                    </div>
-                                    <p class="mt-1.5 text-[11px] text-mute" x-show="!moved">40 min in, 50 min to go</p>
-                                    <p class="mt-1.5 text-[11px] text-emerald-300" x-show="moved" x-cloak>Ends at 12:30 AM</p>
-                                </div>
-
-                                <div x-show="moved" x-cloak class="sp-shift mt-1.5 flex items-center justify-between gap-3 rounded-lg border border-dashed border-emerald-300/30 bg-emerald-300/[0.05] px-3 py-2.5">
-                                    <p class="truncate text-xs font-medium text-emerald-100">Stats, last 30 min</p>
-                                    <p class="shrink-0 text-[11px] tabular-nums text-emerald-200">Thu 1:10 PM</p>
-                                </div>
-
-                                <div class="mt-3 rounded-xl rounded-tl-sm border border-indigo-300/15 bg-indigo-500/10 p-3 text-xs leading-relaxed text-zinc-200">
-                                    <p x-show="!moved &amp;&amp; !kept">
-                                        This set runs until 1:00 and you have class at 9:00. Thursday has a free slot at 1:10 PM. Want me to move the last 30 minutes there?
-                                    </p>
-                                    <p x-show="moved" x-cloak>
-                                        Done. You can stop at 12:30 and the rest is on your calendar for Thursday.
-                                    </p>
-                                    <p x-show="kept" x-cloak>
-                                        All right, it stays tonight. If you change your mind, Thursday at 1:10 PM is still free.
-                                    </p>
-                                </div>
-
-                                <div class="mt-3 flex flex-wrap items-center gap-2">
-                                    <button type="button" x-show="!moved &amp;&amp; !kept" @click="moved = true"
-                                            class="inline-flex h-8 items-center rounded-lg bg-fg px-3 text-xs font-semibold text-ink transition-colors hover:bg-white">
-                                        Move to Thu 1:10 PM
-                                    </button>
-                                    <button type="button" x-show="!moved &amp;&amp; !kept" @click="kept = true"
-                                            class="inline-flex h-8 items-center rounded-lg border border-hair px-3 text-xs font-medium text-mute transition-colors hover:text-fg">
-                                        Keep tonight
-                                    </button>
-                                    <button type="button" x-show="moved || kept" x-cloak @click="moved = kept = false"
-                                            class="inline-flex h-8 items-center rounded-lg border border-hair px-3 text-xs font-medium text-mute transition-colors hover:text-fg">
-                                        Undo
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="border-t border-hair p-5 sm:p-6">
-                            <h3 class="text-lg font-semibold">Helps when you run late</h3>
-                            <p class="mt-2 text-sm leading-relaxed text-mute">
-                                When something runs long, Syllabix offers a better time for the rest, so one late night doesn&rsquo;t wreck tomorrow.
-                            </p>
-                        </div>
-                    </article>
+                <div class="flex flex-col gap-3 sm:flex-row">
+                    <a href="/signup" class="{{ white }}">Create a free account</a>
+                    <a href="#try" class="{{ outline }} sm:!w-auto">Try the planner again</a>
                 </div>
-            </div>
-        </section>
-
-        <!-- ==================================================================
-             HOW IT WORKS (anchor target for the nav link)
-             ================================================================== -->
-        <section id="how" class="border-t border-hair px-4 py-20 sm:px-6 sm:py-28">
-            <div class="mx-auto max-w-6xl">
-                <h2 class="max-w-xl text-balance text-3xl font-bold leading-tight sm:text-4xl">From a pile of deadlines to a plan you can follow</h2>
-
-                <ol class="mt-12 grid gap-10 md:grid-cols-3 md:gap-8">
-                    <li>
-                        <span class="flex h-8 w-8 items-center justify-center rounded-full border border-hair text-sm font-semibold text-fg">1</span>
-                        <h3 class="mt-4 text-lg font-semibold">Add your homework</h3>
-                        <p class="mt-2 text-sm leading-relaxed text-mute">Type it the way you&rsquo;d say it, or upload your syllabus. Syllabix finds the due dates.</p>
-                    </li>
-                    <li>
-                        <span class="flex h-8 w-8 items-center justify-center rounded-full border border-hair text-sm font-semibold text-fg">2</span>
-                        <h3 class="mt-4 text-lg font-semibold">Get your plan</h3>
-                        <p class="mt-2 text-sm leading-relaxed text-mute">Big tasks are split into study blocks and placed around your calendar. You also see which deadlines are tight.</p>
-                    </li>
-                    <li>
-                        <span class="flex h-8 w-8 items-center justify-center rounded-full border border-hair text-sm font-semibold text-fg">3</span>
-                        <h3 class="mt-4 text-lg font-semibold">Follow it, and change it anytime</h3>
-                        <p class="mt-2 text-sm leading-relaxed text-mute">When something slips, one click plans the week around it, so you aren&rsquo;t rebuilding your schedule by hand.</p>
-                    </li>
-                </ol>
             </div>
         </section>
     </main>
@@ -461,7 +236,3 @@
 
 </body>
 </html>
-
-
-
-
