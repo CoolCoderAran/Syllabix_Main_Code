@@ -500,6 +500,7 @@ func defineSearches() {
 	defTraced("search", 2, 2, func(m *Machine, args []Value) Value {
 		if needle, ok := args[0].(string); ok {
 			if text, ok := args[1].(string); ok {
+				m.charge(py.Len(text)) // scanning the text costs, however it is scanned
 				i := strings.Index(text, needle)
 				if i < 0 {
 					return nil
@@ -672,8 +673,16 @@ func defineStrings() {
 		a, b := designator(args[0], "string-equal"), designator(args[1], "string-equal")
 		return asBool(a == b || py.Lower(a) == py.Lower(b))
 	})
-	def("string-downcase", 1, 1, func(_ *Machine, args []Value) Value { return py.Lower(designator(args[0], "string-downcase")) })
-	def("string-upcase", 1, 1, func(_ *Machine, args []Value) Value { return py.Upper(designator(args[0], "string-upcase")) })
+	def("string-downcase", 1, 1, func(m *Machine, args []Value) Value {
+		s := designator(args[0], "string-downcase")
+		m.charge(py.Len(s)) // pay for every character, like the list builtins
+		return py.Lower(s)
+	})
+	def("string-upcase", 1, 1, func(m *Machine, args []Value) Value {
+		s := designator(args[0], "string-upcase")
+		m.charge(py.Len(s))
+		return py.Upper(s)
+	})
 	def("string", 1, 1, func(_ *Machine, args []Value) Value { return designator(args[0], "string") })
 	def("concatenate", 1, variadic, func(m *Machine, args []Value) Value {
 		if args[0] != Value(Symbol("string")) {
@@ -687,7 +696,7 @@ func defineStrings() {
 		m.alloc(n)
 		return strings.Join(parts, "")
 	})
-	def("subseq", 2, 3, func(_ *Machine, args []Value) Value {
+	def("subseq", 2, 3, func(m *Machine, args []Value) Value {
 		bound := func(x Value) int {
 			switch i := x.(type) {
 			case int64:
@@ -717,13 +726,18 @@ func defineStrings() {
 		if start < 0 || start > n || end < start || end > n {
 			fail(RuntimeError, "subseq: index out of range")
 		}
+		m.charge(end - start) // pay for the slice that is copied out
 		if isText {
 			return string(runes[start:end])
 		}
 		return sublist(args[0], start, end)
 	})
-	def("string-trim", 2, 2, func(_ *Machine, args []Value) Value {
+	def("string-trim", 2, 2, func(m *Machine, args []Value) Value {
 		s := asString(args[1], "string-trim")
-		return strings.Trim(s, asString(args[0], "string-trim"))
+		cut := asString(args[0], "string-trim")
+		// strings.Trim tests each trimmed character against the whole cut set, so the worst case is
+		// the product: charge for it, or a rule could spend seconds of CPU inside this one "step".
+		m.charge(py.Len(s) * py.Len(cut))
+		return strings.Trim(s, cut)
 	})
 }
