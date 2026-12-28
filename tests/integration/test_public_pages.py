@@ -91,6 +91,25 @@ def test_the_policy_names_what_we_ask_google_and_microsoft_for(text):
     assert "access to your calendars and to your basic profile" in policy
 
 
+def test_the_policy_promises_google_what_it_wants_to_read_there(anon, text):
+    """Google looks for this sentence before it lets an app read anybody's calendar."""
+    assert re.search(r"5\.2 Information from Google\. Syllabix’s use and transfer to any other app of information received from Google APIs will adhere to the "
+                     r"Google API Services User Data Policy ?, including the Limited Use requirements\.", text("/privacy"))
+    assert ("Google API Services User Data Policy", "https://developers.google.com/terms/api-services-user-data-policy") in links(anon, "/privacy")
+
+
+@pytest.mark.parametrize("path, without_google", [("/signup", True), ("/login", False)])
+def test_whoever_can_make_an_account_reads_what_they_agree_to(anon, text, monkeypatch, path, without_google):
+    """“Continue with Google” on the login page makes accounts as well, and only the sign-up page said from which age. (The third place, after a login
+    with an address that waits: test_auth_flows.py)"""
+    agreement = "you agree to our Terms and Privacy Policy , and confirm you are at least 13."
+    assert (agreement in text(path)) == without_google
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "id")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "secret")
+    assert agreement in text(path) and text(path).count("at least 13") == 1
+    assert {("Terms", "/terms"), ("Privacy Policy", "/privacy")} <= set(links(anon, path))
+
+
 def test_the_policy_names_what_is_copied_from_microsoft_to_do(text, sql):
     policy = text("/privacy")
     assert todo_import.SCOPES.split() == ["User.Read", "Tasks.Read"]

@@ -148,6 +148,9 @@ was taken back. So the first rule is about looking.
     that couldn't be saved goes back, with a word why. Nobody has to read an error number.
 39. **Nothing stays behind.** Computers are shared. After logging out, no Back button shows that student's pages, and none brings a password
     back into its field. So browsers may only keep pages that are the same for everybody (`add_security_headers` in `backend/app.py`).
+40. **A person before a plan.** Whoever writes to Syllabix AI that they are in danger or can't go on isn't turned away and gets no plan, but a
+    warm answer, with an adult they trust, 988 and findahelpline.com in it. That comes before its scope and every coaching style (`IN_DANGER`
+    in `backend/ai.py`). And below the message field it always says that it can make mistakes.
 
 ## What is tested
 
@@ -172,6 +175,7 @@ was taken back. So the first rule is about looking.
 | 36 | `tests/integration/test_planner_api.py`, `tests/integration/test_revisions.py` for the history, `tests/integration/calendar/test_ai_calendar_outbox.py` for connected calendars |
 | 37, 38 | The suites in `tests/e2e/jsdom/`: for each page a server that is away, slow or says no |
 | 39 | `tests/integration/test_security.py`, and `tests/e2e/journey.e2e.js` presses the Back button |
+| 40 | `tests/unit/test_ai_payloads.py` for what it is told, `tests/integration/test_ai_chat.py` for the page. No test asks the real model |
 | 16, 26, 27 | `tests/e2e/settings.e2e.js` in a browser, at every size of the interface, and `tests/e2e/jsdom/settings.test.js` for every single control |
 
 How the levels plan a day is in `backend/energy.py`, and what is stored in `backend/energy_api.py`.

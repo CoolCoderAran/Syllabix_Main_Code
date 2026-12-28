@@ -9,7 +9,17 @@
 </div>
 {% endmacro %}
 
-{# Rendered only when a Google *sign-in* route exists (pass google_signin_url). #}
+{# What somebody who makes an account agrees to. It stands wherever that is possible, also where only Google can do it. #}
+{% macro agreement(lead='By creating an account') %}
+<p class="text-center text-xs leading-relaxed text-mute">
+    {{ lead }} you agree to our
+    <a href="/terms" target="_blank" rel="noopener" class="auth-link">Terms</a> and
+    <a href="/privacy" target="_blank" rel="noopener" class="auth-link">Privacy Policy</a>,
+    and confirm you are at least 13.
+</p>
+{% endmacro %}
+
+{# Rendered only when a Google *sign-in* route exists (pass google_signin_url). What {% call %} has in it stands below the button. #}
 {% macro google_button(url) %}
 {% if url %}
 <a href="{{ url }}" class="auth-btn auth-btn--ghost" data-google-signin>
@@ -21,6 +31,7 @@
     </svg>
     Continue with Google
 </a>
+{% if caller %}{{ caller() }}{% endif %}
 <div class="auth-divider" role="separator"><span>or</span></div>
 {% endif %}
 {% endmacro %}

@@ -1,5 +1,5 @@
 """What a server has to cope with: a database that is away for a while, a health check every few seconds, a start before
-the database is there, an engine that crashes. tests/smoke.py does the same with the real containers."""
+the database is there, an engine that crashes, a wrong number of proxies. tests/smoke.py does the same with the real containers."""
 import json
 import os
 import signal
@@ -15,6 +15,7 @@ import pytest
 import db
 import engine_client
 import health
+import throttle
 from support.sidecar import Sidecar
 from support.wire import Wire
 
@@ -139,6 +140,55 @@ def test_the_state_of_the_engine(anon, monkeypatch, engine_binary, tmp_path):
     assert state() == "down"
     monkeypatch.setenv("USE_GO_ENGINE", "0")
     assert state() == "off"
+
+
+# --------------------------------------------------------------------------- how many proxies are in front
+ADDRESSES = ["203.0.113.9", "198.51.100.7", "172.68.10.20", "10.201.5.6", "10.201.5.7"]
+
+
+@pytest.fixture
+def ask_from(app, monkeypatch, caplog):
+    """``ask_from(3, 1)``: requests with so many addresses in X-Forwarded-For arrive at a new process. Gives back what the log says."""
+    monkeypatch.setattr(throttle, "_fewest", None)
+
+    def ask(*counts):
+        for count in counts:
+            with app.test_request_context("/login", headers={"X-Forwarded-For": ", ".join(ADDRESSES[:count])} if count else {}):
+                throttle.client_ip()
+        assert not [address for address in ADDRESSES if address in caplog.text]             # it is nobody's business who they were
+        return [r.getMessage() for r in caplog.records if r.name == "syllabix.throttle"]
+    return ask
+
+
+@pytest.mark.parametrize("trusted, counts, said", [
+    ("1", [1, 3, 1], []),                                                       # it fits, and visitors who add addresses change nothing
+    ("1", [3, 3, 4, 3], ["Set it to 3"]), ("3", [1, 1], ["Set it to 1"]), ("0", [2], ["Set it to 2"]),
+    ("1", [5, 3, 3], ["Set it to 5", "Set it to 3"]),                           # the first one had added some
+    ("1", [2, 1, 2], ["Set it to 2", "TRUSTED_PROXY_COUNT=1 is right after all"]),
+    ("1", [0, 0], ["X-Forwarded-For is missing"]), ("1", [1, 0], []),           # (past the proxy, from the server itself)
+    ("1", [0, 3], ["X-Forwarded-For is missing", "Set it to 3"]), ("1", [0, 1, 0], ["X-Forwarded-For is missing", "TRUSTED_PROXY_COUNT=1 is right after all"]),
+    ("0", [0, 1, 0], []), ("0", [1, 0, 1], ["Set it to 1", "TRUSTED_PROXY_COUNT=0 is right after all"]),
+], ids=str)
+def test_the_log_says_if_the_number_of_proxies_is_wrong(ask_from, monkeypatch, trusted, counts, said):
+    monkeypatch.setenv("FLASK_ENV", "production")
+    monkeypatch.setenv("TRUSTED_PROXY_COUNT", trusted)
+    lines = ask_from(*counts)
+    assert len(lines) == len(said) and all(words in line for words, line in zip(said, lines)), lines
+
+
+def test_nobody_is_told_about_proxies_on_a_computer_of_their_own(ask_from):
+    assert ask_from(0, 3, 1) == []
+
+
+def test_one_login_is_enough_to_see_it(anon, ask_from, monkeypatch):
+    """That is what .env.example and the release checklist say."""
+    monkeypatch.setenv("FLASK_ENV", "production")
+    page = anon.get("/login").get_data(as_text=True)
+    assert ask_from() == []
+    token = page.split('name="csrf_token" value="')[1].split('"')[0]
+    r = anon.post("/login", data={"email": "owner@example.com", "password": "wrong", "csrf_token": token}, headers={"X-Forwarded-For": ", ".join(ADDRESSES[:3])})
+    assert r.status_code == 401
+    assert ask_from() == ["TRUSTED_PROXY_COUNT is 1, but X-Forwarded-For has 3 addresses. Set it to 3, or visitors use up each other's logins and sign-ups."]
 
 
 # --------------------------------------------------------------------------- start.sh

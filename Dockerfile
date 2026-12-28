@@ -10,7 +10,7 @@ COPY static ./static
 RUN npx tailwindcss --config tailwind.config.js --input frontend/landing-tailwind.src.css --output static/landing-tailwind.css --minify \
     && test -s static/landing-tailwind.css
 
-FROM golang:1.25-alpine AS engine
+FROM golang:1.27-alpine AS engine
 WORKDIR /src
 COPY engine-go/go.mod ./
 COPY engine-go/cmd ./cmd

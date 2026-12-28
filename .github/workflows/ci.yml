@@ -45,7 +45,7 @@ jobs:
           cache-dependency-path: requirements*.txt
       - uses: actions/setup-go@v7     # the tests compare the sidecar's answers with Python's
         with: &go
-          go-version-file: engine-go/go.mod
+          go-version: "1.27"            # the one in the Dockerfiles. go.mod has the oldest that will do
           cache-dependency-path: engine-go/go.mod
       - run: pip install -r requirements-dev.txt
       - name: Every migration on an empty database, then once more

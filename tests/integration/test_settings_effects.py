@@ -238,6 +238,7 @@ def test_what_syllabix_ai_may_not_see_is_not_sent(busy, use_ai, off):
             assert (mark in prompt) == (what not in off), (off, mark)
     assert ("Deadline pressure" in prompt) == (not {"tasks", "week"} & set(off))            # it is made of both
     assert ("has chosen not to show you" in prompt) == bool(off)
+    assert "Swim practice" not in prompt                                    # of events it only learns how full they make the week, also of those from Google
 
 
 def test_a_sentence_that_syllabix_ai_reads_has_no_courses_if_it_may_not_see_tasks(busy, use_ai):

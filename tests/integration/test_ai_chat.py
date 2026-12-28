@@ -49,6 +49,24 @@ def test_without_a_key_chat_is_a_clear_503_and_spends_nothing(client, sql):
     assert client.get("/api/ai/threads").get_json()["threads"] == []
 
 
+# --------------------------------------------------------------------------- it can be wrong, and somebody may need more than a plan
+def test_the_page_says_that_the_answers_can_be_wrong(client, start_demo, use_ai):
+    use_ai()
+    for browser in (client, start_demo()):
+        page = browser.get("/ai").get_data(as_text=True)
+        [note] = re.findall(r'<p [^>]*id="mistakesNote"[^>]*>(.*?)</p>', page)
+        assert note == "Syllabix AI can make mistakes. Check important dates." and 'aria-describedby="inputNote mistakesNote"' in page
+
+
+@pytest.mark.parametrize("address", ["/api/ai/chat", "/api/ai/chat/stream"])
+def test_help_for_a_student_in_danger_is_part_of_every_question(client, use_ai, address):
+    answer = completion(parsed=ai.TerraReply(message="I’m glad you told me. You can call or text 988.", suggested_actions=[], proposed_schedule=[], proposed_tasks=None))
+    fake = use_ai(answer, stream_events=[], stream_final=answer)
+    r = client.post(address, json={"query": "I can’t do this any more"})
+    assert r.status_code == 200 and "call or text 988" in r.get_data(as_text=True)
+    assert [call["messages"][0]["content"].count(ai.IN_DANGER) for call in fake.calls] == [1]
+
+
 # --------------------------------------------------------------------------- persistence + privacy
 def test_history_persists_and_follows_the_student_across_devices(client, use_ai, sql):
     task_id = client.post("/planner/add", json={"title": "Essay", "estimated_minutes": 120}).get_json()["task"]["id"]
