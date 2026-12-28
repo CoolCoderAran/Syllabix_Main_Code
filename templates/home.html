@@ -8,8 +8,8 @@
     <meta name="description" content="Syllabix reads your assignments, finds the hours between classes and commitments, and schedules the work before each deadline. For high school and college, at no cost.">
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="Syllabix">
-    <meta property="og:title" content="Every assignment has a due date. None has a start time.">
-    <meta property="og:description" content="Syllabix schedules the work before each deadline. For high school and college, at no cost.">
+    <meta property="og:title" content="Every assignment has a deadline. None have a proactive plan.">
+    <meta property="og:description" content="Syllabix schedules the work before each deadline. No credit card. No subscription.">
     <meta property="og:image" content="{{ url_for('static', filename='pictures/share.png', _external=True) }}">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="theme-color" content="#09090B">
@@ -223,12 +223,12 @@
                 <h2 class="lp-h2">Questions</h2>
                 <div class="lp-questions">
                     {% for picked, question, answer in [
-                        (true, 'What does Syllabix cost?', 'Nothing. There is no paid version and no advertising, and no credit card is requested.' ~ (' The only limit concerns Syllabix AI: 50 requests a day, because each one costs us money.' if ai_configured else '')),
-                        (true, 'Does it complete assignments?', 'No. It determines when the work will be done. The work remains yours.'),
-                        (true, 'Must I enter my class schedule by hand?', 'No. Connect ' ~ synced | join(', ') ~ ' or add the link of a calendar, and your classes appear.' ~ (' A syllabus can be uploaded as a PDF.' if ai_configured else '')),
-                        (true, 'What if I disagree with the plan?', 'Move a block, set a rule, or undo the plan. Nothing is scheduled unless you ask for it, and your own events are never moved.'),
+                        (true, 'What does Syllabix cost?', 'The Base Tier is fully free, with additional paid tiers' ~ (' On free tier, the only limit concerns Syllabix AI: 50 requests a day, because each one costs us money, as well as one hour of voice prompts a month.' if ai_configured else '')),
+                        (true, 'Does it complete assignments?', 'No. It determines when the work will be done and optimizes your schedule. The work remains yours to complete.'),
+                        (true, 'Do I have to enter my class schedule by hand?', 'No. Connect ' ~ synced | join(', ') ~ ' or add the link of a calendar, and your classes appear.' ~ (' A syllabus or schedule can also be uploaded as a PDF.' if ai_configured else '')),
+                        (true, 'What if I disagree with or change the plan?', 'Move a block, set a rule, or undo the plan. Nothing is scheduled unless you ask for it, and your own events are never automatically moved.'),
                         (true, 'How is my data used?', 'To run your planner. It is not sold, and there are no advertisements or tracking scripts. The source code is public, so this can be verified.'),
-                        (true, 'Does it work on a phone?', 'Yes, in the browser or installed as an app. Every device shows the same plan.'),
+                        (true, 'Does it work on a phone?', 'Yes, in the browser or installed as an app. Every device has the same plans and same data.'),
                     ] if picked %}
                     <details{% if loop.first %} open{% endif %}>
                         <summary>{{ question }}{{ icon('chevron-down') }}</summary>
