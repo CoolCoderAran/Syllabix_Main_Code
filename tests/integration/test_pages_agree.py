@@ -183,7 +183,7 @@ def test_the_study_hours_of_a_day_are_the_same_for_every_page_and_every_plan(stu
     assert [(w["date"], w["start"], w["end"]) for w in stats["focus_windows"] if w["date"] != day(0).isoformat()] == [(day(2).isoformat(), "10:00 AM", "5:00 PM")]
     assert abs(stats["focus_free_minutes"] - (left_today + 420)) <= 6
 
-    plan = student.post("/api/intelligence/rebalance", json={"horizon_days": 7}).get_json()["options"][0]         # Rebalance week
+    plan = student.post("/api/intelligence/rebalance", json={"horizon_days": 7}).get_json()["options"][0]         # “Plan my week”
     assert [d["capacity_minutes"] for d in plan["day_metrics"]][1:] == [sum(end - start for start, end in hours[n]) for n in range(1, 7)]
     for block in plan["blocks"]:
         begins, ends = (int(block[key][:2]) * 60 + int(block[key][3:]) for key in ("start_time", "end_time"))

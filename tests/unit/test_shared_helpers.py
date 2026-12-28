@@ -11,6 +11,7 @@ from flask import Flask
 import api
 import auth
 import planner_view
+import rebalance
 import scheduling_data
 import settings_store
 import throttle
@@ -107,3 +108,9 @@ def test_a_refusal_says_when_to_come_back():
     ("Study: Essay (2/3)", "Paper", None, "Study: Paper (2/3)"), ("Study: Set (1/2)", "Set (1/2)", None, "Study: Set (1/2)"), ("Study: Essay", r"\1 \g<0>", "Essay", r"Study: \1 \g<0>")])
 def test_a_study_block_is_called_after_its_task(title, name, former, now):
     assert scheduling_data.called_after(title, name, former) == now
+
+
+@pytest.mark.parametrize("changes, words", [((1, 0, 0, 0), "1 new study block"), ((30, 6, 3, 1), "30 new study blocks, 6 moved, 3 removed, 1 unchanged"),
+                                            ((0, 4, 2, 2), "4 study blocks moved, 2 removed, 2 unchanged"), ((0, 0, 1, 5), "1 study block removed, 5 unchanged")])
+def test_a_plan_says_what_it_changed(changes, words):
+    assert rebalance._in_words(*changes) == words

@@ -98,7 +98,7 @@ def _remaining_event_minutes(week, now_min):
 _PACING = {
     ("over", "finals_crunch"): "You’re over capacity for the next 72 hours. Cut or defer anything that isn’t on an exam path, and front-load your hardest task tonight.",
     ("over", "daily_flow"):    "More is due in 72 hours than you have time for. Split the biggest task and move your lowest-priority work past the deadlines.",
-    ("over", "balanced"):      "The next 72 hours are overloaded. Move something rather than trading away sleep or recovery time. “Rebalance week” can spread it out.",
+    ("over", "balanced"):      "The next 72 hours are overloaded. Move something rather than trading away sleep or recovery time. “Plan my week” can spread it out.",
     ("tight", "finals_crunch"): "It’s tight but doable. Work the highest-weight task first, in 50-minute blocks, and keep your last hour before sleep clear.",
     ("tight", "daily_flow"):   "Tight, but you can keep your rhythm. Do one deadline task before dinner so tomorrow doesn’t start behind.",
     ("tight", "balanced"):     "Tight but manageable. Keep your recovery block today and do the deadline work in focused sprints around it.",

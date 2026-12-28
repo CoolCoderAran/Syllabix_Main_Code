@@ -8,7 +8,7 @@ or skipped, once a week, and only if there is something to see. It praises or ke
 missed, and a quiet week is just a quiet week. The page counts a sample semester like every other page, but nobody is asked to
 look back at a week of nothing else.
 
-Moving and archiving are revisions like a Rebalance, so they can be undone right away or later.
+Moving and archiving are revisions like a plan for the week, so they can be undone right away or later.
 """
 from datetime import datetime, timedelta, timezone
 

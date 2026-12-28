@@ -17,6 +17,10 @@ async function sample(page, label) {
   const plan = () => page.locator("#demo").innerText(), rows = page.locator("#demo li.sp-row");
   await page.waitForFunction(() => document.querySelectorAll("#demo li.sp-row").length === 6 && /98%/.test(document.querySelector("#demo").innerText));
   check(`${label}: the sample plans a week by itself`, /CHANCE TO FINISH ON TIME/i.test(await plan()) && /5 tasks became 14 subtasks/.test(await plan()), await plan());
+  await page.getByRole("button", { name: "Plan it again" }).click();
+  await page.waitForFunction(() => /Planning…/.test(document.querySelector("#demo").innerText));
+  await page.waitForFunction(() => document.querySelectorAll("#demo li.sp-row").length === 6 && !/Planning…/.test(document.querySelector("#demo").innerText));
+  check(`${label}: ...once more, if somebody asks`, /98%/.test(await plan()) && await rows.count() === 6, await plan());
   await page.getByRole("button", { name: "Voice Brain-Dump" }).click();
   await page.waitForFunction(() => /94%/.test(document.querySelector("#demo").innerText));
   check(`${label}: ...and another one`, await rows.count() === 6 && /Practice until 6 PM daily/.test(await plan()), await plan());
@@ -55,7 +59,7 @@ async function menu(page, label) {
   const state = async () => [await list.isVisible(), await button.getAttribute("aria-expanded")].join();
   const closed = await state();
   await button.click();
-  check(`${label}: the menu opens`, closed === "false,false" && await state() === "true,true" && await list.getByText("How It Works").isVisible(), await state());
+  check(`${label}: the menu opens`, closed === "false,false" && await state() === "true,true" && await list.getByText("How it works", { exact: true }).isVisible(), await state());
   await page.keyboard.press("Escape");
   check(`${label}: Escape closes it and goes back to its button`, await state() === "false,false" && await button.evaluate(b => b === document.activeElement), await state());
   await button.click();

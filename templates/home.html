@@ -5,8 +5,8 @@
     <meta charset="UTF-8">
     {% include 'partials/head_icons.html' %}
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Syllabix — Your syllabus, simulated and scheduled in seconds</title>
-    <meta name="description" content="Syllabix turns chaotic coursework into an adaptive, burnout-proof weekly schedule. Try the live sandbox, no sign-up needed.">
+    <title>Syllabix — Turn your homework into a plan for the week</title>
+    <meta name="description" content="Add what’s due and when you’re busy, and Syllabix plans your week around it. See an example, no sign-up needed.">
     <meta name="theme-color" content="#09090B">
     <meta name="color-scheme" content="dark">
 
@@ -34,7 +34,7 @@
     <main>
 
         <!-- ==================================================================
-             2. HERO + LIVE SANDBOX
+             2. HERO + EXAMPLE
              ================================================================== -->
         <section class="relative overflow-hidden">
             <div class="sp-glow" aria-hidden="true"></div>
@@ -43,10 +43,10 @@
             <div class="relative mx-auto max-w-[75rem] px-4 pt-12 sm:px-6 sm:pt-16">
                 <div class="mx-auto max-w-4xl text-center">
                     <h1 class="text-balance text-[2.5rem] font-bold leading-[1.05] sm:text-6xl lg:text-[4rem]">
-                        Your syllabus, simulated and scheduled in seconds.
+                        Turn your homework into a plan for the week.
                     </h1>
                     <p class="mx-auto mt-5 max-w-xl text-base leading-relaxed text-mute sm:text-lg">
-                        Syllabix turns chaotic coursework into an adaptive, burnout-proof schedule. When your week changes, one click plans it again.
+                        Add what’s due and when you’re busy, and Syllabix finds the time to study. When your week changes, one click plans it again.
                     </p>
 
                     <div class="mt-8 flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center">
@@ -58,21 +58,21 @@
                         {% if demo_enabled() %}
                         {% include 'partials/demo_button.html' %}
                         {% else %}
-                        <a href="#demo" class="{{ demo_class }}">Explore Live Demo</a>
+                        <a href="#demo" class="{{ demo_class }}">See an example</a>
                         {% endif %}
                     </div>
                     <p class="mt-4 text-xs text-mute">Free forever for basic use. No credit card required.</p>
                 </div>
 
-                <!-- ---------- Interactive sandbox ---------- -->
+                <!-- ---------- The example: fixed samples, nothing can be typed (static/landing-home.js) ---------- -->
                 <div id="demo" class="relative mt-12 scroll-mt-6 pb-6 sm:mt-16" x-data="sandbox">
                     <div class="sp-window overflow-hidden rounded-2xl border border-hair bg-panel"
                          :class="running && 'sp-thinking'">
 
                         <!-- title bar -->
                         <div class="flex items-center justify-between border-b border-hair px-4 py-2.5 sm:px-5">
-                            <p class="text-xs font-medium text-fg">Live sandbox</p>
-                            <p class="hidden text-xs text-mute sm:block">Runs in your browser. Sample data, nothing is saved.</p>
+                            <p class="text-xs font-medium text-fg">Example</p>
+                            <p class="hidden text-xs text-mute sm:block">Made-up homework. Nothing is saved.</p>
                         </div>
 
                         <div class="grid lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
@@ -80,7 +80,7 @@
                             <!-- LEFT: raw input -->
                             <div class="flex flex-col border-b border-hair p-4 sm:p-5 lg:border-b-0 lg:border-r">
                                 <div class="flex items-center justify-between gap-3">
-                                    <h2 class="text-sm font-semibold tracking-tight">Raw Course Input</h2>
+                                    <h2 class="text-sm font-semibold tracking-tight">What you tell Syllabix</h2>
                                     <p class="flex items-center gap-1.5 text-xs text-mute">
                                         <span x-show="!current.voice" class="inline-flex"><svg class="h-3.5 w-3.5" aria-hidden="true" focusable="false"><use href="#i-file-text"/></svg></span>
                                         <span x-show="current.voice" class="inline-flex"><svg class="h-3.5 w-3.5" aria-hidden="true" focusable="false"><use href="#i-mic"/></svg></span>
@@ -120,7 +120,7 @@
                                         </template>
                                     </div>
                                     <div class="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-                                        <dt class="w-full text-xs text-mute sm:w-auto sm:min-w-[84px]">Constraints</dt>
+                                        <dt class="w-full text-xs text-mute sm:w-auto sm:min-w-[84px]">Busy times</dt>
                                         <template x-for="c in current.constraints" :key="c">
                                             <dd class="rounded-full border border-dashed border-white/15 px-2.5 py-1 text-xs text-zinc-300" x-text="c"></dd>
                                         </template>
@@ -131,14 +131,14 @@
                                         class="mt-5 inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-accent px-5 text-sm font-semibold text-white shadow-[0_10px_30px_-10px_rgba(99,102,241,0.8)] transition-colors hover:bg-indigo-600 disabled:cursor-wait disabled:opacity-90 sm:w-auto sm:self-start lg:mt-auto">
                                     <span x-show="!running" class="inline-flex"><svg class="h-4 w-4" aria-hidden="true" focusable="false"><use href="#i-zap"/></svg></span>
                                     <span x-show="running" x-cloak class="sp-spinner" aria-hidden="true"></span>
-                                    <span x-text="running ? 'Reasoning' : 'Simulate & Schedule'"></span>
+                                    <span x-text="running ? 'Planning…' : 'Plan it again'"></span>
                                 </button>
                             </div>
 
                             <!-- RIGHT: output -->
                             <div class="flex flex-col p-4 sm:p-5" aria-live="polite">
                                 <div class="flex items-center justify-between gap-3">
-                                    <h2 class="text-sm font-semibold tracking-tight">Syllabix Output</h2>
+                                    <h2 class="text-sm font-semibold tracking-tight">What you get</h2>
                                     <p class="text-xs text-mute">This week</p>
                                 </div>
 
@@ -184,7 +184,7 @@
                                     <p x-show="!running" class="text-zinc-300" x-text="current.summary"></p>
                                     <p x-show="running" x-cloak class="flex items-center gap-2 text-mute">
                                         <span class="sp-dot"></span>
-                                        <span x-text="'Reasoning over ' + current.deadlines.length + ' deadlines'"></span>
+                                        <span x-text="'Finding time for ' + current.deadlines.length + ' deadlines'"></span>
                                     </p>
                                 </div>
 
@@ -211,10 +211,10 @@
                                             </div>
                                         </li>
                                     </template>
-                                    <li class="px-1 pt-1 text-xs text-mute" x-text="'+ ' + current.more + ' more blocks placed around your constraints'"></li>
+                                    <li class="px-1 pt-1 text-xs text-mute" x-text="'+ ' + current.more + ' more blocks placed around your busy times'"></li>
                                 </ul>
 
-                                <!-- skeleton while reasoning -->
+                                <!-- skeleton while planning -->
                                 <div x-show="running" x-cloak class="mt-3 space-y-1.5" aria-hidden="true">
                                     <template x-for="n in 6" :key="n">
                                         <div class="sp-skel h-[58px]"></div>
@@ -225,7 +225,7 @@
                     </div>
 
                     <p class="mt-4 text-center text-xs text-mute">
-                        Sample plans for illustration. Yours is built from your own tasks and calendar.
+                        This is only an example. Yours is made from your own tasks and calendar.
                     </p>
                 </div>
             </div>
@@ -237,15 +237,15 @@
         <section id="engine" class="px-4 py-24 sm:px-6 sm:py-32">
             <div class="mx-auto max-w-6xl">
                 <div class="max-w-2xl">
-                    <h2 class="text-balance text-3xl font-bold leading-tight sm:text-5xl">The Autonomous Academic Engine</h2>
+                    <h2 class="text-balance text-3xl font-bold leading-tight sm:text-5xl">What Syllabix does for you</h2>
                     <p class="mt-4 text-base leading-relaxed text-mute sm:text-lg">
-                        Three systems work behind every plan, so you spend your week studying instead of rearranging it.
+                        Three things it takes care of, so you spend your week studying instead of rearranging it.
                     </p>
                 </div>
 
                 <div class="mt-12 grid gap-4 sm:mt-16 md:grid-cols-2 lg:grid-cols-3">
 
-                    <!-- Card 1: ingestion -->
+                    <!-- Card 1: syllabus, list or voice -->
                     <article class="flex flex-col overflow-hidden rounded-[20px] border border-hair bg-panel">
                         <div class="flex flex-1 p-4 sm:p-5" aria-hidden="true">
                             <div class="flex w-full flex-col justify-center rounded-xl border border-hair bg-ink/70 p-3.5">
@@ -294,14 +294,14 @@
                             </div>
                         </div>
                         <div class="border-t border-hair p-5 sm:p-6">
-                            <h3 class="text-lg font-semibold">Drop Anything Ingestion</h3>
+                            <h3 class="text-lg font-semibold">Type it, say it or upload it</h3>
                             <p class="mt-2 text-sm leading-relaxed text-mute">
-                                A syllabus PDF, a pasted list or a voice ramble becomes dated, prioritized tasks in one step.
+                                A syllabus PDF, a pasted list or a voice ramble becomes tasks with due dates and priorities, in one step.
                             </p>
                         </div>
                     </article>
 
-                    <!-- Card 2: velocity -->
+                    <!-- Card 2: how long things take -->
                     <article class="flex flex-col overflow-hidden rounded-[20px] border border-hair bg-panel">
                         <div class="flex flex-1 p-4 sm:p-5" aria-hidden="true">
                             <div class="w-full rounded-xl border border-hair bg-ink/70 p-3.5">
@@ -350,9 +350,9 @@
                             </div>
                         </div>
                         <div class="border-t border-hair p-5 sm:p-6">
-                            <h3 class="text-lg font-semibold">Burnout &amp; Velocity Simulation</h3>
+                            <h3 class="text-lg font-semibold">Learns how long your work really takes</h3>
                             <p class="mt-2 text-sm leading-relaxed text-mute">
-                                It compares your estimates with how fast you actually work, and adds slack before you fall behind.
+                                It compares your guesses with how long things really took, and leaves more time before you fall behind.
                             </p>
                         </div>
                     </article>
@@ -418,9 +418,9 @@
                             </div>
                         </div>
                         <div class="border-t border-hair p-5 sm:p-6">
-                            <h3 class="text-lg font-semibold">Syllabix AI Co-Pilot</h3>
+                            <h3 class="text-lg font-semibold">Helps when you run late</h3>
                             <p class="mt-2 text-sm leading-relaxed text-mute">
-                                When a block runs long, AI offers a better slot, so one late night doesn&rsquo;t wreck tomorrow.
+                                When something runs long, Syllabix offers a better time for the rest, so one late night doesn&rsquo;t wreck tomorrow.
                             </p>
                         </div>
                     </article>
@@ -438,13 +438,13 @@
                 <ol class="mt-12 grid gap-10 md:grid-cols-3 md:gap-8">
                     <li>
                         <span class="flex h-8 w-8 items-center justify-center rounded-full border border-hair text-sm font-semibold text-fg">1</span>
-                        <h3 class="mt-4 text-lg font-semibold">Drop in your coursework</h3>
-                        <p class="mt-2 text-sm leading-relaxed text-mute">Paste a syllabus or type a quick list. Syllabix pulls out every deadline and the limits on your time.</p>
+                        <h3 class="mt-4 text-lg font-semibold">Add your homework</h3>
+                        <p class="mt-2 text-sm leading-relaxed text-mute">Type it the way you&rsquo;d say it, or upload your syllabus. Syllabix finds the due dates.</p>
                     </li>
                     <li>
                         <span class="flex h-8 w-8 items-center justify-center rounded-full border border-hair text-sm font-semibold text-fg">2</span>
-                        <h3 class="mt-4 text-lg font-semibold">Simulate the week</h3>
-                        <p class="mt-2 text-sm leading-relaxed text-mute">Big tasks are split into subtasks, placed around your calendar and a daily study cap, and scored for deadline risk.</p>
+                        <h3 class="mt-4 text-lg font-semibold">Get your plan</h3>
+                        <p class="mt-2 text-sm leading-relaxed text-mute">Big tasks are split into study blocks and placed around your calendar. You also see which deadlines are tight.</p>
                     </li>
                     <li>
                         <span class="flex h-8 w-8 items-center justify-center rounded-full border border-hair text-sm font-semibold text-fg">3</span>

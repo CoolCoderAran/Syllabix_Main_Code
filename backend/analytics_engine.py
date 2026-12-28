@@ -13,7 +13,7 @@ Definitions (shown to students, so kept simple and honest):
 * **Estimate accuracy**: for top-level tasks completed in the range with an estimate and
   focus time, ``min(actual, estimate) / max(actual, estimate)`` averaged (1.25x or 0.8x both
   score 80%). "Calibrated" uses Syllabix's learned velocity instead of the raw estimate.
-* **What's coming up**: the minutes that Rebalance week plans for what is due next (the estimate, corrected by the learned
+* **What's coming up**: the minutes that “Plan my week” plans for what is due next (the estimate, corrected by the learned
   velocity, minus what is done), and how many of them have a study block before the deadline, one after it, or none.
 * **Energy curve**: per start hour, the telemetry engine's score (completed vs abandoned,
   active vs paused). The peak window is the best 2 consecutive hours with data.
@@ -345,7 +345,7 @@ def goal_pacing(done_minutes, daily_minutes, today, first, work_days=range(7), s
 
 def coming_up(specs, blocks, tasks, root_of, now, limit, use_24h=False):
     """What is due in the next seven days, how long it still takes, and whether that is planned in time. ``specs`` and ``blocks`` are
-    what Rebalance week works with (scheduling_data.load_inputs), ``tasks`` the top-level tasks to look at, ``root_of``: the task that
+    what “Plan my week” works with (scheduling_data.load_inputs), ``tasks`` the top-level tasks to look at, ``root_of``: the task that
     a step belongs to. If nothing is due that soon, it is about what is due next."""
     today, ids, still_open = now.date(), {t.id for t in tasks}, {t.id: t for t in tasks if t.completed_at is None}
     planned = [(tid, start.astimezone(now.tzinfo), end, (end - start).total_seconds() / 60) for tid, start, end in blocks]

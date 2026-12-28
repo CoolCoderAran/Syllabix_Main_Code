@@ -28,7 +28,7 @@ The commands are for Docker Compose; for Render see the notes in [README.md](REA
 - [ ] **8. Back up, then release:** `git pull && docker compose up -d --build`. The schema is brought up to date before the first
       request. If that fails, it is rolled back and the site doesn't start: go back to the last version (step 10) and read the log.
 - [ ] **9. Look at it:** `curl -s localhost:8000/healthz` says `{"database":"up","engine":"up","status":"ok"}`. Sign up with a new address,
-      add a task, press “Rebalance week”, pick a level under "Energy today?" and undo it, start a focus session. Say a task into the
+      add a task, press “Plan my week”, pick a level under "Energy today?" and undo it, start a focus session. Say a task into the
       microphone, also on a phone: the tests only have a stand-in for speech recognition. In a private window: "Try Live Demo",
       then "Exit Demo".
       **The app,** on an Android phone and an iPhone: open the site, scroll down, tap something and stay for half a minute, until the card

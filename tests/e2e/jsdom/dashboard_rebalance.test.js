@@ -1,4 +1,4 @@
-/* Dashboard "Rebalance week" button: the real dashboard.js in jsdom against real rendered pages and the
+/* Dashboard "Plan my week" button: the real dashboard.js in jsdom against real rendered pages and the
  * real recorded rebalance responses.   pytest tests/e2e -k jsdom   (needs: npm ci --prefix tests/e2e)        */
 const { JSDOM, VirtualConsole } = require("jsdom");
 const fs = require("fs"), path = require("path");
@@ -56,7 +56,7 @@ const studyTitles = (w) => [...w.document.querySelectorAll(".tl-event strong")].
     ok("no study blocks before", studyTitles(w).length === 0);
     btn.click();
     ok("button disabled + busy while running", btn.disabled && btn.getAttribute("aria-busy") === "true");
-    ok("status says it's working", /Rebalancing/.test(status(w).textContent));
+    ok("status says it's working", /Planning your week/.test(status(w).textContent));
     await until(() => !btn.disabled);
     const seq = w.__calls.map(c => `${c.method} ${c.url}`);
     ok("calls the existing routes in order, then re-fetches the page", JSON.stringify(seq) === JSON.stringify(
@@ -94,7 +94,7 @@ const studyTitles = (w) => [...w.document.querySelectorAll(".tl-event strong")].
     const w = load({ ...happy, "POST /api/intelligence/rebalance/apply": (j) => j({ error: "stale", code: "PLAN_STALE" }, 409) });
     const btn = w.document.getElementById("rebalanceBtn");
     btn.click(); await until(() => !btn.disabled);
-    ok("stale plan: tells the student to try again", status(w).classList.contains("is-error") && /Press “Rebalance week” again/.test(status(w).textContent));
+    ok("stale plan: tells the student to try again", status(w).classList.contains("is-error") && /Press “Plan my week” again/.test(status(w).textContent));
   }
   {
     const odd = load({ ...happy, "POST /api/intelligence/rebalance": () => ({ ok: false, status: 502, json: async () => JSON.parse("<html>") }) });
@@ -337,7 +337,7 @@ const studyTitles = (w) => [...w.document.querySelectorAll(".tl-event strong")].
     ok("voice: a browser that can't listen says so", b.mic.classList.contains("is-unsupported") && b.mic.getAttribute("aria-pressed") === "false" && /isn’t supported in this browser/.test(b.said()), b.said());
   }
 
-  /* ===== Rebalance: why each block is there, and Undo ===== */
+  /* ===== Plan my week: why each block is there, and Undo ===== */
   {
     const w = load(happy), d = w.document, btn = d.getElementById("rebalanceBtn");
     btn.click(); await until(() => !btn.disabled);

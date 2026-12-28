@@ -114,11 +114,11 @@
                 <div class="dict-field">
                     <label class="sr-only" for="dictInput">Tell Syllabix what to plan</label>
                     <input id="dictInput" type="text" autocomplete="off" spellcheck="false" maxlength="500" aria-describedby="dictLine"
-                           placeholder="Say or type a task: “Chem lab report p1 tomorrow”">
+                           placeholder="Say or type a task: “Chem lab report due tomorrow”">
                     <!-- What is understood so far, or what can be written. Only what happened in the end is read out. -->
                     <div class="dict-line" id="dictLine">
                         <span class="live-dot" aria-hidden="true"></span>
-                        <span id="dictHint">“fri 5pm #bio 45m” <span class="wide-only">sets day, time, course and length</span><span class="slim-only">works too</span></span>
+                        <span id="dictHint"><span class="wide-only">Shortcut: </span>“fri 5pm #bio 45m” <span class="wide-only">sets day, time, course and length</span><span class="slim-only">works too</span></span>
                         <b id="dictName"></b><span id="dictFacts"></span>
                         <span id="dictTranscript" data-slot="transcript" role="status"></span>
                     </div>
@@ -186,7 +186,7 @@
                     <div class="section-actions">
                         <p class="rebalance-status" id="rebalanceStatus" role="status" aria-live="polite"></p>
                         <button type="button" class="btn btn-primary btn-lg" id="rebalanceBtn" data-action="rebalance-week">
-                            {{ icon('scale') }} Rebalance week
+                            {{ icon('calendar-check') }} Plan my week
                         </button>
                     </div>
                 </div>

@@ -21,7 +21,7 @@ from calendar_engine import after_local_change
 from revisions import RevisionRecorder
 from scheduling_data import (STUDY_BLOCK_SOURCES, VISIBLE_EVENT_SQL, blocks_fingerprint, event_span,
                              study_blocks_since)
-from timezones import user_zone, utc_text
+from timezones import count, user_zone, utc_text
 
 NEW_BLOCK_SOURCE = "ai"   # this repo's source tag for AI-scheduled blocks
 
@@ -44,7 +44,7 @@ def _busy_now(conn, user_id, lo, hi, tz):
 
 
 def apply_option(conn, user_id, option, *, fingerprint=None, fingerprint_since=None, now=None,
-                 kind="rebalance", verb="Rebalanced"):
+                 kind="rebalance", verb="Planned"):
     """Write ``option['blocks']`` as study blocks. Returns a summary dict.
 
     Raises StalePlanError if, since the preview: the study blocks changed (``fingerprint``
@@ -110,10 +110,17 @@ def apply_option(conn, user_id, option, *, fingerprint=None, fingerprint_since=N
         changes += zip_longest(old, new)
     created, removed = sum(o is None for o, _b in changes), sum(b is None for _o, b in changes)
     moved = len(changes) - created - removed
-    facts = [f"{n} {word}" for n, word in ((created, "new"), (moved, "moved"), (removed, "removed"), (kept, "unchanged")) if n]
-    summary = f"{verb} ({option.get('label', 'plan')}): {', '.join(facts) if changes else 'everything stays where it is'}"
+    what = _in_words(created, moved, removed, kept) if changes else "everything stays where it is"
+    summary = f"{verb} ({option.get('label', 'plan')}): {what}"
     return {"created": created, "moved": moved, "removed": removed, "kept": kept, "summary": summary,
             **write_changes(conn, user_id, changes, kind, summary)}
+
+
+def _in_words(created, moved, removed, kept):
+    """What a plan changes. The first number says of what: "9 new study blocks, 2 moved" or "4 study blocks moved, 2 unchanged"."""
+    first, *rest = [(n, word) for n, word in ((created, "new"), (moved, "moved"), (removed, "removed"), (kept, "unchanged")) if n]
+    first = count(created, "new study block") if created else f"{count(first[0], 'study block')} {first[1]}"
+    return ", ".join([first, *(f"{n} {word}" for n, word in rest)])
 
 
 def check_tasks(conn, user_id, blocks):

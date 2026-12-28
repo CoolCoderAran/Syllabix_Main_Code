@@ -2,7 +2,7 @@
  * Everything here is progressive enhancement: with JavaScript off, the page still
  * renders today's schedule and every task checkbox still works (plain form POSTs).
  *
- * document "sp:rebalance-week" is fired by the Rebalance week button before it runs the MCTS rebalance
+ * document "sp:rebalance-week" is fired by the “Plan my week” button before it runs the MCTS rebalance
  * (/api/intelligence/rebalance + /apply); a handler that calls preventDefault() takes over instead.
  */
 (function () {
@@ -215,7 +215,7 @@
     send.addEventListener("click", addFromBar);
     input.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); addFromBar(); } });
 
-    /* ------------------------------------------------ Rebalance week
+    /* ------------------------------------------------ Plan my week
        Runs the existing MCTS engine: POST /api/intelligence/rebalance builds a 7-day plan
        (stored server-side as a proposal), POST /api/intelligence/rebalance/apply saves its
        recommended option as one undoable revision, then the 7-day schedule is re-rendered
@@ -309,7 +309,7 @@
         rebalance.disabled = true;
         rebalance.setAttribute("aria-busy", "true");
         $("#schedule").setAttribute("aria-busy", "true");
-        setRebalanceStatus("Rebalancing your week…", "");
+        setRebalanceStatus("Planning your week…", "");
         try {
             var plan = await postJSON("/api/intelligence/rebalance", { horizon_days: REBALANCE_HORIZON_DAYS });
             if (plan.empty) {
@@ -329,7 +329,7 @@
             });
         } catch (err) {
             var message = err.message || "Couldn’t reach the server. Check your connection.";
-            if (err.code === "PLAN_STALE") message = "Your schedule changed while planning. Press “Rebalance week” again.";
+            if (err.code === "PLAN_STALE") message = "Your schedule changed while planning. Press “Plan my week” again.";
             setRebalanceStatus(message, "error");
         } finally {
             rebalance.disabled = false;

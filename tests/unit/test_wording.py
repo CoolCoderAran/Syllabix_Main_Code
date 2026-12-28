@@ -11,7 +11,9 @@ APOSTROPHE = r"[A-Za-z]'(t|s|re|ve|ll|d|m)\b"
 RULES = {
     "Syllabix AI is the chat and what uses the language model, Syllabix everything else": r"Syllabix Intelligence|\bTerra\b|[Aa]ctive Lisp",
     "log in, log out": r"\b[Ss]ign(ed|ing)?[ -](in|out)\b",
-    "buttons are written like sentences": r"Rebalance Week|Rescue My Week|Start Focus|Mark Done",
+    "buttons are written like sentences": r"Plan My Week|Rescue My Week|Start Focus|Mark Done",
+    "Plan my week, not Rebalance week": r"\b[Rr]ebalanc",
+    "demo is the app with a made-up semester, example the box on the landing page": r"[Ss]andbox(?!ed)|[Ss]ample plan|[Ii]nteractive [Dd]emo",
     "time zone": r"\b[Tt]imezones?\b",
     "done, not done": r"[Mm]ark(ed)?( as)? (in)?complete",
     "course": r"\b[Ss]ubjects?\b",
@@ -81,7 +83,7 @@ def seen():
 def test_all_of_them_are_read(seen):
     texts = " | ".join(text for _name, text in seen)
     assert len(seen) > 2500
-    for text in ("Rebalance week", "Couldn’t add “", "Password updated. Other devices were logged out.", "Your unique name in Syllabix. It can’t be changed."):
+    for text in ("Plan my week", "Couldn’t add “", "Password updated. Other devices were logged out.", "Your unique name in Syllabix. It can’t be changed."):
         assert text in texts, text
 
 

@@ -297,7 +297,7 @@ def rebalance_apply(user_id):
     except rebalance.StalePlanError as exc:
         conn.rollback()
         log_request(user_id, "rebalance_apply", "stale", error_code="PLAN_STALE", latency_ms=timer.ms)
-        return api_error(str(exc) + " Re-run Rebalance to get a fresh plan.", "PLAN_STALE", 409,
+        return api_error(str(exc) + " Plan again to get a fresh one.", "PLAN_STALE", 409,
                          details=exc.details)
     conn.commit()
     _push_if(user_id, summary.pop("needs_push"))
