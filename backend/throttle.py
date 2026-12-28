@@ -20,6 +20,7 @@ Behind a reverse proxy ``request.remote_addr`` is the proxy, so every visitor
 would share one bucket. We read ``X-Forwarded-For`` and take the entry added by
 the Nth trusted proxy from the right (``TRUSTED_PROXY_COUNT``, default 1; set
 0 to ignore the header). Entries further left are client-supplied and ignored.
+If that number is wrong, the log says so (``_check_proxies``).
 """
 from __future__ import annotations
 
@@ -39,6 +40,7 @@ from api import api_error
 logger = logging.getLogger("syllabix.throttle")
 
 _PURGE_AFTER = timedelta(days=1)
+_fewest: float | None = None    # addresses in X-Forwarded-For, of all the requests that this process has compared (_check_proxies)
 
 
 def _utc_now() -> datetime:
@@ -48,11 +50,35 @@ def _utc_now() -> datetime:
 
 def client_ip() -> str:
     trusted = config.trusted_proxies()
-    if trusted > 0:
-        parts = [p.strip() for p in request.headers.get("X-Forwarded-For", "").split(",") if p.strip()]
-        if len(parts) >= trusted:
-            return parts[-trusted]
+    parts = [p.strip() for p in request.headers.get("X-Forwarded-For", "").split(",") if p.strip()]
+    if config.is_production():
+        _check_proxies(len(parts), trusted)
+    if 0 < trusted <= len(parts):
+        return parts[-trusted]
     return request.remote_addr or "unknown"
+
+
+def _check_proxies(count: int, trusted: int) -> None:
+    """Does ``TRUSTED_PROXY_COUNT`` fit this host? Nobody would notice a wrong one: it only takes different visitors for the same, until
+    one of them has to wait an hour because others have signed up. So the log says what it should be, without any address.
+
+    Every proxy adds one address. A visitor can add more, but can't take any away: so the fewest that have been seen are right, and
+    a line that somebody has caused with an invented header is put right by the next request."""
+    global _fewest
+    before, now = _fewest, count if count or not trusted else float("inf")      # without the header: every other request knows more
+    if before is not None and now >= before:
+        return
+    _fewest = now
+    if count == trusted:
+        if before is not None:
+            logger.warning("TRUSTED_PROXY_COUNT=%d is right after all. The earlier request had more addresses in X-Forwarded-For than the "
+                           "proxies add, or came past them.", trusted)
+    elif count:
+        logger.warning("TRUSTED_PROXY_COUNT is %d, but X-Forwarded-For has %d address%s. Set it to %d, or visitors use up each other's "
+                       "logins and sign-ups.", trusted, count, "" if count == 1 else "es", count)
+    else:
+        logger.warning("X-Forwarded-For is missing. The proxy in front has to set it, or visitors use up each other's logins and sign-ups. "
+                       "(If there is no proxy, set TRUSTED_PROXY_COUNT=0.)")
 
 
 def visitor() -> str:
