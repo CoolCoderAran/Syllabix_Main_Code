@@ -14,7 +14,9 @@ The commands are for Docker Compose; for Render see the notes in [README.md](REA
       not in the spam folder.
 - [ ] **4. Login with Google, calendars and AI**, as far as you offer them. Register `/auth/google/callback`, `/api/calendar/google/callback` and
       `/api/calendar/microsoft/callback` with Google and Microsoft. Connect one real calendar of each kind, then create, move
-      and delete an event on both sides. Set `OPENAI_API_KEY` and a monthly spending limit at OpenAI.
+      and delete an event on both sides. For the import from Microsoft To Do, add the permission `Tasks.Read` at Microsoft and import a list
+      of yours: a task with a due date, steps and a note of two lines should look the same in the Planner.
+      Set `OPENAI_API_KEY` and a monthly spending limit at OpenAI.
       For the microphone in the chat, set `ASSEMBLYAI_API_KEY`. The key's account should be on a paid plan with *Data Controls* set to
       no model training: then AssemblyAI keeps neither recordings nor texts. (On its servers in the EU, which Syllabix uses, it trains
       no models either way; the privacy policy says so.) Say a sentence with a correction in it: "Friday, no, Monday".

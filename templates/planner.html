@@ -116,8 +116,13 @@
                         </div>
                     </div>
                     <details class="pl-export" id="plExport">
-                        <summary class="pl-toolbtn" title="Export your tasks">{{ icon('download', 'ic ic-sm') }}<span>Export</span></summary>
+                        <summary class="pl-toolbtn" title="{{ 'Import or export tasks' if todo_import else 'Export your tasks' }}">{{ icon('download', 'ic ic-sm') }}<span>{{ 'Import & export' if todo_import else 'Export' }}</span></summary>
                         <div class="pl-popover pl-export-menu">
+                            {% if todo_import %}
+                            <p class="pl-filter-label">Import</p>
+                            <button type="button" data-todo-import><strong>Microsoft To Do</strong><span>All that’s open there. You can undo it.</span></button>
+                            <p class="pl-filter-label">Export</p>
+                            {% endif %}
                             <a href="/planner/export?format=csv" download><strong>Spreadsheet (.csv)</strong><span>All tasks, for Excel or Sheets</span></a>
                             <a href="/calendar/export.ics" download><strong>Calendar (.ics)</strong><span>Deadlines and study blocks, for any calendar</span></a>
                             <a href="/planner/export?format=json" download><strong>Data (.json)</strong><span>All tasks, for other apps</span></a>

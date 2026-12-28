@@ -727,6 +727,57 @@ const undoOf = (action, ids, created = []) => ({ action, task_ids: ids, created_
     ok("export: so does a click beside it", !menu.open);
   }
 
+  /* ===== import from Microsoft To Do (there and back in a real browser: todo_import.e2e.js) ===== */
+  {
+    const w = load({ view: "today" }); await settle(w);
+    const menu = $(w, "#plExport");
+    menu.open = true; press(w, $(w, "[data-todo-import]"));
+    const ask = await post(w);
+    ok("import: one press asks for the page at Microsoft", ask.url === "/planner/import/todo" && !!ask.csrf && ask.body.other_account === false && !menu.open && status(w) === "Opening Microsoft…", [ask.url, ask.body, status(w)]);
+    ask.answer({ error: "Not now." }, 503); await settle(w);
+    ok("import: ...or says why not, and offers another try", toasts(w).pop() === "Not now." && status(w) === "" && !!button(w, "Try again"), toasts(w));
+    press(w, button(w, "Try again")); (await post(w)).cut(); await settle(w);
+    ok("import: no connection", /Couldn’t reach Syllabix/.test(toasts(w).pop()), toasts(w));
+    ok("no script errors", !w.__errors.length, w.__errors);
+  }
+  {
+    /** The student is back from Microsoft, and the server gives this answer (none: it can't be reached). */
+    const back = async (answer, code = 200) => {
+      const w = load({ view: "today", search: "?todo=todo.abc&code=M.1" }); await settle(w);
+      const during = status(w) + w.location.search, sent = await post(w);
+      if (answer && answer.imported) w.server.tasks.push({ ...w.server.tasks[0], id: 999, title: "From To Do" });
+      if (answer) sent.answer(answer, code); else sent.cut();
+      await until(() => toasts(w).length); await settle(w);
+      return { w, sent, during };
+    };
+    const { w, sent, during } = await back({ imported: 1, revision_id: 7, summary: "Imported 1 task from Microsoft To Do", details: "Microsoft account: a@b.example." });
+    ok("import: the page is there at once and fetches the tasks", during === "Importing from Microsoft To Do…" && sent.url === "/planner/import/todo/finish", [during, sent.url]);
+    ok("import: ...with what Microsoft has sent along", JSON.stringify(sent.body) === JSON.stringify({ state: "todo.abc", code: "M.1", error: null }), sent.body);
+    ok("import: they show in “All active”, but only this time", !!row(w, "From To Do") && $(w, ".pl-view[aria-selected=true]").dataset.view === "active" && w.localStorage.getItem("sp_planner_view") === "today");
+    ok("import: it says how many, and from where", toasts(w).join() === "Imported 1 task from Microsoft To Do." && status(w) === "Microsoft account: a@b.example.", [toasts(w), status(w)]);
+    press(w, button(w, "Undo")); const undo = await post(w);
+    w.server.tasks.pop(); undo.answer({ success: true }); await until(() => !row(w, "From To Do")); await settle(w);
+    ok("import: Undo takes them out again", undo.url === "/api/intelligence/revisions/7/undo" && !row(w, "From To Do") && status(w) === "They’re out of your planner again.", [undo.url, status(w)]);
+
+    const none = (await back({ imported: 0, revision_id: null, summary: "Nothing new in Microsoft To Do", details: "" })).w;
+    ok("import: nothing new, and nothing changes", toasts(none).join() === "Nothing new in Microsoft To Do." && !button(none, "Undo") && $(none, ".pl-view[aria-selected=true]").dataset.view === "today", toasts(none));
+    press(none, button(none, "Use another account")); const other = await post(none);
+    ok("import: another account can be picked", other.url === "/planner/import/todo" && other.body.other_account === true, other.body);
+    const hidden = (await back({ error: "Microsoft doesn’t show them.", other_account: true, details: "Microsoft account: a@b.example." }, 403)).w;
+    ok("import: ...also if Microsoft doesn’t show this one", !!button(hidden, "Use another account") && status(hidden) === "Microsoft account: a@b.example.", toasts(hidden));
+    const away = (await back(null)).w;
+    ok("import: Syllabix can’t be reached", /Couldn’t reach Syllabix/.test(toasts(away).join()) && !!button(away, "Try again") && status(away) === "", toasts(away));
+    ok("no script errors", ![w, none, hidden, away].some(x => x.__errors.length), [w, none, hidden, away].map(x => x.__errors));
+  }
+  {
+    const w = load({ view: "today" }); await settle(w);
+    Object.assign(w.server, { tasks: [], all_tasks: [], waiting: [] }); await w.SyllabixPlanner.refresh(); await settle(w);
+    const offers = $$(w, ".pl-empty button");
+    ok("import: an empty planner offers it beside the example", offers.map(b => b.textContent).join() === "Try an example,Import from Microsoft To Do", offers.map(b => b.textContent));
+    press(w, offers[1]);
+    ok("import: ...and it is the same one", (await post(w)).url === "/planner/import/todo");
+  }
+
 
   /* ===== what the student has set (Settings → Planner) ===== */
   {

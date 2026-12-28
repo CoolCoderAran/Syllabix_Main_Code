@@ -9,6 +9,8 @@ shows a setup hint instead of a broken button.
 Pull uses calendarView *delta* queries: the first sync lists the window and stores the
 @odata.deltaLink; later syncs replay only changes. An expired delta (410 / syncStateNotFound)
 falls back to a full resync, exactly like Google's 410 handling.
+
+The same app registration serves the import from Microsoft To Do (todo_import.py), which logs in with other permissions.
 """
 from __future__ import annotations
 
@@ -32,27 +34,34 @@ def _auth_url_base() -> str:
     return f"https://login.microsoftonline.com/{config.microsoft_tenant()}/oauth2/v2.0"
 
 
-def authorization_url(state: str, redirect_uri: str, code_challenge: str) -> str:
+def redirect_uri(site: str) -> str:
+    """Where Microsoft sends students back to: one address for all that they allow, because each one has to be registered there."""
+    return config.microsoft_redirect_uri() or f"{site}/api/calendar/microsoft/callback"
+
+
+def authorization_url(state: str, redirect_uri: str, code_challenge: str, scopes: str = SCOPES, account: str | None = None) -> str:
+    """Where a student picks an account and allows ``scopes``. If they have allowed them before, with this ``account``, it leads straight back."""
     return _auth_url_base() + "/authorize?" + urlencode({
         "client_id": config.microsoft_client().client_id, "response_type": "code", "redirect_uri": redirect_uri,
-        "response_mode": "query", "scope": SCOPES, "state": state, "prompt": "select_account",
+        "response_mode": "query", "scope": scopes, "state": state, **({"login_hint": account} if account else {"prompt": "select_account"}),
         "code_challenge": code_challenge, "code_challenge_method": "S256"})
 
 
-def exchange_code(code: str, redirect_uri: str, verifier: str) -> dict:
+def exchange_code(code: str, redirect_uri: str, verifier: str, scopes: str = SCOPES) -> dict:
     resp = guarded(lambda: http.request("POST", _auth_url_base() + "/token", data={
         **config.microsoft_client()._asdict(), "code": code, "redirect_uri": redirect_uri, "grant_type": "authorization_code",
-        "code_verifier": verifier, "scope": SCOPES}))
+        "code_verifier": verifier, "scope": scopes}))
     return tokens_from(resp, "Microsoft")
 
 
-def account_label(access_token: str) -> str:
+def account_label(access_token: str, *names: str) -> str:
+    """The address of the account, or "". ``names``: which one, if there are several. (A login needs the ``userPrincipalName``.)"""
     try:
         resp = http.request("GET", f"{GRAPH}/me", params={"$select": "mail,userPrincipalName"},
                             headers={"Authorization": f"Bearer {access_token}"})
         if resp.status_code == 200:
             data = resp.json()
-            return str(data.get("mail") or data.get("userPrincipalName") or "")[:200]
+            return next((str(data[name])[:200] for name in names or ("mail", "userPrincipalName") if data.get(name)), "")
     except Exception:  # noqa: BLE001 - cosmetic only
         pass
     return ""

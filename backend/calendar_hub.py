@@ -25,6 +25,7 @@ import db
 import secret_box
 import task_export
 import throttle
+import todo_import
 from api import api_error, json_body, sent_fields, site_url, truthy
 from auth import check_again, pkce_pair, require_auth, require_auth_page, same_secret
 from calendar_providers import apple, google, microsoft
@@ -222,10 +223,6 @@ def google_sync(user_id):
 # Microsoft
 # ===========================================================================
 
-def _ms_redirect_uri():
-    return config.microsoft_redirect_uri() or f"{site_url()}/api/calendar/microsoft/callback"
-
-
 @calendar_hub_bp.route("/microsoft/connect", methods=["GET"])
 @require_auth_page
 def microsoft_connect(user_id):
@@ -235,12 +232,14 @@ def microsoft_connect(user_id):
     verifier, challenge = pkce_pair()
     state = secrets.token_urlsafe(24)
     session["ms_oauth"] = {"state": state, "verifier": verifier, "ts": int(time.time())}
-    return redirect(microsoft.authorization_url(state, _ms_redirect_uri(), challenge))
+    return redirect(microsoft.authorization_url(state, microsoft.redirect_uri(site_url()), challenge))
 
 
 @calendar_hub_bp.route("/microsoft/callback", methods=["GET"])
 @require_auth_page
 def microsoft_callback(user_id):
+    if request.args.get("state", "").startswith(todo_import.STATE):         # it was about tasks and not about a calendar
+        return todo_import.back()
     if not config.microsoft_client().configured:
         return redirect(url_for("calendar_page", calendar_error="1"))
     pending = session.pop("ms_oauth", None)
@@ -251,7 +250,7 @@ def microsoft_callback(user_id):
         return redirect(url_for("calendar_page", outlook_error="expired"))
     conn = db.get_db()
     try:
-        tokens = microsoft.exchange_code(request.args["code"], _ms_redirect_uri(), pending["verifier"])
+        tokens = microsoft.exchange_code(request.args["code"], microsoft.redirect_uri(site_url()), pending["verifier"])
     except ProviderError:
         return redirect(url_for("calendar_page", outlook_error="token_exchange_failed"))
     access = tokens.get("access_token")

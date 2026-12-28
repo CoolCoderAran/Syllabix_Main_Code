@@ -76,6 +76,7 @@ import settings_store
 import static_files
 import streaks
 import throttle
+import todo_import
 import voice
 import weekly_reset
 from timezones import clock, day_bounds, duration, user_zone, zone
@@ -216,6 +217,7 @@ app.register_blueprint(intelligence.intelligence_bp)
 app.register_blueprint(rules_api.rules_bp)
 app.register_blueprint(planner_view.planner_view_bp)
 app.register_blueprint(task_export.task_export_bp)
+app.register_blueprint(todo_import.todo_import_bp)
 app.register_blueprint(cognitive_api.cognitive_bp)
 app.register_blueprint(energy_api.energy_bp)
 app.register_blueprint(guide.guide_bp)
