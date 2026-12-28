@@ -7,7 +7,9 @@ from support.node import E2E, checks_from, run_node
 
 
 @pytest.mark.slow
-def test_the_pages_that_everybody_can_open(node, playwright_node, live_server, sql):
+def test_the_pages_that_everybody_can_open(node, playwright_node, live_server, sql, monkeypatch):
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "id")                # as on a real server, with “Continue with Google” and what belongs to it
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "secret")
     sql("DELETE FROM auth_throttle")
     code, stdout, stderr = run_node(node, os.path.join(E2E, "public.e2e.js"), [live_server], env=playwright_node)
     passed, failed = checks_from(stdout)

@@ -1,4 +1,5 @@
 {% extends "auth_base.html" %}
+{% from "auth_macros.html" import agreement %}
 
 {% block title %}Email verification{% endblock %}
 
@@ -70,7 +71,10 @@
         <a href="/dashboard" class="auth-btn auth-btn--primary">Continue to your planner</a>
         {% else %}
         <a href="/login" class="auth-btn auth-btn--primary">{{ 'Log in to finish' if state == 'log_in' else 'Log in to continue' }}</a>
-        {% if by_google %}<a href="/auth/google?new_account=1" class="auth-btn auth-btn--ghost" data-google-signin>Create a new account</a>{% endif %}
+        {% if by_google %}
+        <a href="/auth/google?new_account=1" class="auth-btn auth-btn--ghost" data-google-signin>Create a new account</a>
+        {{ agreement() }}
+        {% endif %}
         {% endif %}
     {% endif %}
 </div>

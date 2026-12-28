@@ -1,5 +1,5 @@
 {% extends "auth_base.html" %}
-{% from "auth_macros.html" import error_callout, google_button, password_field, submit_button %}
+{% from "auth_macros.html" import agreement, error_callout, google_button, password_field, submit_button %}
 
 {% block title %}Log in{% endblock %}
 
@@ -16,7 +16,9 @@
     <div class="mt-7">
         {{ error_callout(message) }}
 
-        {{ google_button(google_signin_url) }}
+        {% call google_button(google_signin_url) %}
+        <div class="mt-3">{{ agreement('New here? This creates your account. By continuing') }}</div>
+        {% endcall %}
 
         <form action="/login" method="POST" novalidate @submit.prevent="submit($event)" class="space-y-4">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

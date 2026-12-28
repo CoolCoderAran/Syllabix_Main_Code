@@ -898,6 +898,7 @@ def test_google_asks_before_it_makes_a_second_account_for_an_address_that_waits(
     assert "One more step" in page and "Log in to finish" in page and 'href="/auth/google?new_account=1"' in page and old not in page
     by_mail = app.test_client().get(urllib.parse.urlparse(link_in(mail_configured.emails[-1], "verify-email")).path).get_data(as_text=True)
     assert "One more step" in by_mail and "new_account" not in by_mail                             # whoever comes by the mail isn't offered one
+    assert "and confirm you are at least 13" in page and "at least 13" not in by_mail
     if theirs:
         phone.get("/login")
         back = post(phone, "/login", {"email": old, "password": PW})
