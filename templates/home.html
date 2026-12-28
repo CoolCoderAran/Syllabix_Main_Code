@@ -133,28 +133,10 @@
         <!-- ================================================================== compared with other tools -->
         <section id="why" class="border-t border-hair py-20 sm:py-28">
             <div class="mx-auto max-w-[75rem] px-4 sm:px-6">
-                <h2 class="lp-h2 is-pair"><span>Other tools record your work.</span> <span>Syllabix schedules it.</span></h2>
+                <h2 class="lp-h2">Compared with twelve alternatives</h2>
+                <p class="lp-sub">Coursework asks nine things of a tool. Each alternative offers some of them. Syllabix offers all nine.</p>
 
-                <table class="lp-compare mt-12">
-                    <thead>
-                        <tr><th scope="col">Tool</th><th scope="col">What it does well</th><th scope="col">What it leaves to you</th><th scope="col">Syllabix</th></tr>
-                    </thead>
-                    <tbody>
-                        {% for what, good, left, here in [
-                            ('To-do list or paper planner', 'Records what is due.', 'Deciding when each task will be done.', 'Gives every task a time before its deadline, and divides long ones into study blocks.'),
-                            ('Calendar', 'Shows when you are occupied.', 'Entering every study block by hand, and again whenever the week changes.', 'Plans around your events in one step, and never moves them.'),
-                            ('AI chatbot', 'Drafts a plan that reads well.', 'Checking every date in it against your actual week.', 'Calculates the plan, so nothing overlaps. If something cannot be finished in time, it says so.'),
-                            ('Scheduling software for work', 'Schedules automatically.', 'Adapting tools for meetings and teams to school, often for a monthly fee.', 'Is built for courses, exams and practice, at no cost.'),
-                        ] %}
-                        <tr>
-                            <th scope="row">{{ what }}</th>
-                            <td>{{ good }}</td>
-                            <td data-label="Left to you:">{{ left }}</td>
-                            <td data-label="Syllabix:">{{ here }}</td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
+                <div class="mt-12">{% include 'partials/comparison.html' %}</div>
             </div>
         </section>
 

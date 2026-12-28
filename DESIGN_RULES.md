@@ -41,7 +41,7 @@ was taken back. So the first rule is about looking.
 
 ## Everywhere
 
-14. **Calm.** Late tasks aren't red, and nobody is counted down or shamed. Red is for errors.
+14. **Calm.** Late tasks aren't red, and nobody is counted down or shamed. Red is for errors, and for “no” in the comparison on the landing page.
 15. **At once, and back again.** A change shows immediately. Whatever deletes, completes or plans something can be undone.
 16. **For everyone.** All four themes, with colors only from the tokens in `static/hub.css`. Text has a contrast of at least 4.5:1.
     Everything works with a finger, with a keyboard and from 320 pixels on. Nothing depends on hovering, and hovering never looks
@@ -73,7 +73,8 @@ was taken back. So the first rule is about looking.
     **The landing page shows the app itself.** Its planner calculates (`backend/try_plan.py`), its pictures are taken of the app
     (`frontend/pictures.js`), and it mentions only what this server can do. No drawn screens, no invented figures, users or quotes.
     It opens with what every student knows, “Every assignment has a due date. None has a start time.”, and the planner comes second.
-    Its tone is formal: whole sentences, no contractions, no jokes.
+    Its tone is formal: whole sentences, no contractions, no jokes. Its comparison (`templates/partials/comparison.html`) makes statements about
+    other people's products: only what is documented, with sources and a date, and in doubt the green mark goes to the other product.
 
 ## One question, one answer
 

@@ -166,6 +166,9 @@ Rescue, Analytics, the calendar or “Energy today”, take them again, against 
 node frontend/pictures.js http://127.0.0.1:5000 static/pictures
 ```
 
+The comparison with twelve named alternatives is in [`templates/partials/comparison.html`](templates/partials/comparison.html), with a source for each and the
+month in which it was checked. Products change, so go through it again every few months. A wrong red mark is a false statement about somebody else's product.
+
 ## Feedback and the funnel
 
 There is no analytics service and no tracking script. Both answers are in your own PostgreSQL.
