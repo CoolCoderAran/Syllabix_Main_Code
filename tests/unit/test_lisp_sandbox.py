@@ -244,6 +244,21 @@ def test_builtins_pay_for_the_elements_they_look_at(call, expected):
         evaluate(program, max_steps=290, timeout=5.0)
 
 
+@pytest.mark.parametrize("call", [
+    "(string-downcase big)", "(string-upcase big)", '(string-trim "x" big)', '(string-trim big "x")',
+    '(search "zzz" big)', "(subseq big 1)", "(subseq big 1 500)",
+])
+def test_string_builtins_pay_for_the_characters_they_touch(call):
+    """A rule may build a long string with concatenate and then work it over. Charged only one step each,
+    a single `string-trim` with a large cut set runs for ~100 ms (str.strip tests every character against
+    the whole set), so one `POST /api/rules` -> validate_program (20 sample evaluations) pins a worker for
+    minutes. Every character has to cost, exactly as the list builtins already charge per element."""
+    program = f"(let* ((s \"{'ab' * 200}\") (big (concatenate 'string s s))) {call})"     # an 800-character string
+    assert to_str(evaluate(program, max_steps=10**6, timeout=5.0))                        # finishes with room to spare
+    with pytest.raises(StepLimitExceeded):
+        evaluate(program, max_steps=400, timeout=5.0)                                     # but the characters are charged
+
+
 def test_lists_too_deep_to_compare_or_print_are_refused_not_a_python_recursion_error():
     deep = "(reduce (lambda (acc i) (list acc)) '(" + NUMBERS + "))"
     with pytest.raises(DepthLimitExceeded, match="deeper than 100 levels"):

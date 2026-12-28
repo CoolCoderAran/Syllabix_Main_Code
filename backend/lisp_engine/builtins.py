@@ -638,14 +638,18 @@ def _sort(ctx, *args):
 # Strings
 # ---------------------------------------------------------------------------
 
-@builtin("string-downcase", 1)
-def _downcase(s):
-    return _designator(s, "string-downcase").lower()
+@builtin("string-downcase", 1, ctx=True)
+def _downcase(ctx, s):
+    text = _designator(s, "string-downcase")
+    ctx.charge(len(text))                   # pay for every character, like the list builtins (runtime.Ctx)
+    return text.lower()
 
 
-@builtin("string-upcase", 1)
-def _upcase(s):
-    return _designator(s, "string-upcase").upper()
+@builtin("string-upcase", 1, ctx=True)
+def _upcase(ctx, s):
+    text = _designator(s, "string-upcase")
+    ctx.charge(len(text))
+    return text.upper()
 
 
 @builtin("string", 1)
@@ -657,6 +661,7 @@ def _string(x):
 def _search(ctx, needle, haystack):
     """Index of ``needle`` in ``haystack`` (strings or lists), or nil."""
     if type(needle) is str and type(haystack) is str:
+        ctx.charge(len(haystack))           # scanning the text costs, however it is scanned
         i = haystack.find(needle)
         return i if i >= 0 else None
     n, h = as_list(needle, "search"), as_list(haystack, "search")
@@ -682,21 +687,24 @@ def _concatenate(ctx, kind, *parts):
     return "".join(parts)
 
 
-@builtin("subseq", 2, 3)
-def _subseq(seq, start, end=None):
+@builtin("subseq", 2, 3, ctx=True)
+def _subseq(ctx, seq, start, end=None):
     if type(start) is not int or (end is not None and type(end) is not int):
         raise LispRuntimeError("subseq: indexes must be integers")
-    if type(seq) is str:
-        if not 0 <= start <= len(seq) or (end is not None and not start <= end <= len(seq)):
-            raise LispRuntimeError("subseq: index out of range")
-        return seq[start:end]
-    lst = as_list(seq, "subseq")
-    if not 0 <= start <= len(lst) or (end is not None and not start <= end <= len(lst)):
+    whole = len(seq) if type(seq) is str else len(as_list(seq, "subseq"))
+    if not 0 <= start <= whole or (end is not None and not start <= end <= whole):
         raise LispRuntimeError("subseq: index out of range")
-    return lst[start:end] or None
+    ctx.charge((whole if end is None else end) - start)         # pay for the slice that is copied out
+    if type(seq) is str:
+        return seq[start:end]
+    return as_list(seq, "subseq")[start:end] or None
 
 
-@builtin("string-trim", 2)
-def _string_trim(chars, s):
-    return as_string(s, "string-trim").strip(as_string(chars, "string-trim"))
+@builtin("string-trim", 2, ctx=True)
+def _string_trim(ctx, chars, s):
+    text, cut = as_string(s, "string-trim"), as_string(chars, "string-trim")
+    # str.strip tests each trimmed character against the whole cut set, so the worst case is the
+    # product: charge for it, or a rule could spend seconds of CPU inside this one "step".
+    ctx.charge(len(text) * len(cut))
+    return text.strip(cut)
 

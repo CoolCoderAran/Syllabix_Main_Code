@@ -52,6 +52,10 @@ def test_create_takes_name_and_kind_from_the_defrule_and_returns_the_compiled_fo
     ("(defun f (n) (f n)) (defrule x :hard (task) (f 1))", "DEPTH_LIMIT"),
     ("(defrule x :hard (task)", "SYNTAX_ERROR"),
     ("(defun) (defrule x :hard (task) t)", "COMPILE_ERROR"),            # used to escape as a Python IndexError
+    # A string the rule builds and then trims with a big cut set: one step, but ~O(n*m) of work. Without a
+    # per-character charge it ran for seconds, and validate_program's sample run multiplied that by 20.
+    ("(defrule x :soft (task) (let* ((a \"ab\") (b (concatenate 'string a a a a a a a a a a)) "
+     "(big (concatenate 'string b b b b b b b b b b))) (string-trim big big)))", "STEP_LIMIT"),
 ])
 def test_invalid_rules_are_rejected_before_saving(client, sql, code, lisp_error):
     r = create(client, code)
