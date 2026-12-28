@@ -8,7 +8,7 @@
     var $ = function (id) { return document.getElementById(id); };
     var form = $("tpForm"), homework = $("tpHomework"), week = $("tpWeek"), says = $("tpSays"), problem = $("tpProblem"), tasks = $("tpTasks"), keep = $("tpKeep");
     var go = form.querySelector(".tp-go"), label = go.querySelector("span"), LABEL = label.textContent;
-    var off = [], before = null, sent = null, asked = 0;
+    var still = window.matchMedia("(prefers-reduced-motion: reduce)").matches, off = [], before = null, sent = null, asked = 0;
 
     function el(tag, className, text) {
         var node = document.createElement(tag);
@@ -115,8 +115,28 @@
         })));
         before = now;
 
+        starts(plan);
         says.classList.toggle("is-tight", !plan.good);
-        says.replaceChildren(plan.summary, el("small", "", off.length ? "Press the day again to use it after all." : "Something came up? Press a day to keep it free, and Syllabix plans the rest again."));
+        says.replaceChildren(plan.summary, el("small", "", off.length ? "Select the day again to use it after all." : "Select a day to keep it free, and Syllabix reschedules the rest."));
+    }
+
+    /* The first screen: when each assignment of the example begins. One after the other, once. */
+    function starts(plan) {
+        var cells = [].slice.call(document.querySelectorAll("#starts .lp-start:not(.is-set)")), first = {};
+        if (!cells.length) return;
+        plan.days.forEach(function (day) {
+            day.items.forEach(function (item) { if (item.kind === "study" && !first[item.task]) first[item.task] = day.name + " " + item.time.split(" – ")[0].replace(":00", ""); });
+        });
+        cells.forEach(function (cell) { cell.classList.add("is-set"); });
+        function fill() {
+            cells.forEach(function (cell, i) {
+                if (first[i]) window.setTimeout(function () { cell.textContent = first[i]; cell.classList.add("is-in"); }, still ? 0 : 700 + i * 420);
+            });
+        }
+        if (still || !window.IntersectionObserver) return fill();
+        new IntersectionObserver(function (seen, watch) {               // on a phone the table comes later
+            if (seen.some(function (entry) { return entry.isIntersecting; })) { watch.disconnect(); fill(); }
+        }, { threshold: 0.6 }).observe(document.getElementById("starts"));
     }
 
     /* The same after a press on a day: the focus stays on that day, although the week is drawn anew. */

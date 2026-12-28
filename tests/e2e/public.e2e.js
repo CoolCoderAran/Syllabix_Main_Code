@@ -17,26 +17,35 @@ const seen = (page, text) => page.getByText(text).first().isVisible();
 async function planner(page, label) {
   const slots = () => page.evaluate(() => [...document.querySelectorAll(".tp-day")].map(d => [d.querySelector(".tp-head").getAttribute("aria-pressed"), d.querySelectorAll(".tp-slot:not(.is-busy)").length]));
   const says = () => page.locator("#tpSays").innerText(), total = days => days.reduce((sum, d) => sum + d[1], 0);
+  check(`${label}: the page opens with why, and the planner comes second`, await page.evaluate(() => [...document.querySelectorAll("main > section")].findIndex(s => s.id === "try")) === 1
+    && (await page.locator("h1").innerText()).replace(/\s+/g, " ") === "Every assignment has a due date. None has a start time.");
   await page.waitForSelector(".tp-slot");
   let days = await slots();
-  check(`${label}: the example is planned at once`, /^12 study blocks, 9 h 30 min in all\. Everything is done before it’s due\./.test(await says()) && total(days) === 12, await says() + JSON.stringify(days));
+  await page.locator("#starts").scrollIntoViewIfNeeded();
+  await page.waitForFunction(() => document.querySelectorAll("#starts .lp-start.is-in").length === 4);
+  const starts = await page.evaluate(() => [...document.querySelectorAll("#starts tbody tr")].map((row, i) => {
+    const day = [...document.querySelectorAll(".tp-day")].find(d => d.querySelector(`.tp-slot[data-c="${i}"]`)), slot = day.querySelector(`.tp-slot[data-c="${i}"]`);
+    return [row.lastElementChild.textContent, day.querySelector(".tp-head").firstChild.textContent.slice(0, 3) + " " + slot.querySelector(".tp-long").textContent.split(" – ")[0].replace(":00", "")];
+  }));
+  check(`${label}: every assignment gets its start time there, the same as in the plan`, starts.length === 4 && starts.every(([said, is]) => said === is), JSON.stringify(starts));
+  check(`${label}: the example is planned at once`, /^13 study blocks, 10 h in total\. Every deadline is met\./.test(await says()) && total(days) === 13, await says() + JSON.stringify(days));
   const busiest = days.findIndex((d, i) => i > 0 && d[1] > 0);
   await page.locator(".tp-head").nth(busiest).press("Enter");
-  await page.getByText(/is free now\./).waitFor();
+  await page.getByText(/ is free\. /).waitFor();
   days = await slots();
-  check(`${label}: a press on a day keeps it free, and nothing gets lost`, days[busiest].join() === "true,0" && total(days) >= 12, JSON.stringify(days));
+  check(`${label}: a press on a day keeps it free, and nothing gets lost`, days[busiest].join() === "true,0" && total(days) >= 13, JSON.stringify(days));
   check(`${label}: ...and the keyboard stays on that day`, await page.evaluate(n => document.activeElement === document.querySelectorAll(".tp-head")[n], busiest));
   await page.locator(".tp-head").nth(busiest).click();
-  await page.getByText(/^12 study blocks/).waitFor();
+  await page.getByText(/^13 study blocks/).waitFor();
 
   await page.fill("#tpHomework", "");
   await page.click(".tp-go");
-  await page.getByText("Type at least one thing that’s due.").waitFor();
-  check(`${label}: without homework it says what is missing, and the plan stays`, total(await slots()) === 12);
+  await page.getByText("Enter at least one assignment.").waitFor();
+  check(`${label}: without homework it says what is missing, and the plan stays`, total(await slots()) === 13);
   await page.fill("#tpHomework", `Robotics log <b>x</b> in 3 days 2h\nVocab`);
   await page.fill("#tpBusy", "no mornings");
   await page.click(".tp-go");
-  await page.getByText("“no mornings” needs a time from and to").waitFor();
+  await page.getByText("“no mornings” needs a start and an end").waitFor();
   const understood = (await page.locator("#tpTasks").innerText()).replace(/\s+/g, " ");
   check(`${label}: one's own homework, with what wasn't said or understood`, /Robotics log <b>x<\/b> .* 2 h Vocab 30 min\?/.test(understood), understood);
   await page.route("**/try-plan", route => route.abort(), { times: 1 });
@@ -76,7 +85,7 @@ async function keep(page, label) {
   const planned = await page.evaluate(() => [...document.querySelectorAll(".tp-day")].map(d => d.querySelectorAll(".tp-slot").length));
   await page.click("#tpKeep");
   await page.waitForURL(/\/signup$/);
-  check(`${label}: the plan waits on the page of the sign-up`, await seen(page, "Your plan comes along: 4 tasks and 12 study blocks."));
+  check(`${label}: the plan waits on the page of the sign-up`, await seen(page, "Your plan will be added to your account: 4 tasks and 13 study blocks."));
   await page.fill("#email", `keeps-${label.replace(" ", "-")}@e2e.test`);
   await page.fill("#password", "Str0ng-Passw0rd!");
   await Promise.all([page.waitForURL(/\/dashboard$/), page.press("#password", "Enter")]);
@@ -85,7 +94,7 @@ async function keep(page, label) {
   await page.locator('.pl-view[data-view="next7"]').click();
   await page.waitForSelector(".pl-row");
   const rows = (await page.locator("#plList").innerText()).replace(/\s+/g, " ");
-  check(`${label}: every task has its time and the reason for it`, ["Chem lab report", "Calc problem set", "History essay draft", "Read Gatsby"].every(t => rows.includes(t)) && (rows.match(/before it’s due/g) || []).length === 4, rows);
+  check(`${label}: every task has its time and the reason for it`, ["Chemistry lab report", "Calculus problem set", "History essay draft", "Literature reading"].every(t => rows.includes(t)) && (rows.match(/before it’s due/g) || []).length === 4, rows);
   check(`${label}: ...as many as before`, planned.reduce((a, b) => a + b) >= 12, planned.join());
 }
 
@@ -114,7 +123,7 @@ async function menu(page, label) {
   const state = async () => [await list.isVisible(), await button.getAttribute("aria-expanded")].join();
   const closed = await state();
   await button.click();
-  check(`${label}: the menu opens`, closed === "false,false" && await state() === "true,true" && await list.getByText("Why Syllabix", { exact: true }).isVisible(), await state());
+  check(`${label}: the menu opens`, closed === "false,false" && await state() === "true,true" && await list.getByText("Comparison", { exact: true }).isVisible(), await state());
   await page.keyboard.press("Escape");
   check(`${label}: Escape closes it and goes back to its button`, await state() === "false,false" && await button.evaluate(b => b === document.activeElement), await state());
   await button.click();

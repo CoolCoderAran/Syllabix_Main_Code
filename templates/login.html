@@ -12,7 +12,7 @@
 <div x-data='authForm({{ cfg|tojson }})'>
     <h1 class="auth-title">Welcome back</h1>
     <p class="auth-sub">Log in to pick up your week where you left it.</p>
-    {% if kept_plan %}<p class="auth-kept" role="status">Your plan comes along: {{ kept_plan }}.</p>{% endif %}
+    {% if kept_plan %}<p class="auth-kept" role="status">Your plan will be added to your account: {{ kept_plan }}.</p>{% endif %}
 
     <div class="mt-7">
         {{ error_callout(message) }}

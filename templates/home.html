@@ -4,21 +4,21 @@
     <meta charset="UTF-8">
     {% include 'partials/head_icons.html' %}
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Syllabix — Type your homework, get a plan for the week</title>
-    <meta name="description" content="A free planner for high school and college. Syllabix finds time for everything that’s due, around your classes, and plans again when something comes up. Try it without an account.">
+    <title>Syllabix — A start time for every assignment</title>
+    <meta name="description" content="Syllabix reads your assignments, finds the hours between classes and commitments, and schedules the work before each deadline. For high school and college, at no cost.">
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="Syllabix">
-    <meta property="og:title" content="Type your homework. Get a plan for the week.">
-    <meta property="og:description" content="A free planner for high school and college. Try it without an account.">
+    <meta property="og:title" content="Every assignment has a due date. None has a start time.">
+    <meta property="og:description" content="Syllabix schedules the work before each deadline. For high school and college, at no cost.">
     <meta property="og:image" content="{{ url_for('static', filename='pictures/share.png', _external=True) }}">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="theme-color" content="#09090B">
     <meta name="color-scheme" content="dark">
 
-    <!-- Plus Jakarta Sans (existing brand typeface) -->
+    <!-- Plus Jakarta Sans, the brand's typeface, and Source Serif 4 for the headlines of this page -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Source+Serif+4:opsz,wght@8..60,600&display=swap" rel="stylesheet">
 
     <!-- Compiled Tailwind (build.sh): no runtime CDN, no flash of unstyled content -->
     <link rel="stylesheet" href="{{ url_for('static', filename='landing-tailwind.css') }}">
@@ -44,27 +44,54 @@
     {% include 'partials/icons.html' %}
     {% include 'partials/site_header.html' %}
 
-    <main>
-        <!-- ================================================================== the planner -->
-        <section class="pb-20 pt-9 sm:pb-28 sm:pt-11">
+    <main id="main">
+        <!-- ================================================================== the opening -->
+        <section class="lp-opening">
             <div class="mx-auto max-w-[75rem] px-4 sm:px-6">
-                <div class="text-center">
-                    <h1 class="text-balance text-[2.375rem] font-extrabold leading-[1.06] sm:text-5xl xl:text-[3.25rem]">Type your homework. Get a plan for the week.</h1>
-                    <p class="mx-auto mt-4 max-w-3xl text-balance text-base leading-relaxed sm:text-lg">
-                        Syllabix is a free planner for high school and college. It finds time for everything that’s due, around your classes and practice. When something comes up, it plans again.
-                    </p>
-                </div>
+                <h1>Every assignment has a due date. <span>None has a start time.</span></h1>
 
-                <div id="try" class="tp mt-8 scroll-mt-20" data-url="{{ url_for('plan_for_a_visitor') }}" data-csrf="{{ csrf_token() }}">
+                <div class="lp-opening-row">
+                    <div>
+                        <p class="lp-lead">
+                            That is why work begins the night before. Syllabix reads your assignments, finds the hours between classes and commitments, and reserves time for each one before it is due.
+                        </p>
+                        <div class="mt-8 flex flex-col gap-3 sm:flex-row">
+                            <a href="#try" class="{{ white }}">Schedule my week</a>
+                            <a href="/signup" class="{{ outline }} sm:!w-auto">Create a free account</a>
+                        </div>
+                        <p class="mt-5 text-pretty text-sm">For high school and college. No payment, no advertising.</p>
+                    </div>
+
+                    {# The start times come from the plan below, so they are what the scheduler says for this week (static/try_plan.js). #}
+                    <table class="lp-starts" id="starts">
+                        <caption>Example coursework, scheduled by Syllabix for this week</caption>
+                        <thead><tr><th scope="col">Assignment</th><th scope="col">Due</th><th scope="col">Start</th></tr></thead>
+                        <tbody>
+                            {% for title, due in assignments %}
+                            <tr><th scope="row">{{ title }}</th><td>{{ due }}</td><td class="lp-start">Not set</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- ================================================================== the planner -->
+        <section id="try" class="border-t border-hair pb-20 pt-14 sm:pb-28 sm:pt-[4.5rem]" data-url="{{ url_for('plan_for_a_visitor') }}" data-csrf="{{ csrf_token() }}">
+            <div class="mx-auto max-w-[75rem] px-4 sm:px-6">
+                <h2 class="lp-h2">Schedule your own week</h2>
+                <p class="lp-sub">This is the scheduler itself, not a recording. Enter what is due and when you are occupied. No account is required.</p>
+
+                <div class="tp mt-10">
                     <form class="tp-ask" id="tpForm" autocomplete="off">
                         <div>
-                            <label for="tpHomework">What’s due?</label>
+                            <label for="tpHomework">Assignments</label>
                             <textarea id="tpHomework" name="homework" rows="5" maxlength="600" spellcheck="false" aria-describedby="tpHow" enterkeyhint="enter">{{ homework }}</textarea>
-                            <p id="tpHow" class="tp-hint">An example. Type your own, one per line: “Essay fri 2h” is enough.</p>
+                            <p id="tpHow" class="tp-hint">Replace the example with your own, one per line. “Essay fri 2h” is sufficient.</p>
                         </div>
                         <div class="tp-pair">
                             <div>
-                                <label for="tpFree">On weekdays I’m free from</label>
+                                <label for="tpFree">Available on weekdays from</label>
                                 <select id="tpFree" name="free_from">
                                     <option value="">all day</option>
                                     {% for time in free_from %}<option value="{{ time }}"{% if time == example.free_from %} selected{% endif %}>{{ time | clock }}</option>
@@ -72,14 +99,14 @@
                                 </select>
                             </div>
                             <div>
-                                <label for="tpBusy">Also busy</label>
+                                <label for="tpBusy">Other commitments</label>
                                 <input id="tpBusy" name="busy" type="text" maxlength="200" spellcheck="false" value="{{ example.busy }}" placeholder="work sat 10-4">
                             </div>
                         </div>
-                        <button type="submit" class="tp-go">{{ icon('zap') }}<span>Plan my week</span></button>
+                        <button type="submit" class="tp-go"><span>Plan my week</span></button>
                         <p class="tp-problem" id="tpProblem" role="alert"></p>
                         <ul class="tp-tasks" id="tpTasks" aria-label="What Syllabix has understood"></ul>
-                        <p class="tp-hint tp-private">{{ icon('lock', 'h-3.5 w-3.5') }} This is the real planner. What you type here isn’t stored.</p>
+                        <p class="tp-hint tp-private">{{ icon('lock', 'h-3.5 w-3.5') }} Your entries are used to calculate this plan. They are not stored.</p>
                     </form>
 
                     <div class="tp-plan">
@@ -88,42 +115,42 @@
                             <button type="button" class="tp-keep" id="tpKeep" disabled>Keep this plan</button>
                         </div>
                         <div class="tp-week" id="tpWeek" aria-label="Your week">
-                            <noscript><p class="p-6">The planner here needs JavaScript. <a class="text-fg underline" href="/signup">Create a free account</a> or start the demo below.</p></noscript>
+                            <noscript><p class="p-6">The scheduler on this page requires JavaScript. <a class="text-fg underline" href="/signup">Create a free account</a> or open the demo below.</p></noscript>
                         </div>
                     </div>
                 </div>
 
                 {% if demo_enabled() %}
-                <div class="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
-                    <p class="text-sm">Want to see all of it first?</p>
-                    {% set demo_class = 'inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-white/15 px-5 text-sm font-semibold text-fg transition-colors hover:bg-white/[0.06]' %}
+                <div class="mt-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                    <p class="text-base">The complete application is open to visitors, with a full example semester.</p>
+                    {% set demo_class = 'inline-flex h-11 w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-white/15 px-5 text-sm font-semibold text-fg transition-colors hover:bg-white/[0.06]' %}
                     {% include 'partials/demo_button.html' %}
                 </div>
                 {% endif %}
             </div>
         </section>
 
-        <!-- ================================================================== compared with other apps -->
+        <!-- ================================================================== compared with other tools -->
         <section id="why" class="border-t border-hair py-20 sm:py-28">
             <div class="mx-auto max-w-[75rem] px-4 sm:px-6">
-                <h2 class="max-w-3xl text-balance text-3xl font-bold leading-tight sm:text-[2.75rem]">Your other apps remember your homework. This one finds the time for it.</h2>
+                <h2 class="lp-h2 is-pair"><span>Other tools record your work.</span> <span>Syllabix schedules it.</span></h2>
 
                 <table class="lp-compare mt-12">
                     <thead>
-                        <tr><th scope="col">If you use</th><th scope="col">it’s good at</th><th scope="col">but you still have to</th><th scope="col">Syllabix</th></tr>
+                        <tr><th scope="col">Tool</th><th scope="col">What it does well</th><th scope="col">What it leaves to you</th><th scope="col">Syllabix</th></tr>
                     </thead>
                     <tbody>
                         {% for what, good, left, here in [
-                            ('A to-do list or paper planner', 'remembering what’s due.', 'work out when to do it all.', 'gives every task a time before it’s due, and splits the big ones.'),
-                            ('A calendar', 'showing when you’re busy.', 'drag in every study block, and all of them again when the week changes.', 'plans around your events with one press, and never moves them.'),
-                            ('An AI chatbot', 'writing a plan that sounds right.', 'check every date in it against your real week.', 'calculates the plan, so nothing overlaps. If something won’t fit in time, it says so.'),
-                            ('A scheduling app for work', 'planning automatically.', 'make tools for meetings and teams fit school, and often pay every month.', 'is made for courses, exams and practice. And it’s free.'),
+                            ('To-do list or paper planner', 'Records what is due.', 'Deciding when each task will be done.', 'Gives every task a time before its deadline, and divides long ones into study blocks.'),
+                            ('Calendar', 'Shows when you are occupied.', 'Entering every study block by hand, and again whenever the week changes.', 'Plans around your events in one step, and never moves them.'),
+                            ('AI chatbot', 'Drafts a plan that reads well.', 'Checking every date in it against your actual week.', 'Calculates the plan, so nothing overlaps. If something cannot be finished in time, it says so.'),
+                            ('Scheduling software for work', 'Schedules automatically.', 'Adapting tools for meetings and teams to school, often for a monthly fee.', 'Is built for courses, exams and practice, at no cost.'),
                         ] %}
                         <tr>
                             <th scope="row">{{ what }}</th>
-                            <td data-label="is good at">{{ good }}</td>
-                            <td data-label="But you still have to">{{ left }}</td>
-                            <td data-label="Syllabix">{{ here }}</td>
+                            <td>{{ good }}</td>
+                            <td data-label="Left to you:">{{ left }}</td>
+                            <td data-label="Syllabix:">{{ here }}</td>
                         </tr>
                         {% endfor %}
                     </tbody>
@@ -134,28 +161,28 @@
         <!-- ================================================================== what makes the difference -->
         <section id="features" class="border-t border-hair py-20 sm:py-28">
             <div class="mx-auto max-w-[75rem] px-4 sm:px-6">
-                <h2 class="max-w-3xl text-balance text-3xl font-bold leading-tight sm:text-[2.75rem]">What it does that a planner usually doesn’t</h2>
-                <p class="mt-4 max-w-2xl text-base leading-relaxed sm:text-lg">These are pictures of the app, not drawings.{% if demo_enabled() %} You can open all of it in the demo.{% endif %}</p>
+                <h2 class="lp-h2">What sets Syllabix apart</h2>
+                <p class="lp-sub">Every image below was taken in the application.</p>
 
                 {% for picture, name, title, text, alt in [
-                    ('why', 'Plan my week', 'It tells you why',
-                     'Every study block says why it’s there: how long before the deadline, in your best hours, or because of a rule of yours, like “No Calculus after 8 PM”. If you don’t agree, drag it somewhere else or undo the plan.',
+                    ('why', 'Plan my week', 'Every decision is explained',
+                     'Each study block states why it was placed there: the time left before the deadline, your most productive hours, or a rule you have set, such as “No Calculus after 8 PM”. You can move any block, or undo the plan.',
                      'The Planner. Under each task there is the reason for its time, for example “Your rule: No Calculus after 8 PM”.'),
-                    ('rescue', 'Rescue my week', 'Fell behind? You get three ways out',
-                     'Move as little as possible, keep the days light, or put the deadlines first. You see what each one costs before you choose, and Undo takes you back.',
+                    ('rescue', 'Rescue my week', 'A way back when you fall behind',
+                     'Syllabix proposes three recovery plans: the fewest changes, lighter days, or deadlines first. The consequences of each are stated before you choose, and any of them can be undone.',
                      'Rescue my week. Three plans, called Fewest changes, Lighter days and Deadlines first, each with what would be late and how many study blocks move.'),
-                    ('pace', 'Focus Mode and Analytics', 'It learns how long you really take',
-                     'You thought one hour, and chemistry took 70 minutes. Study with the focus timer a few times, and new plans leave the time you really need, course by course.',
+                    ('pace', 'Focus Mode and Analytics', 'Estimates that improve with use',
+                     'Most work takes longer than expected. Syllabix compares your estimates with the time you record in Focus Mode, and adjusts new plans for each course.',
                      'Analytics. Planned and needed time for each course: AP Chemistry took longer than planned, English Literature less.'),
-                    ('energy', 'Energy today', 'Bad day? Say so with one tap',
-                     'Low energy makes today lighter and moves what can wait. High gets you ahead. Deadlines always hold, and nobody keeps a record of how you felt.',
+                    ('energy', 'Energy today', 'Plans that respect your capacity',
+                     'Report low energy, and today becomes lighter while whatever can wait moves to another day. Report high energy, and you get ahead. No deadline is given up for it, and only your latest answer is stored.',
                      'Energy today. Low is chosen, and a sentence says what has moved to other days.'),
                 ] %}
                 <div class="lp-feature is-{{ picture }}{% if loop.index is even %} is-turned{% endif %}">
                     <div>
-                        <h3 class="text-balance text-2xl font-bold leading-snug sm:text-[1.75rem]">{{ title }}</h3>
-                        <p class="mt-3 text-base leading-relaxed">{{ text }}</p>
-                        <p class="mt-4 text-sm font-semibold text-indigo-300">{{ name }}</p>
+                        <h3>{{ title }}</h3>
+                        <p class="mt-4 text-base leading-relaxed">{{ text }}</p>
+                        <p class="mt-5 text-sm text-zinc-300">In the application: {{ name }}</p>
                     </div>
                     {% set wide, phone = pictures[picture], pictures[picture ~ '-phone'] %}
                     <picture>
@@ -170,24 +197,21 @@
         <!-- ================================================================== and the rest -->
         <section class="border-t border-hair py-20 sm:py-28">
             <div class="mx-auto max-w-[75rem] px-4 sm:px-6">
-                <h2 class="max-w-3xl text-balance text-3xl font-bold leading-tight sm:text-4xl">Everything else a semester needs</h2>
+                <h2 class="lp-h2">Also included</h2>
                 {% set synced = ['Google Calendar'] * ('google' in calendars) + ['Outlook'] * ('microsoft' in calendars) + ['iCloud'] %}
-                <dl class="mt-12 grid gap-x-10 gap-y-9 sm:grid-cols-2 lg:grid-cols-3">
-                    {% for picked, symbol, title, text in [
-                        (ai_configured, 'upload', 'Syllabus import', 'Upload the PDF or paste the text. Syllabix finds the dates, and you check them before anything is added.'),
-                        (true, 'calendar-days', 'Your calendars', 'Syncs both ways with ' ~ synced | join(', ') ~ '. Any calendar with a link works, too, such as the one of your school.'),
-                        (true, 'bell', 'Reminders', 'On your phone and computer, also while Syllabix is closed. Every kind can be turned off, and there are quiet hours.'),
-                        (true, 'mic', 'Type it or say it', '“Lab report friday 5pm two hours” becomes a task with a date, a time and a length.'),
-                        (true, 'brain', 'Exam reviews', 'It asks how well you remembered, and brings a topic back just before you’d forget it.'),
-                        (ai_configured, 'sparkles', 'Syllabix AI', 'A chat that knows your week. It can break down a paper or suggest study times, and adds nothing before you say yes.'),
-                        ('microsoft' in calendars, 'inbox', 'Move from Microsoft To Do', 'One press brings your open tasks along, with their notes, dates and steps.'),
-                        (true, 'download', 'On your phone', 'Install it like an app, straight from this website. There’s no app store in between.'),
-                        (true, 'shield-check', 'Yours', 'Download everything or delete your account in the settings, at any time.'),
+                <dl class="lp-list mt-12">
+                    {% for picked, title, text in [
+                        (ai_configured, 'Syllabus import', 'Upload a PDF or paste the text. Syllabix extracts the dates, and you confirm them before anything is added.'),
+                        (true, 'Calendar sync', 'Two-way sync with ' ~ synced | join(', ') ~ '. Any calendar that has a link can be added, including that of your school.'),
+                        (true, 'Reminders', 'On phones and computers, even while Syllabix is closed. Every kind can be switched off, and quiet hours are respected.'),
+                        (true, 'Plain-language entry', 'Typed or spoken, “Lab report friday 5pm two hours” becomes a task with a date, a time and a duration.'),
+                        (true, 'Exam reviews', 'Material returns for review shortly before you would forget it, based on how well you remembered it last time.'),
+                        (ai_configured, 'Syllabix AI', 'An assistant that knows your week. It divides large assignments and suggests study times, and adds nothing without your approval.'),
+                        ('microsoft' in calendars, 'Transfer from Microsoft To Do', 'Brings over your open tasks in one step, with their notes, dates and steps.'),
+                        (true, 'Installation', 'Installs on phones and computers directly from this website, without an app store.'),
+                        (true, 'Control of your data', 'Export everything or delete your account at any time, in the settings.'),
                     ] if picked %}
-                    <div>
-                        <dt class="flex items-center gap-2.5 text-[17px] font-semibold text-fg"><span class="text-indigo-300">{{ icon(symbol, 'h-[18px] w-[18px]') }}</span>{{ title }}</dt>
-                        <dd class="mt-2 text-[15px] leading-relaxed">{{ text }}</dd>
-                    </div>
+                    <div><dt>{{ title }}</dt><dd>{{ text }}</dd></div>
                     {% endfor %}
                 </dl>
             </div>
@@ -195,37 +219,38 @@
 
         <!-- ================================================================== questions -->
         <section id="questions" class="border-t border-hair py-20 sm:py-28">
-            <div class="mx-auto grid max-w-[75rem] px-4 sm:px-6 gap-10 lg:grid-cols-[1fr_1.7fr] lg:gap-16">
-                <h2 class="text-balance text-3xl font-bold leading-tight sm:text-4xl">Fair questions</h2>
+            <div class="mx-auto grid max-w-[75rem] gap-10 px-4 sm:px-6 lg:grid-cols-[1fr_1.7fr] lg:gap-16">
+                <h2 class="lp-h2">Questions</h2>
                 <div class="lp-questions">
                     {% for picked, question, answer in [
-                        (true, 'Is it really free?', 'Yes. There is no paid version, no ad and no credit card.' ~ (' The only limit is on Syllabix AI: 50 requests a day, because each one costs us money.' if ai_configured else '')),
-                        (true, 'Does it do my homework for me?', 'No. It works out when you do it. The work stays yours.'),
-                        (true, 'Do I have to type in my whole timetable?', 'No. Connect ' ~ synced | join(', ') ~ ' or paste the link of a calendar, and your classes are there.' ~ (' Your syllabus can be a PDF.' if ai_configured else '')),
-                        (true, 'What if I don’t like the plan?', 'Drag a block somewhere else, set a rule, or press Undo. Nothing is planned unless you ask for it, and your own events never move.'),
-                        (true, 'What happens to my data?', 'It’s used to plan your week, and for nothing else. We don’t sell it, and there are no ads and no tracking scripts. The code is open, so anybody can check that.'),
-                        (true, 'Does it work on my phone?', 'Yes, in the browser or installed like an app. You see the same plan on every device.'),
+                        (true, 'What does Syllabix cost?', 'Nothing. There is no paid version and no advertising, and no credit card is requested.' ~ (' The only limit concerns Syllabix AI: 50 requests a day, because each one costs us money.' if ai_configured else '')),
+                        (true, 'Does it complete assignments?', 'No. It determines when the work will be done. The work remains yours.'),
+                        (true, 'Must I enter my class schedule by hand?', 'No. Connect ' ~ synced | join(', ') ~ ' or add the link of a calendar, and your classes appear.' ~ (' A syllabus can be uploaded as a PDF.' if ai_configured else '')),
+                        (true, 'What if I disagree with the plan?', 'Move a block, set a rule, or undo the plan. Nothing is scheduled unless you ask for it, and your own events are never moved.'),
+                        (true, 'How is my data used?', 'To run your planner. It is not sold, and there are no advertisements or tracking scripts. The source code is public, so this can be verified.'),
+                        (true, 'Does it work on a phone?', 'Yes, in the browser or installed as an app. Every device shows the same plan.'),
                     ] if picked %}
                     <details{% if loop.first %} open{% endif %}>
                         <summary>{{ question }}{{ icon('chevron-down') }}</summary>
                         <p>{{ answer }}</p>
                     </details>
                     {% endfor %}
-                    <p class="mt-6 text-sm">More in the <a href="/privacy" class="text-fg underline decoration-white/30 underline-offset-4 hover:decoration-white">privacy policy</a> and in the <a href="https://github.com/CoolCoderAran/Syllabix_Main_Code" target="_blank" rel="noopener noreferrer" class="text-fg underline decoration-white/30 underline-offset-4 hover:decoration-white">source code</a>. Something missing? <a href="/contact" class="text-fg underline decoration-white/30 underline-offset-4 hover:decoration-white">Ask us</a>.</p>
+                    {% set link = 'text-fg underline decoration-white/30 underline-offset-4 hover:decoration-white' %}
+                    <p class="mt-6 text-sm">Further details are in the <a href="/privacy" class="{{ link }}">privacy policy</a> and the <a href="https://github.com/CoolCoderAran/Syllabix_Main_Code" target="_blank" rel="noopener noreferrer" class="{{ link }}">source code</a>. For anything else, <a href="/contact" class="{{ link }}">contact us</a>.</p>
                 </div>
             </div>
         </section>
 
         <!-- ================================================================== start -->
-        <section class="border-t border-hair py-20 sm:py-28">
-            <div class="mx-auto flex max-w-[75rem] px-4 sm:px-6 flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
+        <section class="border-t border-hair py-24 sm:py-32">
+            <div class="mx-auto flex max-w-[75rem] flex-col gap-9 px-4 sm:px-6 lg:flex-row lg:items-end lg:justify-between">
                 <div>
-                    <h2 class="max-w-2xl text-balance text-4xl font-extrabold leading-[1.08] sm:text-5xl">This week can have a plan in a minute.</h2>
-                    <p class="mt-4 text-base sm:text-lg">Free. All you need is an email address{{ ' or a Google account' if google_signin else '' }}.</p>
+                    <h2 class="lp-h2 is-large">Give every assignment a start time.</h2>
+                    <p class="lp-sub">An account is free and requires only an email address{{ ' or a Google account' if google_signin else '' }}.</p>
                 </div>
-                <div class="flex flex-col gap-3 sm:flex-row">
+                <div class="flex shrink-0 flex-col gap-3 sm:flex-row">
                     <a href="/signup" class="{{ white }}">Create a free account</a>
-                    <a href="#try" class="{{ outline }} sm:!w-auto">Try the planner again</a>
+                    <a href="#try" class="{{ outline }} sm:!w-auto">Return to the scheduler</a>
                 </div>
             </div>
         </section>

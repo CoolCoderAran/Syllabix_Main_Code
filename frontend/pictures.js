@@ -116,13 +116,14 @@ const PICTURES = {
       await context.close();
     }
   }
-  if (!only) {
+  if (!only || only === "share") {
     const page = await (await browser.newContext({ viewport: { width: 1200, height: 630 }, locale: "en-US", timezoneId: "America/New_York", reducedMotion: "reduce" })).newPage();
     if (process.env.PICTURES_SETUP) await require(path.resolve(process.env.PICTURES_SETUP)).context(page.context());
     await page.goto(base + "/");                                                  // what a message with a link to Syllabix shows
-    await page.waitForSelector(".tp-slot.is-busy");
+    await page.waitForFunction(() => document.querySelectorAll(".lp-start.is-in").length === 4);
     await page.waitForTimeout(500);
     await page.screenshot({ path: path.join(folder, "share.png") });
+    if (only) { await browser.close(); return; }
     const lines = Object.entries(sizes).map(([name, size]) => `    '${name}': (${size.join(", ")}),`);
     fs.writeFileSync(path.join(__dirname, "..", "templates", "partials", "pictures.html"),
       "{# (width, height) of static/pictures/*.webp as they are shown; they have twice as many pixels. Written by frontend/pictures.js. #}\n{% set pictures = {\n" + lines.join("\n") + "\n} %}\n");

@@ -72,6 +72,8 @@ was taken back. So the first rule is about looking.
     add up. When the code changes what is stored or sent, the privacy policy changes with it.
     **The landing page shows the app itself.** Its planner calculates (`backend/try_plan.py`), its pictures are taken of the app
     (`frontend/pictures.js`), and it mentions only what this server can do. No drawn screens, no invented figures, users or quotes.
+    It opens with what every student knows, “Every assignment has a due date. None has a start time.”, and the planner comes second.
+    Its tone is formal: whole sentences, no contractions, no jokes.
 
 ## One question, one answer
 
@@ -90,7 +92,7 @@ was taken back. So the first rule is about looking.
     | What did somebody type? | `backend/planner_nlp.py` and its twin `static/planner_nlp.js` |
 
     Always in the student's time zone and with the clock they chose, never by the clock or the language of the device.
-20. **From our own server.** Scripts, styles, icons and sounds are ours, only the typeface comes from Google Fonts. Schools block the
+20. **From our own server.** Scripts, styles, icons and sounds are ours, only the typefaces come from Google Fonts (Plus Jakarta Sans everywhere, Source Serif 4 for the headlines of the landing page). Schools block the
     rest, and it is nobody's business who opens a page. A sound or a picture needs a license for public websites, and sounds are all
     equally loud (`static/audio/SOURCES.txt`).
 

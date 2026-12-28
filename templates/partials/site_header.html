@@ -1,7 +1,7 @@
 {%- from 'partials/brand.html' import mark, wordmark -%}
 {# The bar on top of the landing page, About and the legal pages. Needs static/site.js for the menu on phones. #}
 {% set member = user_prefs.authenticated and not user_prefs.demo %}
-{% set nav = [('/#why', 'Why Syllabix'), ('/#features', 'What it does'), ('/#questions', 'Questions')] %}
+{% set nav = [('/#try', 'Scheduler'), ('/#why', 'Comparison'), ('/#features', 'Features'), ('/#questions', 'Questions')] %}
 {% set button = 'inline-flex h-8 items-center whitespace-nowrap rounded-lg bg-fg px-3.5 text-[13px] font-semibold text-ink transition-colors hover:bg-white' %}
 {% set entry = 'rounded-lg px-3 py-2.5 text-sm font-medium text-mute hover:bg-white/5 hover:text-fg' %}
 <header class="sticky top-0 z-50 border-b border-hair bg-ink/90 backdrop-blur-xl">
@@ -23,7 +23,7 @@
             {% else %}
             <a href="/login" class="sp-nav-link hidden sm:inline-flex">Log in</a>
             {% if user_prefs.demo %}<a href="/planner" class="{{ button }}">Back to your demo</a>
-            {% else %}<a href="/signup" class="{{ button }}">Start Free</a>{% endif %}
+            {% else %}<a href="/signup" class="{{ button }}">Create account</a>{% endif %}
             {% endif %}
             <button type="button" id="menuBtn"
                     class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-hair text-mute transition-colors hover:text-fg md:hidden"

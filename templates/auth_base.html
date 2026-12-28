@@ -50,7 +50,7 @@
         </main>
 
         <footer class="flex flex-col gap-3 text-[13px] sm:flex-row sm:items-center sm:justify-between">
-            <a href="/#try" class="auth-muted-link inline-flex items-center font-medium">Try the planner first</a>
+            <a href="/#try" class="auth-muted-link inline-flex items-center font-medium">Try the scheduler first</a>
             <p class="flex gap-5 text-mute">
                 <a href="/terms" class="transition-colors hover:text-fg">Terms</a>
                 <a href="/privacy" class="transition-colors hover:text-fg">Privacy</a>
@@ -61,9 +61,9 @@
     <!-- ===================== RIGHT: the app itself (desktop). The picture is taken by frontend/pictures.js ===================== -->
     <aside class="auth-canvas hidden lg:flex" aria-label="About Syllabix">
         <div class="mx-auto flex w-full max-w-[680px] flex-col justify-center px-10 py-12 xl:px-14">
-            <h2 class="text-balance text-3xl font-bold leading-[1.1] xl:text-[2.5rem]">A time for everything that’s due.</h2>
+            <h2 class="text-balance text-3xl font-bold leading-[1.1] xl:text-[2.5rem]">A start time for every assignment.</h2>
             <ul class="mt-6 space-y-2.5 text-[15px] text-zinc-300">
-                {% for fact in ('Plans around your classes and events, and never moves them', 'Plans again when something comes up', 'Free, without ads or a credit card') %}
+                {% for fact in ('Plans around your classes and events, and never moves them', 'Explains every decision, and any plan can be undone', 'Free of charge, without advertising') %}
                 <li class="flex items-start gap-2.5"><svg class="mt-[3px] h-4 w-4 shrink-0 text-emerald-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>{{ fact }}</li>
                 {% endfor %}
             </ul>

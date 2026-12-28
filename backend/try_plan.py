@@ -89,12 +89,12 @@ def _homework(lines, now, usual, problems):
     out = []
     for line in lines:
         if len(out) == MAX_TASKS:
-            problems.append(f"The first {MAX_TASKS} are planned here. In your own planner there is room for all of them.")
+            problems.append(f"This page plans the first {MAX_TASKS}. An account has room for all of them.")
             break
         said = planner_nlp.parse(line, now.date(), now.hour * 60 + now.minute)
         title = (said["title"] or "").strip()[:MAX_TITLE]
         if said.get("mode") == "rule" or not title:
-            problems.append(f"“{line[:40]}” needs a name, like “Essay fri 2h”.")
+            problems.append(f"“{line[:40]}” needs a title, for example “Essay fri 2h”.")
             continue
         out.append({"title": title, "due_date": said["due_date"], "due_time": said["due_time"], "priority": said["priority"] or 2,
                     "subject": said["subject"], "minutes": min(said["estimated_minutes"] or usual, 1440), "guessed": not said["estimated_minutes"]})
@@ -106,7 +106,7 @@ def _busy(lines, now, days, problems):
     for line in lines[:MAX_BUSY]:
         said = planner_nlp.parse(line, now.date(), 0)
         if not (said["due_time"] and said["estimated_minutes"]):
-            problems.append(f"“{line[:40]}” needs a time from and to, like “practice mon/wed 4pm-6pm”.")
+            problems.append(f"“{line[:40]}” needs a start and an end, for example “practice mon/wed 4pm-6pm”.")
             continue
         title, begins = (said["title"] or "Busy").strip()[:MAX_TITLE], minutes_of_day(said["due_time"])
         title = title[0].upper() + title[1:]
@@ -137,7 +137,7 @@ def read(data, now=None):
         if day not in off and 0 <= (day - now.date()).days < SHOWN_DAYS:
             off.append(day)
     if len(off) > MAX_OFF:
-        problems.append(f"Up to {MAX_OFF} days can stay free here. In your own planner you choose your study days.")
+        problems.append(f"This page keeps up to {MAX_OFF} days free. With an account you choose your study days.")
         del off[MAX_OFF:]
     tasks = _homework(_lines(data.get("homework"), MAX_HOMEWORK), now, settings["default_task_minutes"], problems)
     busy = _busy(_lines(_days_and_times(str(data.get("busy") or "")[:MAX_BUSY_TEXT]).replace(",", "\n"), 2 * MAX_BUSY_TEXT), now, settings["horizon_days"], problems)
@@ -202,13 +202,13 @@ def _summary(asked, option, moved):
     missed = {n: late.get(n, 0) + left.get(n, 0) for n in {*late, *left}}
     if missed:
         worst = max(missed, key=missed.get)
-        more = f", and {count(len(missed) - 1, 'more task')} has the same problem" if len(missed) == 2 else f", and {len(missed) - 1} more tasks have the same problem" if len(missed) > 2 else ""
-        return False, f"It’s tight: {duration(missed[worst])} of “{asked.tasks[worst - 1]['title']}” don’t fit before it’s due{more}."
-    done = "Everything is done before it’s due." if any(t["due_date"] for t in asked.tasks) else "Everything has its time."
+        more = f" The same applies to {count(len(missed) - 1, 'other task')}." if len(missed) > 1 else ""
+        return False, f"Not everything fits: {duration(missed[worst])} of “{asked.tasks[worst - 1]['title']}” cannot be done before the deadline.{more}"
+    done = "Every deadline is met." if any(t["due_date"] for t in asked.tasks) else "Every task has a time."
     if asked.off:
         day = asked.off[-1].strftime("%A")
-        return True, (f"{day} is free now. {count(moved, 'study block')} moved. {done}" if moved else f"{day} is free now. Nothing had to move. {done}")
-    return True, f"{count(len(blocks), 'study block')}, {duration(sum(b['minutes'] for b in blocks))} in all. {done}"
+        return True, f"{day} is free. " + (f"{count(moved, 'study block')} moved. " if moved else "Nothing had to move. ") + done
+    return True, f"{count(len(blocks), 'study block')}, {duration(sum(b['minutes'] for b in blocks))} in total. {done}"
 
 
 def show(asked, option, moved):
@@ -259,9 +259,18 @@ def wait():
 def example(today=None):
     """What stands in the field at first (EXAMPLE has the rest). The days are ahead for everybody, although it is already
     tomorrow here or still yesterday where some visitors live."""
+    return "\n".join(" ".join(filter(None, (title, day, when, length))) for title, day, when, length in _coursework(today))
+
+
+def example_rows(today=None):
+    """The same for the first screen: ``[(title, due)]``."""
+    return [(title, f"{day} {when.replace('pm', ' PM')}".strip()) for title, day, when, _length in _coursework(today)]
+
+
+def _coursework(today):
     today = today or datetime.now(timezone.utc).date()
-    day = lambda ahead: (today + timedelta(days=ahead)).strftime("%a")  # noqa: E731
-    return f"Chem lab report {day(3)} 11:59pm 3h\nCalc problem set {day(2)} 8pm 90 min\nHistory essay draft {day(5)} 4h\nRead Gatsby ch. 5-7 {day(4)} 1h"
+    return [(title, (today + timedelta(days=ahead)).strftime("%a"), when, length) for title, ahead, when, length in (
+        ("Calculus problem set", 2, "8pm", "2h"), ("Chemistry lab report", 3, "11:59pm", "3h"), ("Literature reading", 4, "", "1h"), ("History essay draft", 5, "", "4h"))]
 
 
 def answer_to_the_example(data):

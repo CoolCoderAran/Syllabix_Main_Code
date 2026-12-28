@@ -495,7 +495,8 @@ def _page_that_asked():
 def home():
     if has_account():
         return redirect(_first_page(get_authenticated_user_id()))
-    return render_template("home.html", homework=try_plan.example(), example=try_plan.EXAMPLE, free_from=try_plan.FREE_FROM, ai_configured=openai_client.is_configured(),
+    return render_template("home.html", homework=try_plan.example(), assignments=try_plan.example_rows(), example=try_plan.EXAMPLE, free_from=try_plan.FREE_FROM,
+                           ai_configured=openai_client.is_configured(),
                            calendars=[p["id"] for p in calendar_engine.provider_availability() if p["configured"]],
                            google_signin=_google_signin_url() is not None)
 
@@ -509,10 +510,10 @@ def plan_for_a_visitor():
         return jsonify({"success": True, **ready})
     wait = try_plan.wait()
     if wait:
-        return api_error(throttle.retry_message(wait, "That’s a lot of plans"), "RATE_LIMITED", 429, retry_after=wait)
+        return api_error(throttle.retry_message(wait, "Many plans have been requested from here"), "RATE_LIMITED", 429, retry_after=wait)
     asked = try_plan.read(data)
     if not asked.tasks:
-        return api_error(asked.problems[0] if asked.problems else "Type at least one thing that’s due.", "NOTHING_TO_PLAN", 400)
+        return api_error(asked.problems[0] if asked.problems else "Enter at least one assignment.", "NOTHING_TO_PLAN", 400)
     option, moved = try_plan.make(asked)
     if data.get("keep") is True:
         session["kept_plan"] = try_plan.pack(asked, option)

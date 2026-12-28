@@ -50,7 +50,7 @@ def study(shown):
 def test_a_plan_does_what_the_page_says(app):
     with app.app_context():
         shown = plan()
-    assert shown["good"] and shown["summary"] == "12 study blocks, 9 h 30 min in all. Everything is done before it’s due."
+    assert shown["good"] and shown["summary"] == "12 study blocks, 9 h 30 min in total. Every deadline is met."
     assert [(t["title"], t["due"], t["minutes"], t["guessed"]) for t in shown["tasks"]] == [
         ("Chem lab report", "Thu 11:59 PM", "3 h", False), ("Calc problem set", "Wed 8 PM", "1 h 30 min", False), ("History essay", "Sun", "4 h", False), ("Read Gatsby", "Fri", "1 h", False)]
     minutes = {}
@@ -83,13 +83,13 @@ def test_a_day_off_stays_free_and_nothing_gets_lost(app, weekday):
     moved = len({(day, i["task"], i["from"]) for day, i in study(one)} - {(day, i["task"], i["from"]) for day, i in study(before)})
     name = date.fromisoformat(off[0]).strftime("%A")
     if one["good"]:
-        assert one["summary"].startswith(f"{name} is free now. " + (f"{moved} study block" if moved else "Nothing had to move"))
+        assert one["summary"].startswith(f"{name} is free. " + (f"{moved} study block" if moved else "Nothing had to move"))
 
 
 def test_what_does_not_fit_is_said_and_not_hidden(app):
     with app.app_context():
         shown = plan(homework="Finals project tomorrow 20h\nEssay tomorrow 9h\nPoster wed 9h")
-    assert not shown["good"] and re.match(r"It’s tight: \d+ h( \d+ min)? of “Finals project” don’t fit before it’s due, and 2 more tasks have the same problem\.", shown["summary"])
+    assert not shown["good"] and re.match(r"Not everything fits: \d+ h( \d+ min)? of “Finals project” cannot be done before the deadline\. The same applies to 2 other tasks\.", shown["summary"])
 
 
 @pytest.mark.parametrize("busy, expected", [
@@ -110,8 +110,8 @@ def test_what_it_cannot_read_is_said(app):
     with app.app_context():
         asked = try_plan.read({"homework": "essay\n\nfri 2h\n/rule no math\n" + "x 1h\n" * 9, "busy": "no mornings", "timezone": "Not/AZone", "off": ["never", 7, "2020-01-01"], "free_from": "25:00"}, MONDAY)
     assert len(asked.tasks) == try_plan.MAX_TASKS and asked.tasks[0]["guessed"] and asked.off == [] and asked.now.utcoffset() == timedelta(0) and asked.settings["day_hours"] == {}
-    assert asked.problems == ["“fri 2h” needs a name, like “Essay fri 2h”.", "“/rule no math” needs a name, like “Essay fri 2h”.",
-                              "The first 8 are planned here. In your own planner there is room for all of them.", "“no mornings” needs a time from and to, like “practice mon/wed 4pm-6pm”."]
+    assert asked.problems == ["“fri 2h” needs a title, for example “Essay fri 2h”.", "“/rule no math” needs a title, for example “Essay fri 2h”.",
+                              "This page plans the first 8. An account has room for all of them.", "“no mornings” needs a start and an end, for example “practice mon/wed 4pm-6pm”."]
 
 
 @pytest.mark.parametrize("moment", ["2027-03-13T23:58", "2027-03-14T01:30", "2027-11-06T22:00", "2027-11-07T00:30", "2026-12-31T23:59", "2028-02-28T21:45"])
@@ -126,6 +126,8 @@ def test_awkward_moments(app, moment):
 # --------------------------------------------------------------------------- over HTTP
 def test_the_page_offers_an_example_that_can_be_planned(ask, anon):
     page = anon.get("/").get_data(as_text=True)
+    assert re.findall(r'<th scope="row">([^<]+)</th><td>([^<]+)</td><td class="lp-start">Not set</td>', page) == try_plan.example_rows() and len(try_plan.example_rows()) == 4
+    assert all(f"{title} {due.split()[0]}" in try_plan.example() for title, due in try_plan.example_rows())        # the opening and the planner are about the same
     assert try_plan.example() in page and f'value="{try_plan.EXAMPLE["busy"]}"' in page and '<option value="15:00" selected>3:00 PM</option>' in page
     answer = ask(homework=try_plan.example(), **try_plan.EXAMPLE).get_json()
     assert answer["success"] and answer["good"] and len(answer["tasks"]) == 4 and answer["problems"] == []
@@ -139,7 +141,7 @@ def test_the_example_always_works_out(app, day, hour, place):
     now = datetime(2027, 1, 11, hour, 50, tzinfo=timezone.utc) + timedelta(days=day)
     with app.app_context():
         shown = plan(now, homework=try_plan.example(now.date()), **try_plan.EXAMPLE, timezone=place)
-    assert shown["good"] and shown["blocks"] == 12 and shown["problems"] == [] and all(t["due"].split()[0] not in ("today", "tomorrow") or place.startswith(("Asia", "Pacific")) for t in shown["tasks"])
+    assert shown["good"] and shown["blocks"] == 13 and shown["problems"] == [] and all(t["due"].split()[0] not in ("today", "tomorrow") or place.startswith(("Asia", "Pacific")) for t in shown["tasks"])
 
 
 def test_nothing_is_stored_or_logged(ask, sql, caplog):
@@ -152,8 +154,8 @@ def test_nothing_is_stored_or_logged(ask, sql, caplog):
 
 def test_nothing_to_plan_and_strange_requests(ask):
     r = ask(homework="  \n ")
-    assert (r.status_code, r.get_json()["error"]) == (400, "Type at least one thing that’s due.")
-    assert ask(homework="fri 2h").get_json()["error"] == "“fri 2h” needs a name, like “Essay fri 2h”."
+    assert (r.status_code, r.get_json()["error"]) == (400, "Enter at least one assignment.")
+    assert ask(homework="fri 2h").get_json()["error"] == "“fri 2h” needs a title, for example “Essay fri 2h”."
     for what in ({"homework": None}, {"homework": ["a"]}, {"homework": "x\x00y 1h", "busy": {"a": 1}}, {"off": "today"}, {"off": [None] * 50}, {"timezone": 5}, {"homework": "A " * 5000, "busy": "," * 5000},
                  {"homework": "Essay fri 99999999h"}, {"homework": "Essay in 99999 days 2h"}, {"busy": "x mon 11pm-1am"}):
         assert ask(**what).status_code in (200, 400), what
@@ -164,7 +166,7 @@ def test_a_class_can_open_the_page_together_and_nobody_can_wear_it_out(ask, app,
     example = {"homework": try_plan.example(), **try_plan.EXAMPLE}
     assert [ask(**example).status_code for _ in range(8)] == [200] * 8                       # everybody's first plan
     answers = [ask(homework=f"Essay {n} fri 2h") for n in range(4)]
-    assert [r.status_code for r in answers] == [200, 200, 200, 429] and answers[3].get_json()["error"].startswith("That’s a lot of plans. Please try again in")
+    assert [r.status_code for r in answers] == [200, 200, 200, 429] and answers[3].get_json()["error"].startswith("Many plans have been requested from here. Please try again in")
     monkeypatch.setattr(try_plan, "LIMITS", ((100, 60),))
     monkeypatch.setattr(throttle, "visitor", lambda: uuid.uuid4().hex)
     monkeypatch.setattr(try_plan, "ALL", (5, 60))
@@ -203,13 +205,13 @@ def test_the_plan_comes_along_into_a_new_account(app, ask, sql):
     kept = ask(browser, **what, keep=True)
     assert kept.get_json() == {"success": True, "redirect": "/signup"} and len(kept.headers["Set-Cookie"]) < 4000
     page = browser.get("/signup").get_data(as_text=True)
-    assert f"Your plan comes along: 4 tasks and {shown['blocks']} study blocks." in page
+    assert f"Your plan will be added to your account: 4 tasks and {shown['blocks']} study blocks." in page
     address = sign_up(browser)
     uid = sql.scalar("SELECT id FROM users WHERE email = %s", address)
 
     tasks = sql("SELECT id, title, estimated_minutes, due_date, due_time, subject, priority FROM planner_tasks WHERE user_id = %s ORDER BY id", uid)
-    assert [(t["title"], t["estimated_minutes"], t["subject"]) for t in tasks] == [("Chem lab report", 180, "General"), ("Calc problem set", 90, "General"), ("History essay draft", 240, "General"), ("Read Gatsby ch. 5-7", 60, "General")]
-    assert str(tasks[1]["due_time"])[:5] == "20:00" and str(tasks[0]["due_date"]) == (today + timedelta(days=3)).isoformat()
+    assert [(t["title"], t["estimated_minutes"], t["subject"]) for t in tasks] == [("Calculus problem set", 120, "General"), ("Chemistry lab report", 180, "General"), ("Literature reading", 60, "General"), ("History essay draft", 240, "General")]
+    assert str(tasks[0]["due_time"])[:5] == "20:00" and str(tasks[1]["due_date"]) == (today + timedelta(days=3)).isoformat()
     number = {t["id"]: n for n, t in enumerate(tasks)}
     blocks = {(at(r, "start_time").date().isoformat(), number[r["planner_task_id"]], at(r, "start_time").hour * 60 + at(r, "start_time").minute)
               for r in sql("SELECT planner_task_id, start_time FROM events WHERE user_id = %s AND planner_task_id IS NOT NULL", uid)}
@@ -240,9 +242,9 @@ def test_somebody_with_an_account_only_gets_the_tasks(app, ask, make_user, sql):
 def test_the_next_person_at_a_shared_computer_does_not_get_it(app, ask, sql, monkeypatch):
     browser = app.test_client()
     ask(browser, homework="Essay fri 2h", keep=True)
-    assert "Your plan comes along: 1 task and" in browser.get("/signup").get_data(as_text=True) and "Your plan comes along: 1 task." in browser.get("/login").get_data(as_text=True)
+    assert "Your plan will be added to your account: 1 task and" in browser.get("/signup").get_data(as_text=True) and "Your plan will be added to your account: 1 task." in browser.get("/login").get_data(as_text=True)
     monkeypatch.setattr(try_plan, "KEPT_MINUTES", 0)
-    assert "comes along" not in browser.get("/signup").get_data(as_text=True) + browser.get("/login").get_data(as_text=True)
+    assert "will be added" not in browser.get("/signup").get_data(as_text=True) + browser.get("/login").get_data(as_text=True)
     uid = sql.scalar("SELECT id FROM users WHERE email = %s", sign_up(browser))
     assert sql("SELECT 1 FROM planner_tasks WHERE user_id = %s", uid) == []
 
@@ -250,12 +252,12 @@ def test_the_next_person_at_a_shared_computer_does_not_get_it(app, ask, sql, mon
 def test_only_some_days_can_stay_free(app):
     with app.app_context():
         shown = plan(homework="Essay sun 1h", off=[(MONDAY + timedelta(days=n)).date().isoformat() for n in (4, 1, 2, 3)])
-    assert [d["name"] for d in shown["days"] if d["off"]] == ["Tue", "Wed", "Fri"] and "Up to 3 days can stay free here." in shown["problems"][0]
+    assert [d["name"] for d in shown["days"] if d["off"]] == ["Tue", "Wed", "Fri"] and "This page keeps up to 3 days free." in shown["problems"][0]
 
 
 def test_without_a_plan_nothing_changes(app, sql):
     browser = app.test_client()
-    assert "comes along" not in browser.get("/signup").get_data(as_text=True)
+    assert "will be added" not in browser.get("/signup").get_data(as_text=True)
     uid = sql.scalar("SELECT id FROM users WHERE email = %s", sign_up(browser))
     assert sql.one("SELECT onboarding_completed FROM users WHERE id = %s", uid)["onboarding_completed"] is False and sql("SELECT 1 FROM planner_tasks WHERE user_id = %s", uid) == []
 
@@ -288,4 +290,4 @@ def test_the_biggest_plan_fits_into_a_cookie(app, ask, busy):
     day = lambda n: (datetime.now(NEW_YORK) + timedelta(days=n)).strftime("%a")  # noqa: E731
     r = ask(browser, homework="\n".join(f"{chr(65 + n) * 40} {uuid.uuid4().hex[:12]} {day(n % 6 + 1)} 6h" for n in range(8)), busy=busy, keep=True)
     assert r.status_code == 200 and len(r.headers["Set-Cookie"]) < 4000, len(r.headers["Set-Cookie"])
-    assert "Your plan comes along: 8 tasks" in browser.get("/signup").get_data(as_text=True)
+    assert "Your plan will be added to your account: 8 tasks" in browser.get("/signup").get_data(as_text=True)
