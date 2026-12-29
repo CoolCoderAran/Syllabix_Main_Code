@@ -4,6 +4,7 @@
  *   AUDIT.contrast()   text below WCAG AA (4.5:1, large text 3:1) on the colours that are really behind it
  *   AUDIT.layout()     sideways scrolling, clipped text, controls that lie under something else or have no name for a screen reader
  *   AUDIT.touch()      controls that nobody can see without a mouse, or that are too small and crowded (WCAG 2.5.8)
+ *   AUDIT.chosen()     (with forced colours) a tab, a page or an option that is chosen and looks like all the others
  *   AUDIT.rest() then AUDIT.focus() after every Tab: does the focused control show itself, and a ring of 3:1?          */
 module.exports = () => {
   /* ---- colours ---- */
@@ -119,6 +120,13 @@ module.exports = () => {
         if (close) out.add(`${Math.round(box.width)}x${Math.round(box.height)} right beside ${name(close)}: ${name(el)} ${says(el)}`);
       }
       return [...out];
+    },
+
+    chosen() {
+      const lit = ':is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], [aria-current]:not([aria-current="false"]), :checked + .switch-track)';
+      const knobs = [...document.querySelectorAll(".switch-track, .cal-switch, .mini-switch")].filter(shown);
+      return [...[...document.querySelectorAll(lit)].filter(el => shown(el) && getComputedStyle(el).outlineStyle === "none").map(el => `looks like the others: ${name(el)} ${says(el)}`),
+        ...knobs.filter(el => getComputedStyle(el, "::after").backgroundColor === getComputedStyle(el).backgroundColor).map(el => `on or off? ${name(el)} ${says(el)}`)];
     },
 
     rest() {

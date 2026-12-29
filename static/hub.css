@@ -307,6 +307,16 @@ html[data-reduce-motion="true"] *::after {
     scroll-behavior: auto !important;
 }
 
+/* ------------------------------------------------------------------ forced colours
+ * Windows high contrast takes every background away, and with it what says which tab is open and whether a switch is on. */
+@media (forced-colors: active) {
+    :is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], [aria-current]:not([aria-current="false"]), :checked + .switch-track) {
+        outline: 3px solid Highlight;
+        outline-offset: -3px;
+    }
+    :is(.switch-track, .cal-switch, .mini-switch)::after { forced-color-adjust: none; background: ButtonText !important; }
+}
+
 /* ------------------------------------------------------------------ brand */
 .sx-x {
     background: linear-gradient(135deg, #8b93ff 0%, #a855f7 100%);

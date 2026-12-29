@@ -116,7 +116,7 @@ def run():
     ok, with_engine = plan(browser)
     check("Rebalance and Rescue with the engine", ok, f"{with_engine:.2f} s")
     small, large = (twelve_at_once({"a": [{}] * many}) for many in (70_000, 500_000))           # once it is read, it takes 50 times its size
-    check("twelve large requests at once", small == {403} and large == {413}, f"{small} {large}")
+    check("twelve large requests at once", small == {403} and large <= {413, 0}, f"{small} {large}")        # (0: hung up on before all of it was sent)
 
     ports = compose("ps", "--format", "{{.Ports}}").split()
     check("only this machine reaches the site, and nobody the database", all("->" not in p or p.startswith("127.0.0.1:") for p in ports), " ".join(ports))
