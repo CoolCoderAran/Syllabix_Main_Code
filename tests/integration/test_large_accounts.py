@@ -146,7 +146,7 @@ def test_the_next_one_waits_until_the_answer_has_been_sent(client, make_client, 
     monkeypatch.setattr(throttle, "PATIENCE", 0.05)
     seed.task(client.user_id, "Essay", notes="x" * (room.MUCH + 1))
     first = client.raw.get("/planner")
-    page, answer = client.raw.get("/planner"), client.get("/planner/view")
+    page, answer = client.raw.get("/planner"), client.get("/planner/view")             # (neither gets the turn)
     assert page.status_code == 503 and "Syllabix is busy right now. Please try again in a moment." in page.get_data(as_text=True)
     assert (answer.status_code, answer.get_json()["error"]) == (503, "Syllabix is busy right now. Please try again in a moment.")
     assert make_client().raw.get("/planner").status_code == 200                       # nobody else notices
@@ -154,11 +154,31 @@ def test_the_next_one_waits_until_the_answer_has_been_sent(client, make_client, 
     assert opened(client, "/planner") == 200
 
 
+def test_an_answer_that_nobody_reads_does_not_keep_the_others_waiting_for_long(client, make_client, seed, monkeypatch):
+    """A phone that loses its connection: it can take a quarter of an hour until our side notices."""
+    monkeypatch.setattr(room, "LONGEST", 0.05)
+    other = make_client()
+    for c in client, other:
+        seed.task(c.user_id, "Essay", notes="x" * (room.MUCH + 1))
+    first = client.raw.get("/planner/view")
+    assert opened(other, "/planner/view") == 200
+    first.close()                                       # (it has given its turn back already, and must not do that twice)
+    assert opened(other, "/planner/view") == 200 and not throttle._turn.locked() and not throttle._waits
+
+
+def test_only_what_a_page_shows_counts(client, seed, one_by_one):
+    """Three calendars full of long descriptions don't make the planner any larger."""
+    seed.event(client.user_id, "Seminar", days_ahead(1, "10:00"), days_ahead(1, "11:00"), description="x" * (room.MUCH + 1))
+    seen = one_by_one(planner_view, "build_view", 0)
+    assert opened(client, "/planner") == opened(client, "/planner/view") == 200 and seen == [1, 1]
+    assert not throttle._turn.came.acquire(blocking=False)
+    assert opened(client, "/dashboard") == 200 and throttle._turn.came.acquire(blocking=False)
+
+
 def test_an_error_does_not_keep_the_turn(client, seed, monkeypatch):
     monkeypatch.setattr(throttle, "PATIENCE", 0.05)
     seed.task(client.user_id, "Essay", notes="x" * (room.MUCH + 1))
-    assert client.get("/planner/export?format=pdf").status_code == 400
-    assert opened(client, "/planner") == 200
+    assert opened(client, "/planner/export?format=pdf") == 400 and opened(client, "/planner") == 200
 
 
 def test_files_are_read_one_after_the_other(make_client, one_by_one, use_ai):

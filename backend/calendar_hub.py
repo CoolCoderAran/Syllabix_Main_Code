@@ -422,7 +422,7 @@ def private_feed(token):
     return _private_feed(user_id)
 
 
-@room.in_turn
+@room.in_turn(room.EVENTS)
 def _private_feed(user_id):
     body = ics_module.build_ics(engine.feed_events(db.get_db(), user_id), "Syllabix")
     etag = '"' + hashlib.sha1(_stable(body)).hexdigest() + '"'
@@ -440,7 +440,7 @@ def _stable(body: bytes) -> bytes:
 
 @calendar_feed_bp.route("/calendar/export.ics", methods=["GET"])
 @require_auth
-@room.in_turn
+@room.in_turn(room.TASKS, room.EVENTS)
 def export_ics(user_id):
     """The student's own events and study blocks, as in the feed, and the deadlines of their open tasks."""
     conn = db.get_db()

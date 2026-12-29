@@ -207,7 +207,7 @@ def build_view(conn, user_id, tasks):
 
 @planner_view_bp.route("/view", methods=["GET"])
 @require_auth
-@room.in_turn
+@room.in_turn(room.TASKS)
 def view_model(user_id):
     """The same view model the page embeds, for refreshing after an action without a reload."""
     conn = db.get_db()

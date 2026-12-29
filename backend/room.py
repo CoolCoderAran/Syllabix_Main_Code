@@ -6,6 +6,7 @@ after the other.
 """
 import contextlib
 import functools
+import threading
 
 from flask import abort, g, make_response
 
@@ -13,7 +14,8 @@ import db
 import throttle
 
 ROW = 300                       # what a task or an event takes besides its text
-MUCH = 500_000                  # an account with more than this waits for its turn
+MUCH = 1_000_000                # a page with more than this waits for its turn,
+LONGEST = 30                    # and nobody has it for more seconds than this, however slowly their browser reads
 MOST = 10_000_000               # of tasks, and the same of events: 20,000 of them with a line or two each
 _SIZE = f"SELECT COALESCE(SUM({ROW} + octet_length(title) + COALESCE(octet_length({{}}), 0)), 0) AS bytes FROM {{}} WHERE user_id = %s"
 TASKS = _SIZE.format("notes", "planner_tasks")                          # deleted ones as well: they can come back
@@ -44,19 +46,26 @@ def check_events(conn, user_id):
         abort(409, "Your calendar is full. Delete events that you no longer need.")
 
 
-def is_large(conn, user_id) -> bool:
-    return held(conn, user_id, TASKS) + held(conn, user_id, EVENTS) >= MUCH
+def is_large(conn, user_id, *whats) -> bool:
+    return sum(held(conn, user_id, what) for what in whats) >= MUCH
 
 
-def in_turn(view):
-    """For a view that shows everything an account holds."""
-    @functools.wraps(view)
-    def shown(user_id, *args, **kwargs):
-        if not is_large(db.get_db(), user_id):
-            return view(user_id, *args, **kwargs)
-        with contextlib.ExitStack() as turn:
-            turn.enter_context(throttle.alone())
-            response = make_response(view(user_id, *args, **kwargs))
-            response.call_on_close(turn.pop_all().close)        # once it has been sent: until then it is in memory
-            return response
-    return shown
+def in_turn(*whats):
+    """For a view that shows everything an account holds of these."""
+    def decorate(view):
+        @functools.wraps(view)
+        def shown(user_id, *args, **kwargs):
+            if not is_large(db.get_db(), user_id, *whats):
+                return view(user_id, *args, **kwargs)
+            with contextlib.ExitStack() as turn:
+                turn.enter_context(throttle.alone())
+                response = make_response(view(user_id, *args, **kwargs))
+                done = turn.pop_all().close
+                late = threading.Timer(LONGEST, done)
+                late.daemon = True
+                late.start()
+                response.call_on_close(late.cancel)
+                response.call_on_close(done)            # once it has been sent: until then it is in memory
+                return response
+        return shown
+    return decorate

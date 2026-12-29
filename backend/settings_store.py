@@ -18,7 +18,6 @@ from datetime import date, datetime, timezone
 
 from flask import Blueprint, Response, current_app, g, jsonify, request, session, stream_with_context
 from psycopg.errors import UniqueViolation
-from werkzeug.security import check_password_hash, generate_password_hash
 
 import achievements
 import db
@@ -31,6 +30,7 @@ import throttle
 import voice
 from api import api_error, json_body
 from auth import check_again, get_authenticated_user_id, is_guest, require_auth
+from passwords import check_password_hash, generate_password_hash
 from timezones import minutes_of_day, parse_day, user_zone, utc_iso, zone
 from validator import email_is_plausible
 

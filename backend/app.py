@@ -32,7 +32,6 @@ from flask import (
 from flask.sessions import SecureCookieSessionInterface
 from psycopg import errors as pg_errors
 from werkzeug.exceptions import BadHost, HTTPException
-from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.serving import is_running_from_reloader
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -89,6 +88,7 @@ from timezones import clock, day_bounds, duration, user_zone, zone
 from api import api_error, json_body, sent_fields, site_url, truthy, wants_json
 from auth import (SESSION_DAYS, get_authenticated_user_id, gone_meanwhile, has_account, is_guest, outdated, pkce_pair, require_auth_page,
                   same_secret, sign_out)
+from passwords import check_password_hash, generate_password_hash
 from validator import email_is_plausible
 
 
@@ -1358,7 +1358,7 @@ def settings(user_id):
 
 @app.route("/dashboard")
 @require_auth_page
-@room.in_turn
+@room.in_turn(room.TASKS, room.EVENTS)
 def dashboard(user_id):
     # User-localized datetime calculations
     conn = db.get_db()

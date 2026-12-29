@@ -139,7 +139,7 @@ def validate_event_input(data, *, user_tz=timezone.utc):
 
 @calendar_bp.route("/feed", methods=["GET"])
 @require_auth
-@room.in_turn
+@room.in_turn(room.TASKS, room.EVENTS)
 def get_feed(user_id):
     start_str = request.args.get("start")
     end_str = request.args.get("end")

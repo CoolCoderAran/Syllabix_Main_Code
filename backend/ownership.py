@@ -26,9 +26,9 @@ from datetime import timedelta
 
 from flask import session
 from psycopg.errors import UniqueViolation
-from werkzeug.security import check_password_hash
 
 import calendar_engine
+from passwords import check_password_hash
 
 MINUTES = 10            # so long a browser remembers it: enough to look a password up, too short for the next one at a shared computer
 KEPT = timedelta(days=7)        # former passwords: as long as the link that undoes a new address works (email_service.RESTORE_DAYS)

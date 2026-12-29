@@ -288,7 +288,7 @@ def load_index_tasks(conn, user_id):
 
 @planner_bp.route("", methods=["GET"], strict_slashes=False)
 @require_auth
-@room.in_turn
+@room.in_turn(room.TASKS)
 def planner_index(user_id):
     conn = get_db()
     if request.headers.get("X-Requested-With") == "XMLHttpRequest" or request.args.get("json") == "1":
@@ -296,7 +296,7 @@ def planner_index(user_id):
 
     import planner_view  # local imports: these build on this module
     import todo_import
-    later = room.is_large(conn, user_id)            # the page fetches the tasks itself: inside of it they would be in memory up to eight times
+    later = room.is_large(conn, user_id, room.TASKS)            # the page fetches the tasks itself: inside of it they would be in memory up to eight times
     view = planner_view.build_view(conn, user_id, [] if later else load_index_tasks(conn, user_id))
     if later:
         view.update(later=True, all_tasks=[])
