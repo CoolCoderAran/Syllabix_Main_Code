@@ -107,8 +107,9 @@ async function keep(page, label) {
   await page.waitForSelector(".tp-slot");
   await page.fill("#tpHomework", (await page.inputValue("#tpHomework")).replace("Calculus problem set", "Algebra worksheet"));
   await page.click(".tp-go");
-  await page.click("#tpKeep");
+  await page.locator("#tpKeep:enabled").waitFor();                               // the plan is drawn. Count it now: the button leaves the page
   const planned = await page.evaluate(() => document.querySelectorAll(".tp-slot").length), ours = await page.evaluate(() => document.querySelectorAll(".tp-slot:not(.is-busy)").length);
+  await page.click("#tpKeep");
   await page.waitForURL(/\/signup$/);
   check(`${label}: the plan waits on the page of the sign-up, without the commitments of the example`, planned === ours && await seen(page, `Your plan will be added to your account: 4 tasks and ${ours} study blocks.`), [planned, ours].join());
   await page.fill("#email", `keeps-${label.replace(" ", "-")}@e2e.test`);
