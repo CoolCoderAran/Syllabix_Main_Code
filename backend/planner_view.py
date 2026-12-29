@@ -30,6 +30,7 @@ import overdue
 import planner
 import planner_nlp
 import revisions
+import room
 import scheduling_data
 import settings_store
 import study_hours
@@ -206,6 +207,7 @@ def build_view(conn, user_id, tasks):
 
 @planner_view_bp.route("/view", methods=["GET"])
 @require_auth
+@room.in_turn
 def view_model(user_id):
     """The same view model the page embeds, for refreshing after an action without a reload."""
     conn = db.get_db()

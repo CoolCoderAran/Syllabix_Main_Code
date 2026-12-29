@@ -70,6 +70,7 @@ import planner_view
 import cognitive_api
 import energy_api
 import reminder_clock
+import room
 import safe_json
 import sample_seeder
 import secret_box
@@ -240,9 +241,9 @@ app.register_blueprint(weekly_reset.weekly_reset_bp)
 app.register_blueprint(notifications.notifications_bp)
 app.register_blueprint(health.health_bp)
 
-# 25 MB cap for syllabus PDF uploads (the ingest service enforces 10 MB per PDF); JSON gets less (below).
-app.config.setdefault("MAX_CONTENT_LENGTH", 25 * 1024 * 1024)
-MAX_FORM_BYTES = 500_000
+app.config["MAX_CONTENT_LENGTH"] = 11 * 1024 * 1024        # a syllabus may have 10 MB. Everything else gets less (protect_state_changes)
+MAX_FORM_BYTES = 50_000
+TAKE_FILES = {"calendar_hub.ics_import", "intelligence.ingest_preview", "voice.listen"}
 
 
 @app.context_processor
@@ -338,8 +339,8 @@ def bring_schema_up_to_date():
 def protect_state_changes():
     if request.is_json:
         request.json_module, request.max_content_length = safe_json, safe_json.MAX_BYTES
-    elif request.mimetype == "application/x-www-form-urlencoded":
-        request.max_content_length = MAX_FORM_BYTES         # (Werkzeug's own limit no longer counts for these)
+    elif request.endpoint not in TAKE_FILES or request.mimetype == "application/x-www-form-urlencoded" or get_authenticated_user_id() is None:
+        request.max_content_length = MAX_FORM_BYTES         # (a file is put into /tmp, which is memory in a container)
     if request.method not in {"POST", "PUT", "PATCH", "DELETE"}:
         return None
 
@@ -433,10 +434,11 @@ _ERROR_COPY = {
 }
 
 
-def _error_page(code, name=None):
+def _error_page(code, name=None, reason=None):
     title, message = _ERROR_COPY.get(code) or _ERROR_COPY[500 if code >= 500 else 404]
     if code not in _ERROR_COPY and name:
         title = name
+    message = reason or message
     return render_template("error.html", code=code, title=title, message=message)
 
 
@@ -467,7 +469,8 @@ def handle_unexpected_error(e):
     if isinstance(e, HTTPException):
         if wants_json():
             return api_error(e.description, e.name.upper().replace(" ", "_"), e.code)
-        return _error_page(e.code or 500, e.name), (e.code or 500)
+        reason = e.description if e.description != type(e).description else None            # what we say ourselves: abort(503, "...")
+        return _error_page(e.code or 500, e.name, reason), (e.code or 500)
 
     if isinstance(e, psycopg.DataError):
         # A value PostgreSQL can't hold: a number or a date out of range, a NUL character in a form or an address.
@@ -1355,6 +1358,7 @@ def settings(user_id):
 
 @app.route("/dashboard")
 @require_auth_page
+@room.in_turn
 def dashboard(user_id):
     # User-localized datetime calculations
     conn = db.get_db()

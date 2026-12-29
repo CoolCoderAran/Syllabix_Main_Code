@@ -41,7 +41,7 @@ def test_nothing_else_reads_the_environment():
 
 def test_every_variable_is_explained_and_none_is_left_over():
     assert {name for name in VARIABLES if not re.search(rf"\b{name}\b", EXAMPLE)} == set()
-    ours = {"GOMAXPROCS", "GOMEMLIMIT", "ENV_FILE_READ"}                                     # Go's own, and one that start.sh sets itself
+    ours = {"GOMAXPROCS", "GOMEMLIMIT", "MALLOC_ARENA_MAX", "ENV_FILE_READ"}                 # Go's and the C library's own, and one that start.sh sets itself
     assert {name for name in DEPLOYMENT - ours if not re.search(rf"^{name}=", EXAMPLE, re.M)} == set()
     assert set(re.findall(r"^([A-Z0-9_]+)=", EXAMPLE, re.M)) - VARIABLES - DEPLOYMENT == set()
 

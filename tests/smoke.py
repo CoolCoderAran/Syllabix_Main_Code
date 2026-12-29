@@ -4,6 +4,7 @@ can happen to it. Needs Docker and nothing else, touches no other containers, an
     python tests/smoke.py              builds the image first
     python tests/smoke.py --no-build   takes the image "syllabix" that is there
 """
+import concurrent.futures
 import http.client
 import json
 import os
@@ -45,7 +46,7 @@ def example():
 
 class Browser:
     """Keeps cookies, also those that are only for HTTPS: in production a proxy in front adds that."""
-    cookies = {}
+    cookies, token = {}, ""
 
     def ask(self, method, path, body=None, timeout=30):
         """``(status, body, seconds)``; status 0 if there is no answer."""
@@ -89,6 +90,12 @@ def plan(browser):
     return a == b == 200 and bool(one.get("options")) and len(two.get("plans", ())) == 3, first + second
 
 
+def twelve_at_once(body):
+    """What twelve visitors are answered who send this to the login at the same time."""
+    with concurrent.futures.ThreadPoolExecutor(12) as pool:
+        return {status for status, _body, _took in pool.map(lambda _: Browser().ask("POST", "/login", body), range(12))}
+
+
 def run():
     browser = Browser()
     started = time.monotonic()
@@ -108,6 +115,8 @@ def run():
     check("every page opens", all(s == 200 for s, _body, _took in times.values()), ", ".join(f"{p} {t * 1000:.0f} ms" for p, (_s, _b, t) in times.items()))
     ok, with_engine = plan(browser)
     check("Rebalance and Rescue with the engine", ok, f"{with_engine:.2f} s")
+    small, large = (twelve_at_once({"a": [{}] * many}) for many in (70_000, 500_000))           # once it is read, it takes 50 times its size
+    check("twelve large requests at once", small == {403} and large == {413}, f"{small} {large}")
 
     ports = compose("ps", "--format", "{{.Ports}}").split()
     check("only this machine reaches the site, and nobody the database", all("->" not in p or p.startswith("127.0.0.1:") for p in ports), " ".join(ports))
@@ -162,6 +171,7 @@ def run():
     check("no secret is in the logs", not any(s in logs for s in (*SECRETS.values(), PASSWORD, browser.token)), f"{len(logs.splitlines())} lines")
     crashes = re.findall(r"([^\n]*)\n[^\n]*Traceback[^\0]*?\n[^\n|]*\| (\w[\w.]*: [^\n]*)", logs)
     check("and no crash", not crashes, crashes[:3] or "")
+    check("and nobody was ended for taking too much memory", "SIGKILL" not in logs)
 
 
 if "--no-build" not in sys.argv:

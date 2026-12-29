@@ -12,6 +12,7 @@ covered the day it is added:
 * asking only for the headers of a page (HEAD) presses none of its buttons;
 * security headers on every response.
 """
+import io
 import json
 import os
 import re
@@ -339,13 +340,29 @@ def test_no_page_crashes_whatever_its_address_contains(owned, app, value):
 
 
 def test_a_json_body_is_refused_before_it_can_fill_the_memory(client, app):
-    """Parsed, a body takes up to 30 times its size, and nobody has to be signed in to send one."""
+    """Parsed, a body takes up to sixty times its size, and nobody has to be signed in to send one."""
     body = b'{"title": "' + b"x" * safe_json.MAX_BYTES + b'"}'
     for c, csrf in ((client.raw, client.csrf), (app.test_client(), "none")):
         r = c.post("/planner/add", data=body, content_type="application/json", headers={"X-CSRF-Token": csrf})
         assert r.status_code == (413 if csrf != "none" else 403)
     r = app.test_client().post("/login", data=body, content_type="application/json")             # looks for the token in the body
     assert r.status_code == 413
+
+
+@pytest.mark.parametrize("path, signed_in, most", [("/login", False, 60_000), ("/planner/add", True, 60_000), ("/api/intelligence/ingest", False, 60_000),
+                                                   ("/api/calendar/ics/import", False, 60_000), ("/api/ai/voice", False, 60_000), ("/api/intelligence/ingest", True, 12_000_000)])
+def test_only_a_student_can_send_a_file_and_only_where_one_belongs(client, app, path, signed_in, most):
+    """Files are put into /tmp until somebody looks at them, and in the container that is memory. A dozen visitors could fill it at the login."""
+    who, token = (client.raw, client.csrf) if signed_in else (app.test_client(), None)
+    if not signed_in:
+        who.get("/login")
+        with who.session_transaction() as s:
+            token = s["csrf_token"]
+    for size, status in ((most, {413}), (1_000, {200, 302, 400, 401, 503})):
+        for body in {"file": (io.BytesIO(b"x" * size), "a.bin")}, "a=" + "x" * size:
+            kind = "multipart/form-data" if isinstance(body, dict) else "application/x-www-form-urlencoded"
+            r = who.post(path, data=body, content_type=kind, headers={"X-Requested-With": "XMLHttpRequest"} if size > 1_000 else {"X-CSRF-Token": token})
+            assert r.status_code in status, (kind, size, r.status_code)
 
 
 @pytest.mark.parametrize("token", ["é", "\0", "x" * 10_000])

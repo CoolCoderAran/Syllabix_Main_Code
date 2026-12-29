@@ -1,7 +1,6 @@
 """Connecting a calendar, and every way that can end: not set up on this server, cancelled, expired, a server that
 answers nonsense, permission withheld. Then the small routes around a connection, and calendar files that are too large."""
 import io
-import json
 import time
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
@@ -238,9 +237,8 @@ def test_a_calendar_file_that_is_too_large(client):
     whole = client.post(url, json={}, environ_overrides={"CONTENT_LENGTH": str(7 * 1024 * 1024)})            # refused unread
     upload = client.raw.post(url, data={"file": (io.BytesIO(b"x" * (limit + 1)), "big.ics")}, headers={"X-CSRF-Token": client.csrf},
                              content_type="multipart/form-data")
-    text = json.dumps({"text": "ä" * (limit // 2 + 1)}, ensure_ascii=False).encode()                        # in bytes, not in letters
-    pasted = client.raw.post(url, data=text, headers={"X-CSRF-Token": client.csrf}, content_type="application/json")
-    assert [(r.status_code, r.get_json()["code"]) for r in (whole, upload, pasted)] == [(413, "TOO_LARGE")] * 3
+    assert [(r.status_code, r.get_json()["code"]) for r in (whole, upload)] == [(413, "TOO_LARGE")] * 2
+    assert client.post(url, json={"text": "ä" * 200_000}).status_code == 413                                # the page sends pasted text as a file
 
 
 def test_following_a_link_that_does_not_work_says_why(client, monkeypatch, sql):

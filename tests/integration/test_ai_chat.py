@@ -72,7 +72,7 @@ def test_help_for_a_student_in_danger_is_part_of_every_question(client, use_ai, 
 # --------------------------------------------------------------------------- many at once
 def test_some_threads_are_left_for_everybody_else(client, make_client, use_ai, monkeypatch, sql):
     """Whoever waits for the AI keeps a thread of the server. Fourteen questions at once took all twelve, and nobody else got a page for 19 seconds."""
-    monkeypatch.setattr(throttle, "_places", threading.BoundedSemaphore(1))
+    monkeypatch.setattr(throttle, "_places", 1)
     other, said = make_client(), []
 
     def meanwhile():
@@ -94,18 +94,18 @@ def test_some_threads_are_left_for_everybody_else(client, make_client, use_ai, m
     assert other.post("/api/ai/chat", json={"query": "Hi"}).status_code == 200                                  # the place is free again
 
 
-def test_a_student_who_leaves_makes_room(client, use_ai, monkeypatch):
-    monkeypatch.setattr(throttle, "_places", threading.BoundedSemaphore(1))
+def test_a_student_who_leaves_makes_room(app, client, use_ai, monkeypatch):
+    monkeypatch.setattr(throttle, "_places", 1)
     answer = completion(parsed=reply())
     use_ai(answer, stream_events=[delta('{"message": "Half'), delta(' of it"}')], stream_final=answer)
     stream = client.raw.post("/api/ai/chat/stream", json={"query": "Hi"}, headers={"X-CSRF-Token": "test-csrf-token"}, buffered=False)
     chunks = stream.iter_encoded()
     while b"Half" not in next(chunks):
         pass
-    with throttle.waiting() as may:
+    with app.app_context(), throttle.waiting() as may:
         assert not may
     stream.close()
-    with throttle.waiting() as may:
+    with app.app_context(), throttle.waiting() as may:
         assert may
 
 

@@ -30,9 +30,10 @@ import ipaddress
 import logging
 import random
 import threading
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 
-from flask import current_app, request
+from flask import abort, current_app, g, request
 
 import auth
 import config
@@ -198,20 +199,46 @@ def quota_error(what: str, user_id: int, per_minute: int, per_day: int):
 
 
 KEPT_FREE = 4                   # threads of each process
-_places = threading.BoundedSemaphore(max(1, config.web_threads() - KEPT_FREE))
+PATIENCE = 20                   # seconds
+_places = max(1, config.web_threads() - KEPT_FREE)
+_waits = Counter()              # who has how many of them
+_count, _turn = threading.Lock(), threading.Lock()
 
 
 @contextlib.contextmanager
 def waiting():
     """Around work that waits for somebody else's server: for an answer of the AI, or for a calendar. All that time it keeps one of our
-    threads, and some of them have to be left for everybody else. ``with waiting() as may``: False if too many are waiting already."""
-    places = _places
-    may = places.acquire(blocking=False)
+    threads, and some of them have to be left for everybody else. ``with waiting() as may``: False if too many are waiting already, or
+    this student has half of the places."""
+    who = g.get("_auth_user_id") if g else None
+    with _count:
+        may = _waits.total() < _places and _waits[who] < max(1, _places // 2)
+        _waits[who] += may
     try:
         yield may
     finally:
-        if may:
-            places.release()
+        with _count:
+            _waits[who] -= may
+            if not _waits[who]:
+                del _waits[who]
+
+
+def busy():
+    abort(503, "Syllabix is busy right now. Please try again in a moment.")
+
+
+@contextlib.contextmanager
+def alone():
+    """Around work that takes a lot of memory: one after the other. Side by side it would take as long, and a dozen together need more than a
+    small server has. Whoever would have to wait for too long is asked to try again (503)."""
+    db.release_db()             # nobody waits with a connection, or with something locked in the database
+    with waiting() as may:
+        if not may or not _turn.acquire(timeout=PATIENCE):
+            busy()
+        try:
+            yield
+        finally:
+            _turn.release()
 
 
 def retry_message(seconds: int, why: str = "Too many attempts") -> str:

@@ -424,10 +424,10 @@ def test_a_mailbox_that_apps_cant_open(ada):
 
 def test_when_too_many_wait_already(ada, monkeypatch):
     """Reading a list may take forty seconds, and all that time it keeps a thread of the server."""
-    monkeypatch.setattr(throttle, "_places", threading.BoundedSemaphore(1))
+    monkeypatch.setattr(throttle, "_places", 1)
     ada.todo.add("Essay")
     came = ada.arrive(ada.todo.login(ada.leave()))
-    with throttle.waiting():
+    with ada.client.app.app_context(), throttle.waiting():
         r = ada.finish(came)
         assert (r.status_code, r.get_json()["code"], ada.tasks()) == (502, "MICROSOFT_BUSY", [])
     assert ada.finish(came).get_json()["imported"] == 1                 # nothing was used up

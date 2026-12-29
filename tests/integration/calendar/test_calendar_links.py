@@ -184,7 +184,7 @@ def test_a_second_manual_sync_waits_for_nobody(client, login, follow, monkeypatc
 
 def test_some_threads_are_left_while_many_calendars_are_slow(client, make_client, follow, monkeypatch):
     """A dozen students with a link to a slow server could keep all threads busy for 25 seconds."""
-    monkeypatch.setattr(throttle, "_places", threading.BoundedSemaphore(1))
+    monkeypatch.setattr(throttle, "_places", 1)
     follow(1)
     other, said = make_client(), []
 

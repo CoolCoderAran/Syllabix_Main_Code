@@ -33,6 +33,7 @@ from psycopg import errors as pg_errors
 
 import config
 import db
+import room
 import secret_box
 import throttle
 from calendar_providers import PROVIDER_LABELS, get_provider, google
@@ -411,6 +412,12 @@ def _apply_all(conn, user_id, c_row, remotes, now):
     for remote in remotes:      # (if one is listed twice, the second has to look at what the first left)
         yield apply_remote(conn, user_id, c_row, remote, now, None if remote.external_id in done else known)
         done.add(remote.external_id)
+    if remotes and room.held(conn, user_id, room.EVENTS) > room.MOST:
+        conn.rollback()
+        conn.execute("DELETE FROM calendar_connections c WHERE id = %s AND provider = 'ics' AND source_url_enc IS NULL "
+                     "AND NOT EXISTS (SELECT 1 FROM events WHERE connection_id = c.id)", (c_row["id"],))        # a file that nothing came of
+        conn.commit()
+        raise ProviderError("Your calendars hold more than Syllabix can keep. Remove one that you don’t need.", "too_many")
 
 
 def _expected(conn, connection_id, window):

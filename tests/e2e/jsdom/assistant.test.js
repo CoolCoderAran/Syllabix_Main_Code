@@ -290,6 +290,11 @@ const ENGINE = /MCTS|iteration|Monte Carlo|slot-|task-|\bref\b|Lisp|OPENAI|API|\
   {
     const w = load(); await settle(w);
     tab(w, "syllabus");
+    const field = $(w, "#syllabusFile"), sent = w.__posts.length;
+    Object.defineProperty(field, "files", { configurable: true, value: [{ name: "a.pdf", size: 10 * 1024 * 1024 + 1 }] });
+    $(w, "#ingestForm").dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true }));
+    ok("a PDF that is too large isn’t even sent", $(w, "#ingestResult").textContent === "That PDF is larger than 10 MB. Paste its text instead." && w.__posts.length === sent && !$(w, "#ingestBtn").disabled, $(w, "#ingestResult").textContent);
+    delete field.files;
     $(w, '#ingestForm [name="text"]').value = "PSYC 101 …";
     $(w, "#ingestForm").dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true }));
     ok("nothing is sent twice while it is read", $(w, "#ingestBtn").disabled);

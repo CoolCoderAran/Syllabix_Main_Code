@@ -15,12 +15,12 @@ const PAGE = fs.readFileSync(OUT + "planner_page.html", "utf8").replace(/<script
 const IDS = API.ids, copy = (x) => JSON.parse(JSON.stringify(x));
 
 /** prefs: what the student has set. view, sort, stored: what this browser remembers */
-function load({ view = "active", sort = "", search = "", speech = false, renamed = {}, prefs = {}, stored = {} } = {}) {
+function load({ view = "active", sort = "", search = "", speech = false, renamed = {}, prefs = {}, stored = {}, page: change = (x) => x } = {}) {
   const rename = (text) => Object.entries(renamed).reduce((t, [from, to]) => t.split(from).join(to), text);
   const errors = [], vc = new VirtualConsole();
   vc.on("jsdomError", e => errors.push(e.message));
   const page = PAGE.replace(/(<script type="application\/json" id="app-prefs">)(.*?)(<\/script>)/s, (_all, a, json, z) => a + JSON.stringify({ ...JSON.parse(json), ...prefs }) + z);
-  const dom = new JSDOM(rename(page), { runScripts: "outside-only", url: "http://localhost/planner" + search, pretendToBeVisual: true, virtualConsole: vc });
+  const dom = new JSDOM(rename(change(page)), { runScripts: "outside-only", url: "http://localhost/planner" + search, pretendToBeVisual: true, virtualConsole: vc });
   const w = dom.window;
   w.__errors = errors;
   w.matchMedia = (q) => ({ matches: q.includes("min-width: 1280px") || q.includes("hover: hover"), addEventListener() {}, removeEventListener() {} });
@@ -58,6 +58,19 @@ const REFUSED = { error: "Not now." };
 const undoOf = (action, ids, created = []) => ({ action, task_ids: ids, created_ids: created });
 
 (async () => {
+  /* ===== a very large account ===== */
+  {
+    const later = (page) => page.replace(/(<script type="application\/json" id="planner-data">)(.*?)(<\/script>)/s,
+      (_all, a, json, z) => a + JSON.stringify({ ...JSON.parse(json), tasks: [], all_tasks: [], courses: [], later: true }) + z);
+    const w = load({ page: later, search: "?task=" + IDS.plain });
+    ok("large: it says that the tasks are coming, not that there are none", $(w, ".pl-empty").textContent === "Getting your tasks…" && !$(w, ".pl-empty button"), $(w, "#plList").textContent);
+    await settle(w); await until(() => $$(w, ".pl-row").length);
+    ok("large: then they are there, with their courses", $$(w, ".pl-row").length > 3 && $$(w, ".pl-course-row").length > 0 && Number(count(w, "active")) > 3);
+    await until(() => $(w, "#workspace").getAttribute("data-inspector") === "open");
+    ok("large: and the one in the address is open", $(w, "#workspace").getAttribute("data-inspector") === "open");
+    ok("large: no script errors", !w.__errors.length, w.__errors);
+  }
+
   /* ===== adding ===== */
   {
     const w = load(); await settle(w);

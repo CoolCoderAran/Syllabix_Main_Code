@@ -274,6 +274,7 @@ const titleOf = (el) => (el.querySelector(".ev-title, .ag-title") || el).textCon
   ok("...also if there is nothing in it yet", $(w, "#icsResult").textContent === "Nothing new in it right now. It stays in sync by itself." && $(w, "#icsError").hidden, $(w, "#icsResult").textContent);
   click(w, $(w, '#icsMode [data-mode="text"]')); setVal(w, "#icsText", "BEGIN:VCALENDAR"); w.__flags.imported = { total: 3, created: 2, updated: 1, unchanged: 0, skipped: 1 }; submit(w, "#icsForm"); await settle(w);
   ok("import result is summarised", $(w, "#icsResult").textContent === "Done: 2 added, 1 updated, 0 already there, 1 skipped.", $(w, "#icsResult").textContent);
+  const pasted = calls(w, "POST", "/api/calendar/ics/import").pop(); ok("pasted text goes as a file, because JSON may not be that long", pasted.isForm && pasted.body.get("file").name === "Pasted calendar.ics" && pasted.body.get("file").size === 15);
   w.__flags.imported = { total: 0, created: 0, updated: 0, unchanged: 0, skipped: 0 }; submit(w, "#icsForm"); await settle(w);
   ok("a file without events for these years says so", $(w, "#icsResult").hidden && /no events in it/.test($(w, "#icsError").textContent), $(w, "#icsError").textContent);
   click(w, $(w, '#icsMode [data-mode="text"]')); setVal(w, "#icsText", ""); submit(w, "#icsForm"); ok("empty paste is rejected inline", /Paste the calendar text/.test($(w, "#icsError").textContent));

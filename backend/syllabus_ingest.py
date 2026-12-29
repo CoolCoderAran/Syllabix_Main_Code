@@ -137,7 +137,7 @@ def extract_pdf_text(data: bytes) -> str:
     if not data:
         raise IngestInputError("The uploaded PDF is empty.")
     if len(data) > MAX_PDF_BYTES:
-        raise IngestInputError("PDF is larger than 10 MB.")
+        raise IngestInputError("That PDF is larger than 10 MB. Paste its text instead.")
     if not data.lstrip()[:5] == b"%PDF-":
         raise IngestInputError("That file doesn’t look like a PDF.")
     import pypdf

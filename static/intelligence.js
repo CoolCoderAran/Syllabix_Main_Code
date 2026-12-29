@@ -269,6 +269,10 @@
             notice(out, "Choose a PDF or paste the syllabus text.", "warn");
             return;
         }
+        if (file && file.size > 10 * 1024 * 1024) {
+            notice(out, "That PDF is larger than 10 MB. Paste its text instead.", "warn");
+            return;
+        }
         btn.disabled = true;
         notice(out, file ? "Reading your PDF…" : "Reading…");
         try {
