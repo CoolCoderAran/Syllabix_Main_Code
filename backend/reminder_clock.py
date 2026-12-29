@@ -267,8 +267,12 @@ def _send(http, job):
         email_service.send_now(job.mail)
         return web_push.SENT
     except Exception as exc:  # noqa: BLE001 - every mail server has its own. Not the message: it may repeat the address
+        refused = email_service.refused(exc)
+        if refused == "for good":
+            logger.warning("A reminder by mail was refused: %s", type(exc).__name__)
+            return web_push.REFUSED
         logger.warning("A reminder by mail has to wait: %s", type(exc).__name__)
-        return web_push.UNREACHABLE
+        return web_push.Answer("later") if refused else web_push.UNREACHABLE            # (the first one keeps nobody else waiting)
 
 
 def _note_results(conn, rows, results, now):

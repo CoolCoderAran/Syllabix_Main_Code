@@ -196,7 +196,22 @@ def _post_email(payload: dict) -> None:
     _resend().Emails.send(payload)
 
 
+def refused(exc: Exception) -> Optional[str]:
+    """Does this only concern the one mail, because its mailbox is gone or its text isn't wanted? "for good", "for now", or None: then
+    nothing gets through at the moment."""
+    if isinstance(exc, smtplib.SMTPRecipientsRefused):
+        code = next(iter(exc.recipients.values()))[0]
+    elif isinstance(exc, smtplib.SMTPDataError):
+        code = exc.smtp_code
+    elif isinstance(exc, ValueError) or str(getattr(exc, "code", "")) in ("400", "422"):        # it can't even be written, or Resend says so
+        code = 500
+    else:
+        return None
+    return "for good" if code >= 500 else "for now"
+
+
 def _payload(to: str, subject: str, html: str, text: str, headers: Optional[dict] = None) -> dict:
+    subject = " ".join(subject.split())             # with a line break from a title in it, no mail could be written
     return {"from": config.mail_sender(), "to": [to], "subject": subject, "html": html, "text": text, **({"headers": headers} if headers else {})}
 
 

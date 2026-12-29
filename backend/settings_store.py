@@ -34,7 +34,7 @@ from validator import email_is_plausible
 
 settings_bp = Blueprint("settings_api", __name__)
 
-TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+TIME_RE = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]\Z")
 CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 EMAIL_TAKEN = "That email is already used by another account."
 NO_EMAIL_IN_DEMO = "The demo has no email address. Create a free account to use yours."

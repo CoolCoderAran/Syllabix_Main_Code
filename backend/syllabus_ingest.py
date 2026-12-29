@@ -187,6 +187,10 @@ def extract_with_ai(source_text, anchor_date, tz_name, semester_start, client=No
 _PRIORITY = {"high": 1, "medium": 2, "low": 3}
 
 
+def _line(text, most=255):
+    return " ".join(str(text or "").split())[:most].strip()
+
+
 def _valid_iso(value):
     try:
         return parse_day(value).isoformat() if value else None
@@ -243,14 +247,14 @@ def normalize_extraction(extraction, anchor: date, semester_start: Optional[date
             if st_iso and iso and st_iso > iso:
                 st_iso = iso  # a step can't be due after its parent
             subtasks.append({
-                "title": str(st["title"]).strip()[:255] or "Step",
+                "title": _line(st["title"]) or "Step",
                 "estimated_minutes": max(10, min(600, int(st.get("estimated_minutes") or 30))),
                 "due_date": st_iso or iso,
             })
 
         items.append({
             "ref": ref,
-            "title": str(raw["title"]).strip()[:255] or "Untitled item",
+            "title": _line(raw["title"]) or "Untitled item",
             "kind": raw.get("kind") or "other",
             "due_expression": raw.get("due_expression"),
             "due_date": iso,
@@ -310,7 +314,7 @@ def apply_ingest(conn, user_id, preview, selected_refs=None, subject=None):
     refs = [it["ref"] for it in items]
     edges = [(it["ref"], d) for it in items for d in it.get("depends_on", []) if d in refs]
 
-    course = (subject or preview.get("course_name") or "General").strip()[:100] or "General"
+    course = _line(subject, 100) or _line(preview.get("course_name"), 100) or "General"
     recorder = RevisionRecorder(conn, user_id, "ingest", "Imported a syllabus")
     ref_to_id = {}
     created_tasks = 0

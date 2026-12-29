@@ -85,7 +85,7 @@ def validate_event_input(data, *, user_tz=timezone.utc):
                 "%Y-%m-%d",
             )
 
-            if end_dt <= start_dt:
+            if end_dt <= start_dt and plausible(start_dt):
                 end_dt = start_dt + timedelta(days=1)
 
         else:

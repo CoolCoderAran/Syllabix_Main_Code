@@ -5,12 +5,15 @@ in tests/unit/test_reminders.py; here it is about what is read from the database
 ``at(18)`` is 6 PM the day after tomorrow, where the student lives: later than everything that a test puts into the database."""
 import json
 import logging
+import smtplib
 import threading
 from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import psycopg
 import pytest
+import resend
+from resend.exceptions import ResendError
 
 import db
 import email_service
@@ -595,6 +598,34 @@ def test_a_mail_server_that_is_down(student, seed, tick, mails, resend_fake, sql
     assert sql.scalar("SELECT email FROM users WHERE id = %s", s.user_id) not in caplog.text
     resend_fake.fail = False
     assert tick(at(18, 1)).sent == 1 and len(mails) == 1
+
+
+@pytest.mark.parametrize("error, tried_again", [
+    (smtplib.SMTPRecipientsRefused({"gone@example.com": (550, b"No such user")}), False), (smtplib.SMTPRecipientsRefused({"full@example.com": (452, b"Mailbox full")}), True),
+    (smtplib.SMTPDataError(554, b"Looks like spam"), False), (ResendError(422, "validation_error", "Invalid `to` field.", ""), False), (ValueError("a header can't be like that"), False),
+], ids=lambda x: type(x).__name__ if isinstance(x, Exception) else None)
+def test_one_mail_that_is_refused_keeps_nobody_else_waiting(student, seed, tick, mails, resend_fake, sql, caplog, monkeypatch, error, tried_again):
+    """It counted as "the mail server is down". So everybody behind a mailbox that no longer exists had to wait, and again the next time."""
+    for s in [student("due_tomorrow", phone=False, account=VERIFIED) for _ in range(4)]:
+        due_tomorrow(seed, s)
+    send, tries = resend.Emails.send, []
+
+    def picky(payload):
+        tries.extend(payload["to"])
+        if tries[-1] == tries[0]:               # whoever comes first
+            raise error
+        return send(payload)
+    monkeypatch.setattr(resend.Emails, "send", staticmethod(picky))
+    monkeypatch.setattr(reminder_clock, "SENDERS", 1)
+    assert tick(at(18)).sent == 3 == len(mails) and len(set(tries)) == 4
+    assert tick(at(18, 5)).sent == 0 and tries[4:] == tries[:1] * tried_again
+    assert type(error).__name__ in caplog.text and tries[0] not in caplog.text and str(error) not in caplog.text
+
+
+def test_a_subject_is_one_line_whatever_the_title_is(student, seed, tick, mails):
+    s = student("due_tomorrow", phone=False, account=VERIFIED)
+    due_tomorrow(seed, s, title="Lab\r\nBcc: everybody@example.com\u2028report")
+    assert tick(at(18)).sent == 1 and len(mails[0]["subject"].splitlines()) == 1 and "Lab Bcc: everybody@example.com report" in mails[0]["subject"]
 
 
 def test_a_message_that_cannot_be_written_keeps_nobody_else_waiting(student, seed, tick, mails, monkeypatch, caplog):

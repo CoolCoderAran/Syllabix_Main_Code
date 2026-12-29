@@ -387,6 +387,17 @@ def test_a_drop_that_is_refused_moves_nothing(client, sql, make_client):
     assert sql.scalar("SELECT due_date FROM planner_tasks WHERE id = %s", two) is None
 
 
+@pytest.mark.parametrize("recurrence", ["daily\n", "weekly:mon\n", "weekly:", "weekly:mon,", "Daily", "daily "])
+def test_how_a_task_repeats_is_checked_to_the_last_character(client, sql, recurrence):
+    """A line break at the end got through to the database, which refused it: a 500, and the whole row in the log."""
+    task_id = add(client, title="Reading")[1]["id"]
+    for path, body in (("/planner/add", {}), ("/planner/quick-add", {}), (f"/planner/update/{task_id}", {}), ("/planner/accept-proposal", None)):
+        task = {"title": "Reading", "recurrence": recurrence}
+        r = client.post(path, json={**body, **task} if body is not None else {"proposed_tasks": [task]})
+        assert (r.status_code, r.get_json()["error"]) == (400, "Recurrence must look like daily or weekly:mon,wed."), path
+    assert sql("SELECT title, recurrence FROM planner_tasks WHERE user_id = %s", client.user_id) == [{"title": "Reading", "recurrence": None}]
+
+
 def test_completing_a_recurring_task_adds_the_next_occurrence_once(client, sql):
     _, b = add(client, title="Weekly review", recurrence="weekly:mon,wed", estimated_minutes=45)
     client.post(f"/planner/toggle/{b['id']}")

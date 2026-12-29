@@ -23,7 +23,7 @@ MAX_SUBTASK_LEVELS = 20
 STEP_MINUTES = 15               # what a new step takes, until the student says something else
 MAX_TITLE_LENGTH = 255
 MAX_NOTES_LENGTH = 20_000       # every check-in after a focus session may add a line
-RECURRENCE_RE = re.compile(r"^(daily|weekly:(mon|tue|wed|thu|fri|sat|sun)(,(mon|tue|wed|thu|fri|sat|sun)){0,6})$")
+RECURRENCE_RE = re.compile(r"^(daily|weekly:(mon|tue|wed|thu|fri|sat|sun)(,(mon|tue|wed|thu|fri|sat|sun)){0,6})\Z")
 EDITABLE = ("title", "subject", "priority", "estimated_minutes", "due_date", "due_time", "notes", "recurrence", "remind")
 # What a step has in common with its task, until the student gives it something of its own.
 TOGETHER = (("due_date", "due_time"), ("priority",), ("subject",), ("remind",))

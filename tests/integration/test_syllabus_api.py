@@ -4,6 +4,7 @@ single-use proposals, no pooled connection held during the model call, and the d
 endpoint's cycle check."""
 import io
 
+import pytest
 from flask import g
 
 import syllabus_ingest
@@ -60,6 +61,25 @@ def test_pdf_upload_preview_then_apply_with_prerequisites(client, use_ai, sql):
     assert deps == {(ids["t3"], ids["t1"]), (ids["t3"], ids["t2"])}
     again = client.post("/api/intelligence/ingest/apply", json={"proposal_id": body["proposal_id"]})
     assert again.status_code == 409                                                    # a proposal applies once
+
+
+@pytest.mark.parametrize("subject, course", [(7, "7"), (True, "True"), ([], "PSYC 101 — Intro to Psychology"), ("  Bio\r\n101 ", "Bio 101"), (None, "PSYC 101 — Intro to Psychology")])
+def test_the_course_can_be_called_anything(client, use_ai, sql, subject, course):
+    """A number was a 500."""
+    use_ai(completion(parsed=syllabus_ingest.SyllabusExtraction.model_validate(REALISTIC)))
+    preview = client.post("/api/intelligence/ingest", json=BODY).get_json()
+    r = client.post("/api/intelligence/ingest/apply", json={"proposal_id": preview["proposal_id"], "refs": ["t1"], "subject": subject})
+    assert r.status_code == 201 and {t["subject"] for t in sql("SELECT subject FROM planner_tasks WHERE user_id = %s", client.user_id)} == {course}
+
+
+def test_a_title_is_one_line(client, use_ai, sql):
+    """As everywhere else. A model may copy a line break out of the syllabus, and later that is the subject of a mail."""
+    item = {**REALISTIC["items"][0], "title": "Problem\nSet\u2028 1", "subtasks": [{"title": "Read\r\nit", "estimated_minutes": 20, "due_expression": None, "due_date": None}]}
+    use_ai(completion(parsed=syllabus_ingest.SyllabusExtraction.model_validate({**REALISTIC, "course_name": "PSYC\n101", "items": [item]})))
+    preview = client.post("/api/intelligence/ingest", json=BODY).get_json()
+    client.post("/api/intelligence/ingest/apply", json={"proposal_id": preview["proposal_id"]})
+    assert sql("SELECT title, subject FROM planner_tasks WHERE user_id = %s ORDER BY id", client.user_id) == [
+        {"title": "Problem Set 1", "subject": "PSYC 101"}, {"title": "Read it", "subject": "PSYC 101"}]
 
 
 def test_only_what_was_ticked_is_added(client, use_ai, sql):
