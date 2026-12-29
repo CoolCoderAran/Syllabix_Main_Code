@@ -19,13 +19,13 @@
 
                         <form action="/subscribe" method="POST" novalidate
                               x-show="state !== 'success'" @submit.prevent="submit($event)"
-                              class="flex min-w-0 gap-2">
+                              class="flex min-w-0 flex-col gap-2 sm:flex-row">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <label for="newsletter-email" class="sr-only">Email address</label>
                             <input id="newsletter-email" type="email" name="email" x-model="email"
                                    placeholder="you@school.edu" autocomplete="email" required
                                    :aria-invalid="state === 'error'" aria-describedby="newsletter-status"
-                                   class="field !h-11 !w-auto min-w-0 flex-1 !text-base sm:!text-sm">
+                                   class="field !h-11 !w-full min-w-0 !text-base sm:!w-auto sm:flex-1 sm:!text-sm">
                             <button type="submit" :disabled="state === 'loading'"
                                     class="btn btn-ghost btn-lg !px-3.5 disabled:!cursor-wait">
                                 <span x-show="state === 'loading'" x-cloak class="sp-spinner" aria-hidden="true"></span>
