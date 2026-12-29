@@ -571,12 +571,14 @@ def _answer(conn, user_id, message_id):
     return row if row and isinstance(row["payload"], dict) else None
 
 
-def already_added(conn, user_id, message_id, items):
-    """Did one of these tasks or blocks get in before, and nobody has taken it back? Another tab still shows them all, and a second click
-    that comes at the same moment has to wait here for the first."""
+def not_added_yet(conn, user_id, message_id, items):
+    """Without the tasks or blocks that got in before, unless somebody has taken that back. Another tab still shows them all, and a
+    second click that comes at the same moment has to wait here for the first."""
     row = _answer(conn, user_id, message_id)
-    revisions = [x["revision_id"] for x in (row["payload"].get("added", []) if row else []) if any(item in items for item in x["items"])]
-    return conn.execute("SELECT 1 FROM ai_revisions WHERE id = ANY(%s) AND status = 'applied'", (revisions,)).fetchone() is not None
+    added = row["payload"].get("added", []) if row else []
+    applied = {r["id"] for r in conn.execute("SELECT id FROM ai_revisions WHERE id = ANY(%s) AND status = 'applied'",
+                                             ([x["revision_id"] for x in added],)).fetchall()}
+    return [item for item in items if not any(x["revision_id"] in applied and item in x["items"] for x in added)]
 
 
 def settle_proposals(conn, user_id, message_id, revision_id, tasks=(), blocks=()):
@@ -611,6 +613,10 @@ def accept_proposed_task(user_id):
     else:
         items = [data.get("proposed_task") or data]
 
+    conn = db.get_db()
+    items = not_added_yet(conn, user_id, data.get("message_id"), items)
+    if not items:
+        return api_error("That’s in your Planner already.", "ALREADY_ADDED", 409)
     validated_tasks = []
     for index, task_data in enumerate(items):
         if not isinstance(task_data, dict):
@@ -622,9 +628,6 @@ def accept_proposed_task(user_id):
             return api_error(error, "VALIDATION_ERROR", 400, index=index)
         validated_tasks.append(validated)
 
-    conn = db.get_db()
-    if already_added(conn, user_id, data.get("message_id"), items):
-        return api_error("That’s in your Planner already.", "ALREADY_ADDED", 409)
     label = (f"Syllabix AI added task: {validated_tasks[0]['title']}" if len(validated_tasks) == 1
              else f"Syllabix AI added {len(validated_tasks)} tasks")
     recorder = RevisionRecorder(conn, user_id, "chat_apply", label)

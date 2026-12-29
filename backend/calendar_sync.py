@@ -549,7 +549,7 @@ def apply_schedule(user_id):
         if block["end"] <= block["start"]:
             return api_error(CLOCKS_CHANGE, "VALIDATION_ERROR", 400)
     db.lock_user_schedule(conn, user_id)
-    if ai.already_added(conn, user_id, payload.get("message_id"), blocks):
+    if len(ai.not_added_yet(conn, user_id, payload.get("message_id"), blocks)) < len(blocks):       # (the page sends all of them together)
         return api_error("That’s in your calendar already.", "ALREADY_ADDED", 409)
     recorder = RevisionRecorder(conn, user_id, "chat_apply", f"Syllabix AI added {count(len(sanitized), 'study block')}")
     owned = planner.owned_ids(conn, user_id, {block["task_id"] for block in sanitized} - {None})

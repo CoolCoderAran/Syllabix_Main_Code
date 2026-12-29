@@ -302,6 +302,17 @@ function renderProposalList() {
     });
 }
 
+/** The answer, or null if another tab has added all of it before. Then there is nothing left to do, and it says so. */
+async function addOnce(url, body) {
+    try {
+        return await postJson(url, body);
+    } catch (e) {
+        if (e.code !== "ALREADY_ADDED") throw e;
+        window.SPToast.show(e.message);
+        return null;
+    }
+}
+
 /** Adds these to the Planner and the calendar. What is added leaves the list at once and for good (the server notes it with the
  *  answer), so that nothing gets in twice. Undo brings it back into the list. What the server refuses stays. */
 async function applyProposals(tasks, blocks) {
@@ -310,15 +321,15 @@ async function applyProposals(tasks, blocks) {
     buttons.forEach(b => { b.disabled = true; });
     try {
         if (tasks.length) {
-            const res = await postJson("/planner/accept-proposal", { proposed_tasks: tasks, message_id: from.message });
+            const res = await addOnce("/planner/accept-proposal", { proposed_tasks: tasks, message_id: from.message });
             from.tasks = from.tasks.filter(t => !tasks.includes(t));
-            window.SPToast.applied(tasks.length === 1 ? `“${tasks[0].title}” is in your Planner.` : `${tasks.length} tasks are in your Planner.`,
+            if (res) window.SPToast.applied(tasks.length === 1 ? `“${tasks[0].title}” is in your Planner.` : `${tasks.length} tasks are in your Planner.`,
                                    res.revision_id, () => undone(() => { from.tasks = from.all.filter(t => tasks.includes(t) || from.tasks.includes(t)); }));
         }
         if (blocks.length) {
-            const res = await postJson("/api/calendar/apply-schedule", { blocks, message_id: from.message });
+            const res = await addOnce("/api/calendar/apply-schedule", { blocks, message_id: from.message });
             from.blocks = [];
-            window.SPToast.applied(res.message, res.revision_id, () => undone(() => { from.blocks = blocks; }));
+            if (res) window.SPToast.applied(res.message, res.revision_id, () => undone(() => { from.blocks = blocks; }));
         }
     } catch (e) {
         window.SPToast.error(e.message);

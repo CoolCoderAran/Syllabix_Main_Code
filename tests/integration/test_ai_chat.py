@@ -414,6 +414,15 @@ def test_what_was_added_once_is_not_added_again_unless_it_was_undone(client, use
     assert client.post(url, json=sent).status_code == 201 and count() == len(body[what])
 
 
+def test_a_tab_that_still_shows_everything_adds_what_is_missing(client, use_ai, sql):
+    use_ai(completion(parsed=reply(tasks=[ai.ProposedTask(**task("Outline")), ai.ProposedTask(**task("Draft"))])))
+    body = client.post("/api/ai/chat", json={"query": "Break down my essay"}).get_json()
+    for tasks in body["proposed_tasks"][:1], body["proposed_tasks"]:
+        r = client.post("/planner/accept-proposal", json={"proposed_tasks": tasks, "message_id": body["message_id"]})
+        assert r.status_code == 201 and len(r.get_json()["task_ids"]) == 1
+    assert [t["title"] for t in sql("SELECT title FROM planner_tasks WHERE user_id = %s ORDER BY id", client.user_id)] == ["Outline", "Draft"]
+
+
 def test_accepting_proposals_is_all_or_nothing_and_bounded(client, sql):
     r = client.post("/planner/accept-proposal", json={"proposed_tasks": [task("Solo")]})
     assert r.status_code == 201 and len(r.get_json()["task_ids"]) == 1

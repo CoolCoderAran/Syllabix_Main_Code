@@ -236,6 +236,13 @@ const ENGINE = /MCTS|iteration|Monte Carlo|slot-|task-|\bref\b|Lisp|OPENAI|API|\
     back.answer({ success: true }); await until(() => names().length === 1);
     ok("...and only that task is waiting again", names().join() === "Outline", names());
     ok("no script errors", !w.__errors.length, w.__errors);
+    const old = load(); await settle(old);
+    $(old, "#applyAll").click();
+    (await post(old)).answer({ error: "That’s in your Planner already.", code: "ALREADY_ADDED" }, 409);
+    const missing = await post(old);
+    ok("another tab has added the tasks: it says so, and the study time still gets in", missing.url === "/api/calendar/apply-schedule" && toasts(old).includes("That’s in your Planner already."));
+    missing.answer({ success: true, revision_id: 7, message: "1 study block added to your calendar." }); await until(() => !$$(old, "#proposalContainer h4").length);
+    ok("...so nothing is left", !$$(old, ".proposal-add").length && !old.__errors.length, old.__errors);
     const on24 = load("known", { clock24: true }); await settle(on24);
     ok("with a 24-hour clock, times are written that way", /Due Wed, Jan 2, 17:00/.test(on24.document.querySelector(".proposal-meta").textContent) && /16:00 – 18:00/.test($(on24, "#proposalContainer").textContent));
   }
