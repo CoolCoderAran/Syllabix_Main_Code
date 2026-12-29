@@ -896,6 +896,18 @@ def test_an_event_deleted_before_it_was_ever_sent_is_not_sent(linked, add_event)
     assert linked.titles_there() == [] and linked.sql.scalar("SELECT sync_status FROM events WHERE id = %s", mine) == "local"
 
 
+def test_a_calendar_that_is_too_large_says_so_and_leaves_the_others_alone(linked, monkeypatch):
+    monkeypatch.setattr(base, "MAX_PULL_SIZE", 1000)
+    for n in range(5):
+        linked.seed(f"Lesson {n}", day=n + 1)
+    linked.sql.insert("events", user_id=linked.client.user_id, title="Practice", start_time=days_ahead(1, "10:00"), end_time=days_ahead(1, "11:00"), source="calendar")
+    assert linked.sync()["status"] == "error" and linked.connection()["last_error"] == "This calendar holds more than Syllabix can keep."
+    count = "SELECT COUNT(*) FROM events WHERE user_id = %s AND is_deleted = 0"
+    assert linked.sql.scalar(count, linked.client.user_id) == 1
+    monkeypatch.setattr(base, "MAX_PULL_SIZE", 10_000)
+    assert linked.sync()["status"] == "ok" and linked.sql.scalar(count, linked.client.user_id) == 6
+
+
 def test_a_new_version_without_any_change_is_no_news(connect):
     """Google counts a changed colour or reminder as a new version."""
     linked = connect("google")

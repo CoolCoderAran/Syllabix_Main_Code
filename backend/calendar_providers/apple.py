@@ -17,7 +17,7 @@ import icalendar
 from timezones import parse_utc
 
 from . import ics as ics_module
-from .base import (Connection, Provider, ProviderError, PullResult, PushResult, RemoteConflict, RemoteGone, Window,
+from .base import (Connection, Found, Provider, ProviderError, PullResult, PushResult, RemoteConflict, RemoteGone, Window,
                    all_day_bounds, naive_utc)
 from .caldav_client import CalDAVClient
 
@@ -68,7 +68,7 @@ def _apply(vevent, event: dict):
 class AppleProvider(Provider):
     def pull(self, conn: Connection, window: Window) -> PullResult:
         client = _client(conn)
-        events, unreadable = [], set()
+        events, unreadable = Found(), set()
         for resource_url, etag, ics_text in client.query_events(conn.external_calendar_id, window.start, window.end):
             try:
                 parsed, skipped = ics_module.parse_ics(ics_text, conn.user_tz, Window(window.start, window.end))
@@ -81,7 +81,7 @@ class AppleProvider(Provider):
                 remote.external_id = resource_url if single else f"{resource_url}#{remote.external_id}"
                 remote.etag = etag or remote.etag
                 remote.category = "iCloud"
-                events.append(remote)
+            events.extend(parsed)
         return PullResult(events=events, next_sync_token=None, full=True, unreadable=unreadable)
 
     def push_create(self, conn: Connection, event: dict) -> PushResult:

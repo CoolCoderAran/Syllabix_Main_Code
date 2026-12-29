@@ -34,7 +34,7 @@ import threading
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 
-from flask import abort, current_app, g, request
+from flask import abort, current_app, g, has_request_context, request
 
 import auth
 import config
@@ -234,17 +234,18 @@ def waiting():
     """Around work that waits for somebody else's server: for an answer of the AI, or for a calendar. All that time it keeps one of our
     threads, and some of them have to be left for everybody else. ``with waiting() as may``: False if too many are waiting already, or
     this student has half of the places."""
-    who = g.get("_auth_user_id") if g else None
+    student = g.get("_auth_user_id") if g else None
+    whose = who(student) if student is not None and has_request_context() else student
     with _count:
-        may = _waits.total() < _places and _waits[who] < max(1, _places // 2)
-        _waits[who] += may
+        may = _waits.total() < _places and _waits[whose] < max(1, _places // 2)
+        _waits[whose] += may
     try:
         yield may
     finally:
         with _count:
-            _waits[who] -= may
-            if not _waits[who]:
-                del _waits[who]
+            _waits[whose] -= may
+            if not _waits[whose]:
+                del _waits[whose]
 
 
 def busy():

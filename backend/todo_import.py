@@ -44,7 +44,7 @@ import throttle
 from api import api_error, json_body, site_url, truthy
 from auth import check_again, is_guest, pkce_pair, require_auth, same_secret
 from calendar_providers import microsoft
-from calendar_providers.base import HTTP_TIMEOUT, MAX_ANSWER_BYTES, ProviderError, guarded, http
+from calendar_providers.base import HTTP_TIMEOUT, ProviderError, guarded, http
 from revisions import RevisionRecorder
 from timezones import count, parse_utc, plausible, user_zone
 
@@ -61,6 +61,7 @@ PAGE = 100
 AT_ONCE = 4                     # Microsoft answers no more questions about one mailbox at the same time
 PATIENCE = 40                   # seconds for all questions together
 WAITS = (1, 3, 8)               # seconds, before a question is asked once more that Microsoft had no time for
+MOST_ANSWERS = 12_000_000       # bytes of all answers together: 13,000 tasks, and more than an account can hold (room.py)
 MOST_MARKUP = 400_000           # characters of a note that are read, in case that next to nothing in it is text
 
 BUSY = "Microsoft isn’t answering right now, so nothing was imported. Please try again in a few minutes."
@@ -168,7 +169,7 @@ class _Graph:
     def __init__(self, key):
         self.headers = {"Authorization": f"Bearer {key}", "Prefer": 'outlook.body-content-type="html"'}     # (as text, notes lose their lines)
         self.until = time.monotonic() + PATIENCE
-        self.room = MAX_ANSWER_BYTES            # for all answers together
+        self.room = MOST_ANSWERS
 
     def _ask(self, url, params):
         left = self.until - time.monotonic()

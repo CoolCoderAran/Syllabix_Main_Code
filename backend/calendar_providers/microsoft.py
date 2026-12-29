@@ -19,7 +19,7 @@ from urllib.parse import quote, urlencode
 import config
 from timezones import parse_utc, utc_iso, utc_text
 
-from .base import (OAuthProvider, ProviderError, PullResult, PushResult, RemoteConflict,
+from .base import (Found, OAuthProvider, ProviderError, PullResult, PushResult, RemoteConflict,
                    RemoteEvent, RemoteGone, SyncTokenExpired, all_day_bounds, guarded,
                    http, naive_utc, sanitize_error, tokens_from)
 
@@ -151,7 +151,7 @@ class MicrosoftProvider(OAuthProvider):
         else:
             url = f"{GRAPH}{self._calendar_path(conn)}/calendarView/delta"
             params = {"startDateTime": utc_iso(window.start), "endDateTime": utc_iso(window.end)}
-        events, token = [], None
+        events, token = Found(), None
         while url:
             data = self._request(conn, "GET", url, params=params, headers={"Prefer": PREFER_READ}).json()
             events.extend(_to_remote(i) for i in data.get("value", []))

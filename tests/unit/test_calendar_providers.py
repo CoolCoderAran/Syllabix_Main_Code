@@ -3,6 +3,7 @@ ICS, the Outlook OAuth URL (PKCE, scopes) and setup hints, renewing the sign-in 
 Outlook, the SSRF guard for ICS URLs, ICS parsing of hostile files, feed generation, and
 encryption at rest (secret_box)."""
 import gzip
+import itertools
 import random
 import threading
 from datetime import datetime, timedelta, timezone
@@ -19,6 +20,7 @@ from cryptography.fernet import Fernet
 import auth
 import calendar_engine as eng
 import calendar_providers
+import room
 import secret_box
 from calendar_providers import apple, base, google, ics, microsoft
 from calendar_providers.caldav_client import CalDAVClient
@@ -360,6 +362,28 @@ def test_an_answer_may_only_be_so_long(monkeypatch, web):
     with pytest.raises(ProviderError) as info:
         http.request("GET", f"{web.address}/100001")
     assert (info.value.code, info.value.retryable) == ("too_large", False)
+
+
+@pytest.mark.parametrize("name", ["google", "microsoft"])
+def test_a_calendar_without_an_end_is_not_read_for_ever(monkeypatch, name):
+    """500 events that repeat every day are 100,000 in our window, and all of them were kept in memory until the last page had come."""
+    pages = itertools.count()
+
+    def server(method, url, **_kw):
+        page = next(pages)
+        assert page < 300, "it is still reading"
+        times = {"start": {"dateTime": "2030-06-03T15:00:00Z"}, "end": {"dateTime": "2030-06-03T16:00:00Z"}}
+        items = [{"id": f"{page}-{n}", "summary": "Lesson", "subject": "Lesson", "description": "x" * 3000, "body": {"content": "x" * 3000}, **times} for n in range(100)]
+        return FakeResp(200, {"items": items, "value": items, "nextPageToken": "more", "@odata.nextLink": "https://graph.microsoft.com/v1.0/more"})
+    monkeypatch.setattr(http, "request", server)
+    now = datetime(2030, 6, 1, tzinfo=timezone.utc)
+    with pytest.raises(ProviderError) as info:
+        calendar_providers.get_provider(name).pull(Connection("primary", access_token="x"), Window(now, now + timedelta(days=180)))
+    assert (info.value.code, info.value.message) == ("too_many", "This calendar holds more than Syllabix can keep.") and next(pages) < 60
+
+
+def test_a_calendar_is_read_as_far_as_an_account_can_hold_it():
+    assert (base.MAX_PULL_SIZE, base.ROW) == (room.MOST, room.ROW)
 
 
 def test_an_icloud_event_loses_what_the_student_deleted_and_keeps_the_rest(monkeypatch):

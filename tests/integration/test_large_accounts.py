@@ -206,6 +206,15 @@ def test_one_student_gets_half_of_the_places(app, monkeypatch):
     assert not throttle._waits
 
 
+def test_guests_share_their_places_with_everybody_where_they_are(client, start_demo, seed):
+    """Two demos would otherwise be enough to take all places from the whole site."""
+    guest = start_demo("203.0.113.7")
+    for c, whose in (guest, "guests at 203.0.113.7"), (client, client.user_id):
+        seed.task(c.user_id, "Essay", notes="x" * (room.MUCH + 1))
+        with c.raw.get("/planner/view") as answer:
+            assert answer.status_code == 200 and set(throttle._waits) == {whose}
+
+
 # --------------------------------------------------------------------------- what an account can hold
 @pytest.fixture
 def nearly_full(client, seed, monkeypatch):
