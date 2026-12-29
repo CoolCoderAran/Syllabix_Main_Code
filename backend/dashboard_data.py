@@ -212,7 +212,7 @@ def build(conn, user_id, tz, now, settings, active_tasks):
     views = [_task_view(t, tz, today, use_24h) for t in active_tasks]
     late = sorted((v for v in views if v["due_at"] and v["due_at"].date() < today), key=lambda v: (v["due_at"], v["priority"]))
     planned = late_tasks.planned_tasks(conn, user_id, now) if late else {}
-    waiting_ids = late_tasks.split([{**v, "completed": False} for v in late], today, planned, settings["late_days"])[1]
+    waiting_ids = set(late_tasks.split([{**v, "completed": False} for v in late], today, planned, settings["late_days"])[1])
     waiting = [v for v in late if v["id"] in waiting_ids]
     overdue = [v for v in late if v["id"] not in waiting_ids and planned.get(v["id"], today) == today]
     by_day = {d: [] for d in days}

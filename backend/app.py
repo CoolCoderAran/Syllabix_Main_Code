@@ -1,4 +1,5 @@
 import base64
+import contextlib
 import json
 from datetime import datetime, timedelta, timezone
 import logging
@@ -85,8 +86,8 @@ import weekly_reset
 from timezones import clock, day_bounds, duration, user_zone, zone
 
 from api import api_error, json_body, sent_fields, site_url, truthy, wants_json
-from auth import (SESSION_DAYS, get_authenticated_user_id, has_account, is_guest, outdated, pkce_pair, require_auth_page, same_secret,
-                  sign_out)
+from auth import (SESSION_DAYS, get_authenticated_user_id, gone_meanwhile, has_account, is_guest, outdated, pkce_pair, require_auth_page,
+                  same_secret, sign_out)
 from validator import email_is_plausible
 
 
@@ -398,7 +399,7 @@ def add_security_headers(response):
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault(
         "Content-Security-Policy",
-        "frame-ancestors 'none'; object-src 'none'; base-uri 'self'",
+        "script-src 'self' 'unsafe-eval'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'",         # (eval: Alpine, on the public pages)
     )
     if config.is_production():
         response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
@@ -481,6 +482,9 @@ def handle_unexpected_error(e):
         answer.headers["Retry-After"] = "5"
         return answer
 
+    with contextlib.suppress(psycopg.Error):
+        if answer := gone_meanwhile():
+            return answer
     app.logger.exception("Unexpected error")
     if wants_json():
         return api_error("An unexpected error occurred.", "UNEXPECTED_ERROR", 500)

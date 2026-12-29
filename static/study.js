@@ -1348,6 +1348,9 @@ document.addEventListener("DOMContentLoaded", () => {
         FX.checkin.rating = FX.checkin.rating === b.dataset.rating ? null : pickRadio(".fx-rate", b, "rating");
         if (!FX.checkin.rating) b.setAttribute("aria-checked", "false");
     }));
+    $("btnPrimary").addEventListener("click", handlePrimaryAction);
+    $("btnPause").addEventListener("click", pauseTimer);
+    $("btnEnd").addEventListener("click", resetTimer);
     $("fxCheckinForm")?.addEventListener("submit", submitCheckin);
     $("fxCheckinSkip")?.addEventListener("click", closeCheckin);
     document.querySelectorAll(".fx-tab").forEach(tab => tab.addEventListener("click", () => switchTab(tab.dataset.tab)));

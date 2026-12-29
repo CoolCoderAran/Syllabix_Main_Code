@@ -38,7 +38,7 @@ SLACK = timedelta(hours=1)  # before the deadline of what moves to another day
 HOUR = 60
 MOST_ADDED, MOST_TRIED = 3, 8       # tasks on a high day
 SEARCH = {"profiles": ("recommended",), "iterations": 60, "time_budget_ms": 150}        # one piece has few places to go
-MOST_SECONDS = 2.0          # of a processor for all pieces of a day. An ordinary one takes 10 ms, but the rules may be slow
+MOST_SECONDS = 1.0          # of a processor for all pieces of a day. An ordinary one takes 10 ms, but the rules may be slow
 
 
 class Block(NamedTuple):

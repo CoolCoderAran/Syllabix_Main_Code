@@ -123,6 +123,15 @@ def _refuse_or_login_page():
     return _refuse() if changes_something or wants_json() else _login_page()
 
 
+def gone_meanwhile():
+    """The answer to a request that failed because the account was deleted in another tab while it was running: the same as a moment later.
+    None if that isn't the reason."""
+    if g.pop("_auth_user_id", None) is None:
+        return None
+    db.release_db()                                     # (its transaction may have failed)
+    return _refuse_or_login_page() if get_authenticated_user_id() is None else None
+
+
 require_auth = _signed_in(_refuse_or_login_page)
 require_auth_json = _signed_in(_refuse)             # data that a page gets with a plain fetch()
 require_auth_page = _signed_in(_login_page)         # a page, also when a script refreshes it

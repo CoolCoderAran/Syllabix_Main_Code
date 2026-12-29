@@ -28,7 +28,7 @@ The commands are for Docker Compose; for Render see the notes in [README.md](REA
 - [ ] **6. Monitoring.** Have an outside service ask `https://.../healthz` every minute. `200` is good, `503` means the database is away.
       It also keeps a host awake that goes to sleep otherwise, and a server that sleeps sends no reminders.
       `"engine": "down"` is no emergency (Python does its work), but look into the log.
-- [ ] **7. Tests are green:** all three jobs of [CI](.github/workflows/ci.yml) on the commit you release, and `python tests/smoke.py`.
+- [ ] **7. Tests are green:** all four jobs of [CI](.github/workflows/ci.yml) on the commit you release, and `python tests/smoke.py`.
 - [ ] **8. Back up, then release:** `git pull && docker compose up -d --build`. The schema is brought up to date before the first
       request. If that fails, it is rolled back and the site doesn't start: go back to the last version (step 10) and read the log.
 - [ ] **9. Look at it:** `curl -s localhost:8000/healthz` says `{"database":"up","engine":"up","status":"ok"}`. Sign up with a new address,

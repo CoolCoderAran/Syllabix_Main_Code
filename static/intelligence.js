@@ -120,7 +120,7 @@
         } catch (e) { /* non-critical */ }
     }
 
-    window.savePreferences = async function (event) {
+    async function savePreferences(event) {
         event.preventDefault();
         const form = event.target;
         const payload = {};
@@ -133,12 +133,12 @@
         } catch (e) {
             notice(document.getElementById("rebalanceResult"), e.message, "error");
         }
-    };
+    }
 
     // --------------------------------------------------------------
     // Plans
     // --------------------------------------------------------------
-    window.runRebalance = async function () {
+    async function runRebalance() {
         const btn = document.getElementById("rebalanceBtn");
         const out = document.getElementById("rebalanceResult");
         btn.disabled = true;
@@ -153,7 +153,7 @@
         } finally {
             btn.disabled = false;
         }
-    };
+    }
 
     /** Why a study block is where it is (backend/trust.py), in one line. */
     function whyLine(why) {
@@ -257,7 +257,7 @@
     // --------------------------------------------------------------
     // Syllabus ingest
     // --------------------------------------------------------------
-    window.runIngest = async function (event) {
+    async function runIngest(event) {
         event.preventDefault();
         const form = event.target;
         const out = document.getElementById("ingestResult");
@@ -289,7 +289,7 @@
         } finally {
             btn.disabled = false;
         }
-    };
+    }
 
     function renderIngest(data) {
         const out = document.getElementById("ingestResult");
@@ -430,6 +430,9 @@
     // --------------------------------------------------------------
     document.addEventListener("DOMContentLoaded", () => {
         initTabs();
+        document.getElementById("prefsForm").addEventListener("submit", savePreferences);
+        document.getElementById("rebalanceBtn").addEventListener("click", runRebalance);
+        document.getElementById("ingestForm").addEventListener("submit", runIngest);
         const file = document.getElementById("syllabusFile");
         if (file) file.addEventListener("change", () => {
             const label = document.getElementById("syllabusFileLabel");

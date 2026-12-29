@@ -531,7 +531,17 @@ function handleKeyDown(event) {
 
 document.addEventListener("DOMContentLoaded", () => {
     welcome = document.getElementById("welcome");
-    document.getElementById("userInput").addEventListener("input", fitInput);
+    const on = (id, type, act) => document.getElementById(id).addEventListener(type, act);
+    on("userInput", "input", fitInput);
+    on("userInput", "keydown", handleKeyDown);
+    on("aiForm", "submit", handleChatSubmit);
+    on("newChat", "click", newChatThread);
+    on("clearChat", "click", clearChatHistory);
+    on("applyAll", "click", applyAllProposals);
+    on("chatMessages", "click", event => {                      // (the greeting comes back in every new conversation)
+        const chip = event.target.closest("[data-prompt]");
+        if (chip) usePrompt(chip.dataset.prompt);
+    });
     setAiConfigured(aiConfigured);
     renderProposals({});
     const select = document.getElementById("threadSelect");

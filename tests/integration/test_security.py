@@ -167,6 +167,18 @@ def test_an_account_deleted_in_another_tab_while_a_request_is_on_its_way(client,
     assert (r.status_code, r.get_json()["code"]) == (status, code)
 
 
+@pytest.mark.parametrize("method, url, body", [
+    ("POST", "/planner/add", {"title": "Essay"}), ("POST", "/focus/notes", {"note": "x", "add": True}), ("POST", "/api/intelligence/rebalance", {}),
+    ("POST", "/api/rules", {"lisp_code": "(defrule any :hard (task) t)"}), ("GET", "/weekly-reset", None), ("GET", "/settings/export?format=json", None)])
+def test_nothing_crashes_when_the_account_goes_in_that_moment(client, account_deleted_meanwhile, caplog, method, url, body):
+    """35 routes answered 500, each with a stack trace in the log, although nothing was wrong with them."""
+    r = client.get(url) if method == "GET" else client.post(url, json=body)
+    assert (r.status_code, r.get_json()["code"]) == (401, "AUTH_REQUIRED") and "Unexpected error" not in caplog.text
+    if method == "GET":
+        page = client.raw.get(url)
+        assert page.status_code == 302 and page.headers["Location"].endswith("/login")
+
+
 def test_the_settings_page_of_an_account_that_has_just_been_deleted(client, account_deleted_meanwhile):
     r = client.raw.get("/settings")
     assert r.status_code == 302 and r.headers["Location"].endswith("/login")
@@ -527,7 +539,8 @@ def test_a_calendar_schedule_never_links_to_another_students_task(client, owned,
 def test_security_headers_on_every_response(client, path):
     r = client.raw.get(path)
     assert r.headers["X-Content-Type-Options"] == "nosniff" and r.headers["X-Frame-Options"] == "DENY"
-    assert "frame-ancestors 'none'" in r.headers["Content-Security-Policy"]
+    rules = r.headers["Content-Security-Policy"].split("; ")
+    assert "frame-ancestors 'none'" in rules and "script-src 'self' 'unsafe-eval'" in rules           # (Alpine on the public pages needs the second)
     assert r.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
     assert "Strict-Transport-Security" not in r.headers                                      # http://localhost must keep working
 
