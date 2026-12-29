@@ -219,6 +219,7 @@ def _int_or_none(value, lo, hi):
 
 @intelligence_bp.route("/rebalance", methods=["POST"])
 @require_auth
+@throttle.three_at_a_time
 def rebalance_preview(user_id):
     data = json_body()
     overrides = {

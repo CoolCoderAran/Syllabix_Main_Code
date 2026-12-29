@@ -15,10 +15,10 @@ from __future__ import annotations
 
 import re
 from datetime import date, datetime, timedelta
-from time import thread_time
+from time import monotonic, thread_time
 from typing import List, Optional
 
-from flask import Blueprint, current_app, jsonify
+from flask import Blueprint, current_app, has_request_context, jsonify
 from pydantic import BaseModel, ConfigDict, Field
 
 import config
@@ -34,6 +34,7 @@ import room
 import scheduling_data
 import settings_store
 import study_hours
+import throttle
 import trust
 from ai_metrics import Timer, log_request
 from api import api_error, json_body, whole_number
@@ -50,6 +51,9 @@ MAX_DETAIL_BLOCKS = 12
 MAX_ARCHIVED = 100
 MAX_RULE_EVALS = 60_000
 MAX_RULE_SECONDS = 1.0      # processor time for all rules of a request: each check may take 5 ms
+RULE_SECONDS = 3.0          # and for those of all requests of a student together. Once that is used up,
+RULE_SHARE = 0.1            # they get so much of a processor
+_rule_time = {}             # who -> (seconds left, when that was)
 
 
 # ---------------------------------------------------------------------------
@@ -456,7 +460,10 @@ class _RuleContext:
         import rules_api
         from symbolic_policy import by_day, rule_events
 
-        self.until = thread_time() + MAX_RULE_SECONDS
+        self.until, self.last = thread_time() + MAX_RULE_SECONDS, None
+        self.who = throttle.who(user_id) if has_request_context() else user_id
+        if len(_rule_time) > 10_000:
+            _rule_time.clear()
 
         self.bindings, self.warnings = rules_api.active_rules(conn, user_id)
         self.tasks = {}
@@ -483,6 +490,14 @@ class _RuleContext:
             self.tasks[t.id] = RuleTask(t.id, t.title, t.course, t.priority, t.difficulty, t.remaining_minutes,
                                         deadline, t.depends_on, estimate=t.estimate)
 
+    def time_is_up(self):
+        """To be asked before every look at a rule. A dozen requests at the same time, with a second each, would keep everybody else waiting."""
+        now, clock = thread_time(), monotonic()
+        left, since = _rule_time.get(self.who, (RULE_SECONDS, clock))
+        left = min(RULE_SECONDS, left + (clock - since) * RULE_SHARE) - (now - self.last if self.last is not None else 0)
+        self.last, _rule_time[self.who] = now, (left, clock)
+        return now > self.until or left <= 0
+
     def values(self, task, start, end, own_block=False):
         """Rule inputs for ``task`` in [start, end). ``own_block``: the block is already scheduled,
         so it is not counted in its own day's load."""
@@ -504,7 +519,7 @@ class _RuleContext:
         """``(rule, points or whether it allows this)`` for a scheduled block of the planner row; without rules that fail on it."""
         values = self.values(self.task_of(row), self.to_abs(start), self.to_abs(end), own_block=True)
         for b in self.bindings:
-            if thread_time() > self.until:
+            if self.time_is_up():
                 return
             try:
                 yield b, b.rule.score(values) if b.kind == "soft" else b.rule.allows(values)
@@ -548,12 +563,12 @@ def _rule_findings(rc, tasks):
 
 def _task_rule_findings(rc, task, grid, budget):
     """[{rule, words, kind, blocked | delta_min/delta_max, checked}] for one task. ``budget`` caps the evaluations of
-    all tasks together, and ``rc.until`` the time for them."""
+    all tasks together, and ``rc.time_is_up`` the time for them."""
     findings = []
     for b in rc.bindings:
         blocked, deltas, error = 0, [], None
         for s, e in grid:
-            if thread_time() > rc.until:
+            if rc.time_is_up():
                 budget[0] = 0
             if budget[0] <= 0:
                 break

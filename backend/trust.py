@@ -13,7 +13,6 @@ The first three return or add ``{"kind", "icon", "text", "facts"}``: what it is 
 """
 import logging
 from datetime import datetime, timezone
-from time import thread_time
 
 import scheduling_data
 from lisp_engine import LispError
@@ -98,7 +97,7 @@ def telling_rule(rc, row, start, end):
     task, length = rc.task_of(row), e - s
     hours = [day * 1440 + h for first, last in rc.hours[day] if first <= last - length for h in (*range(first, last - length, 120), last - length)]
     for b in rc.bindings:
-        if thread_time() > rc.until:
+        if rc.time_is_up():
             return None
         try:
             if b.kind == "soft":

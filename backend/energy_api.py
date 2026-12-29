@@ -141,6 +141,7 @@ def note(level, day, titles, now, limit, use_24h=False):
 
 @energy_bp.route("/api/energy", methods=["POST"])
 @require_auth
+@throttle.three_at_a_time
 def choose(user_id):
     data = json_body()
     level = data.get("level")

@@ -12,8 +12,10 @@ import db
 import focus_cockpit
 import intelligence
 import mcts_scheduler
+import pace
 import rebalance
 import scheduling_data
+import throttle
 
 
 def utc(dt):
@@ -410,3 +412,35 @@ def test_preferences_that_would_break_the_optimizer_are_refused_and_nothing_chan
     assert client.get("/api/intelligence/preferences").get_json()["preferences"] == before
     cleared = client.post("/api/intelligence/preferences", json={"semester_start_date": "", "work_days": [6, 5]}).get_json()["preferences"]
     assert cleared["semester_start_date"] is None and cleared["work_days"] == "5,6"
+
+
+# --------------------------------------------------------------------------- many at once
+def test_a_student_makes_three_plans_at_a_time_and_not_a_dozen(login, make_client, seed, monkeypatch):
+    """One visitor of the demo sent all runs that a minute allows at the same moment. In the next 40 seconds the others got 21 pages and 19 errors."""
+    student, other = make_client(), make_client()
+    for c in student, other:
+        seed.task(c.user_id, "Essay", due_date=soon(3), estimated_minutes=60)
+    all_in, go_on, real = threading.Barrier(5, timeout=20), threading.Event(), pace.plan
+
+    def slow(*args):
+        all_in.wait()
+        go_on.wait(20)
+        return real(*args)
+    monkeypatch.setattr(pace, "plan", slow)
+    said = []
+
+    def press(c, path="/api/intelligence/rebalance"):
+        said.append(c.post(path, json={"level": "low"}).status_code)
+    threads = [threading.Thread(target=press, args=(c,)) for c in (*(login(student.user_id) for _ in range(3)), other)]
+    for thread in threads:
+        thread.start()
+    all_in.wait()                                                           # three of one student and one of another are being made
+    refused = [student.post(path, json={"level": "low"}) for path in ("/api/intelligence/rebalance", "/api/rescue/propose", "/api/energy")]
+    go_on.set()
+    for thread in threads:
+        thread.join()
+    assert [(r.status_code, r.get_json()["code"], r.get_json()["error"]) for r in refused] == [
+        (429, "PLAN_RUNNING", "Another plan is still being made. Give it a moment.")] * 3
+    assert said == [200] * 4 and not throttle._plans
+    monkeypatch.setattr(pace, "plan", real)
+    assert student.post("/api/intelligence/rebalance", json={}).status_code == 200

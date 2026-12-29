@@ -1,5 +1,6 @@
 """The reason for a study block over HTTP: the same one wherever the block is shown, right for blocks that were moved by hand,
 and never in the way if it can't be told."""
+import itertools
 from datetime import datetime, timedelta, timezone
 from html import unescape
 from zoneinfo import ZoneInfo
@@ -100,6 +101,28 @@ def test_the_rules_only_get_so_much_time(student, seed, block, monkeypatch):
     assert feed(student)[planned]["facts"] == ["Your rule: No math after 7 PM", "In your best focus hours", "2 days 9 h before it’s due"]
     monkeypatch.setattr(planner_view, "MAX_RULE_SECONDS", 0)
     assert feed(student)[planned]["facts"] == ["In your best focus hours", "2 days 9 h before it’s due"]
+
+
+def test_all_requests_of_a_student_share_the_time_for_their_rules(student, make_client, seed, block, monkeypatch):
+    """With a second for each, eight connections of one guest kept everybody else waiting for seven seconds."""
+    now, looks = [1000.0], itertools.count()
+    monkeypatch.setattr(planner_view, "monotonic", lambda: now[0])
+    monkeypatch.setattr(planner_view, "thread_time", lambda: next(looks) * 0.2)                  # each rule takes 0.2 s of a processor
+    monkeypatch.setattr(planner_view, "_rule_time", {})
+    essay = seed.task(student.user_id, "Essay", due_date=due(3), subject="Math")
+    for name in "no_late_math", "no_morning_math":
+        assert student.post("/api/rules", json={"lisp_code": RULES[name]}).status_code == 201
+    planned = block(essay, 1, 14)
+
+    def mentioned():
+        return any(fact.startswith("Your rule") for fact in feed(student)[planned]["facts"])
+    seen = [mentioned() for _ in range(20)]
+    assert seen[:10] == [True] * 10 and seen[-3:] == [False] * 3
+    now[0] += 10 / planner_view.RULE_SHARE                                                         # it comes back, but there is an end to what is saved up
+    again = [mentioned() for _ in range(20)]
+    assert again == seen
+    planner_view._rule_time.update((stranger, (0.0, 0.0)) for stranger in range(-10_001, 0))        # it doesn't grow for ever
+    assert mentioned() and len(planner_view._rule_time) == 1
 
 
 def test_a_review_an_overdue_task_and_what_has_no_reason(student, seed, block):

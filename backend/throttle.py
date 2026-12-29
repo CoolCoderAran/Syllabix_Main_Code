@@ -25,6 +25,7 @@ If that number is wrong, the log says so (``_check_proxies``).
 from __future__ import annotations
 
 import contextlib
+import functools
 import hashlib
 import ipaddress
 import logging
@@ -196,6 +197,29 @@ def quota_error(what: str, user_id: int, per_minute: int, per_day: int):
     if wait < 120:
         return f"Too many {what} in a short period. Please wait a moment and try again."
     return f"You’ve asked for a lot of {what} today. Try again tomorrow."
+
+
+_plans = Counter()              # who is having how many made right now
+
+
+def three_at_a_time(view):
+    """For a view that plans, which keeps a processor busy: three at a time for each student, over all of these views. A page asks for one and waits for
+    it. The quotas count minutes: a dozen at the same moment would be fine for them, and leave nothing for everybody else."""
+    @functools.wraps(view)
+    def shown(user_id, *args, **kwargs):
+        whose = who(user_id)
+        with _count:
+            if _plans[whose] >= 3:
+                return api_error("Another plan is still being made. Give it a moment.", "PLAN_RUNNING", 429)
+            _plans[whose] += 1
+        try:
+            return view(user_id, *args, **kwargs)
+        finally:
+            with _count:
+                _plans[whose] -= 1
+                if not _plans[whose]:
+                    del _plans[whose]
+    return shown
 
 
 KEPT_FREE = 4                   # threads of each process
