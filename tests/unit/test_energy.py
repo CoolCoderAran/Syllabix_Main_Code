@@ -133,6 +133,25 @@ def test_a_light_day_stays_as_it_is(blocks, why):
     assert not day.changes and day.why == why and day.after == day.before
 
 
+def test_a_day_full_of_little_blocks_is_not_planned_for_minutes(monkeypatch):
+    """Each block asks the scheduler for another place, and with slow rules each of them takes a quarter of a second or more."""
+    asked, at, search = [], [0.0], m.optimize
+
+    def slow(*args, **how):
+        at[0] += energy.MOST_SECONDS / 3
+        asked.append(1)
+        return search(*args, **how)
+    monkeypatch.setattr(energy, "thread_time", lambda: at[0])
+    monkeypatch.setattr(m, "optimize", slow)
+    blocks = [block(n, 10 + n / 4, 10) for n in range(1, 41)]
+    day = plan("low", [task(n, 10) for n in range(1, 41)], blocks)
+    assert len(asked) == 4 and day.before == 400 and day.after == 400 - 10 * len(new_places(day)) and day.why == "stuck"
+    due = [task(n, 60, due=when(23.9)) for n in range(1, 41)]
+    asked.clear()
+    energy.hold(due, [], blocks, config())
+    assert len(asked) == 4
+
+
 def test_the_block_of_a_finished_task_is_nobodys_business():
     """The scheduler doesn't list it any more. It takes time, so it counts, but it isn't moved."""
     day = plan("low", [task(1, 45), task(2, 30)], [block(1, 14, 45), block(2, 16, 30), block(7, 18, 45)])

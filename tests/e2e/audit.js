@@ -2,7 +2,7 @@
  * what is rendered, so they also see what no stylesheet search can: layers of transparent colours, a control that has no
  * width, text cut off by its box. Each one returns a list of problems, empty if all is well.
  *   AUDIT.contrast()   text below WCAG AA (4.5:1, large text 3:1) on the colours that are really behind it
- *   AUDIT.layout()     sideways scrolling, clipped text, controls that lie under something else
+ *   AUDIT.layout()     sideways scrolling, clipped text, controls that lie under something else or have no name for a screen reader
  *   AUDIT.touch()      controls that nobody can see without a mouse, or that are too small and crowded (WCAG 2.5.8)
  *   AUDIT.rest() then AUDIT.focus() after every Tab: does the focused control show itself, and a ring of 3:1?          */
 module.exports = () => {
@@ -46,6 +46,9 @@ module.exports = () => {
   const front = () => document.querySelector("dialog[open]") || [...document.querySelectorAll('[aria-modal="true"]')].find(shown) || document.body;
   const words = el => [...el.childNodes].some(n => n.nodeType === 3 && n.data.trim()) && !["SCRIPT", "STYLE", "NOSCRIPT", "OPTION"].includes(el.tagName);
   const says = el => `"${(el.getAttribute("aria-label") || el.textContent || el.placeholder || "").trim().replace(/\s+/g, " ").slice(0, 32)}"`;
+  /* What a screen reader calls a control. Text that isn't displayed is no name (innerText leaves it out). */
+  const called = el => [el.getAttribute("aria-label"), ...(el.getAttribute("aria-labelledby") || "").split(" ").map(id => document.getElementById(id)?.textContent), el.title,
+    ...(el.matches("input, select, textarea") ? [...[...(el.labels || [])].map(l => l.innerText), el.placeholder] : [el.innerText, ...[...el.querySelectorAll("img[alt]")].map(i => i.alt)])].some(t => t && t.trim());
   const covers = (top, el) => top && top !== el && !el.contains(top) && !top.contains(el) && ![...(el.labels || [])].some(l => l.contains(top));
   /* A switch or a file field is a transparent input over something visible that shows its state. */
   const standsIn = el => { const box = el.labels && el.labels[0] || el.parentElement; return ["checkbox", "file"].includes(el.type) && box && shown(box) && box.getBoundingClientRect().width >= 24; };
@@ -90,6 +93,7 @@ module.exports = () => {
       }
       for (const el of root.querySelectorAll(CONTROLS)) {
         if (!shown(el)) continue;
+        if (!called(el)) out.add(`has no name: ${name(el)}`);
         const box = el.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2;
         const inView = chain(el).slice(1).every(n => { const o = n === document.body || n === document.documentElement ? null : getComputedStyle(n).overflow; if (!o || o === "visible") return true;
           const q = n.getBoundingClientRect(); return x > q.left && x < q.right && y > q.top && y < q.bottom; });

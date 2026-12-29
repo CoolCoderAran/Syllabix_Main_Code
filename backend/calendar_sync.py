@@ -50,7 +50,7 @@ def _request_boundary(value):
 
 
 def validate_event_input(data, *, user_tz=timezone.utc):
-    title = str(data.get("title", "")).strip()
+    title = str(data.get("title") or "").strip()
 
     if not title:
         return None, "Event title cannot be empty."

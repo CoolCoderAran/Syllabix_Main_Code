@@ -299,7 +299,7 @@ def pause_focus(user_id):
 @require_auth
 def complete_focus(user_id):
     data = sent_fields()
-    note = str(data.get("note", "")).strip()
+    note = str(data.get("note") or "").strip()
     refusal = _note_refusal(note)
     if refusal:
         return refusal
@@ -567,7 +567,9 @@ def get_focus_notes(user_id):
 @require_auth
 def save_focus_notes(user_id):
     sent, conn = sent_fields(), db.get_db()
-    note = str(sent.get("note", ""))
+    if sent.get("note") is None:                # (an empty notepad is "")
+        return api_error("Send the note.", "VALIDATION_ERROR", 400)
+    note = str(sent["note"])
     if truthy(sent.get("add")):                 # a page that doesn't know what is there already
         stored = conn.execute("SELECT focus_notes FROM users WHERE id = %s FOR UPDATE", (user_id,)).fetchone()["focus_notes"]
         note = stored if stored and stored.endswith(note) else "\n".join(filter(None, (stored, note)))           # (sent twice: once is enough)

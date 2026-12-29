@@ -494,6 +494,19 @@ def test_a_notepad_over_10k_characters_is_refused_and_changes_nothing(client):
     assert client.get("/focus/notes").get_json()["note"] == "keep me"
 
 
+def test_a_request_without_a_note_writes_none(client, sql):
+    """It took "nothing was sent" for an empty notepad, and null for the word "None"."""
+    client.post("/focus/notes", json={"note": "keep me"})
+    for body in {}, {"note": None}, {"text": "wrong name"}, {"add": True}:
+        r = client.post("/focus/notes", json=body)
+        assert (r.status_code, r.get_json()["code"]) == (400, "VALIDATION_ERROR")
+    assert client.get("/focus/notes").get_json()["note"] == "keep me"
+    assert client.post("/focus/notes", json={"note": ""}).status_code == 200 and client.get("/focus/notes").get_json()["note"] == ""
+    sid = client.post("/focus/start", json={}).get_json()["session_id"]
+    client.post("/focus/complete", json={"session_id": sid, "note": None})
+    assert not sql.scalar("SELECT note FROM focus_sessions WHERE id = %s", sid)
+
+
 # --------------------------------------------------------------------------- two tabs at the same moment
 def test_two_check_ins_at_once_count_as_one(client, sql, seed, meet, at_once):
     task = seed.task(client.user_id, "Essay")

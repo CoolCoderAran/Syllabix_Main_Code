@@ -13,7 +13,7 @@ def event(client):
 
 
 @pytest.mark.parametrize("change, message", [
-    ({"title": "  "}, "title cannot be empty"), ({"title": None, "start_time": None}, "Invalid date/time"), ({"title": "x" * 256}, "exceeds 255"),
+    ({"title": "  "}, "title cannot be empty"), ({"title": None}, "title cannot be empty"), ({"start_time": None}, "Invalid date/time"), ({"title": "x" * 256}, "exceeds 255"),
     ({"end_time": "2030-01-05T10:00"}, "End time must be after"), ({"end_time": "2030-01-05T09:00"}, "End time must be after"),
     ({"start_time": "2030-01-05 10:00"}, "Invalid date/time"), ({"start_time": "2030-02-30T10:00"}, "Invalid date/time"), ({"end_time": ""}, "Invalid date/time"),
     ({"is_all_day": True, "start_time": "someday"}, "Invalid date/time"), ({"is_all_day": True, "end_time": "2030-13-01"}, "Invalid date/time"),
