@@ -13,7 +13,8 @@ INVARIANTS (each is covered by tests/integration/calendar/)
      sync_status='conflict' with a note so the student can see their edit was replaced.
   4. is_sample rows NEVER leave Syllabix: they are never queued, pushed, or exported.
   5. Local deletes become tombstones (is_deleted + deleted_at) that are pushed as remote DELETEs,
-     and a tombstoned event is never resurrected by a later pull.
+     and what the student has deleted is never brought back by a later pull. What was deleted
+     there comes back if it is there again.
   6. Failures are classified and recorded (sync_history + connection.last_error, redacted),
      never swallowed. A dead credential flips the connection to needs_reauth; transient errors
      leave the work queued for the next attempt.
@@ -365,7 +366,11 @@ def apply_remote(conn, user_id, c_row, remote: RemoteEvent, now, known=None):
         ex = _linked_events(conn, c_row["id"], [remote.external_id])[remote.external_id]    # lost a race: fall through
 
     if ex["is_deleted"]:
-        return "unchanged"                      # tombstone: never resurrect (invariant 5)
+        if not ex["deleted_at"] or ex["local_modified_at"] and ex["local_modified_at"] >= ex["deleted_at"]:
+            return "unchanged"                  # deleted by the student (invariant 5)
+        conn.execute("UPDATE events SET is_deleted = 0, deleted_at = NULL WHERE id = %s", (ex["id"],))
+        _take_remote(conn, ex["id"], remote, now)
+        return "created"
 
     if remote.etag and ex["etag"] == remote.etag and ex["transparency"] == remote.transparency:
         return "unchanged"                      # echo of our own push / nothing changed (invariant 2)
@@ -447,10 +452,13 @@ def _apply_pull(conn, user_id, c_row, result, expected, stats):
                    if remote not in present and remote.split("#")[0] not in result.unreadable]
         # A feed that suddenly returns nothing is more likely broken than deliberately emptied.
         if missing and not (not present and len(expected) >= 5 and c_row["provider"] in ("ics", "apple")):
-            stats["deleted"] += conn.execute(
-                """UPDATE events SET is_deleted = 1, deleted_at = %s, last_synced_at = %s, updated_at = %s
-                    WHERE id = ANY(%s) AND is_deleted = 0 AND sync_status IN ('synced', 'conflict')""",
-                (now, now, now, missing)).rowcount
+            if c_row["provider"] == "ics":      # nobody can have changed them here, and some schools give every lesson a new id each time
+                gone = conn.execute("DELETE FROM events WHERE id = ANY(%s) AND is_deleted = 0", (missing,))
+            else:
+                gone = conn.execute(
+                    """UPDATE events SET is_deleted = 1, deleted_at = %s, last_synced_at = %s, updated_at = %s
+                        WHERE id = ANY(%s) AND is_deleted = 0 AND sync_status IN ('synced', 'conflict')""", (now, now, now, missing))
+            stats["deleted"] += gone.rowcount
     conn.commit()
 
 
