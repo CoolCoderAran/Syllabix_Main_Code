@@ -454,6 +454,7 @@ def clear_sample_data(user_id, conn=None):
     tasks, so the student is asked again."""
     with _connection(conn) as (c, owned):
         with c.transaction():
+            db.lock_user_schedule(c, user_id)
             user = c.execute("SELECT id FROM users WHERE id = %s FOR UPDATE", (user_id,)).fetchone()
             if user is None:
                 return {"cleared": False, "reason": "no_user"}

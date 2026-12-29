@@ -216,6 +216,8 @@ def update_rule(user_id, rule_id):
     except psycopg.errors.UniqueViolation:
         conn.rollback()
         return api_error("You already have a rule with that name.", "RULE_EXISTS", 409)
+    if updated is None:                 # deleted in another tab in this moment
+        return api_error("Rule not found.", "RULE_NOT_FOUND", 404)
     conn.commit()
     return jsonify({"success": True, "rule": _row(updated, detail=True)})
 

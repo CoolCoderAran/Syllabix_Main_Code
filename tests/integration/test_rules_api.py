@@ -227,3 +227,16 @@ def test_a_rule_that_is_there_already_is_named_in_words(client):
 
 def test_the_ai_is_told_that_students_have_never_seen_code():
     assert "never seen code" in rules_api.COMPILER_PROMPT
+
+
+def test_a_rule_that_another_tab_deletes_while_it_is_changed(client, sql, monkeypatch):
+    rule = client.post("/api/rules", json={"lisp_code": RULES["no_late_math"]}).get_json()["rule"]["id"]
+    real = rules_api._owned
+
+    def gone(*args):
+        row = real(*args)
+        sql("DELETE FROM symbolic_rules WHERE id = %s", rule)
+        return row
+    monkeypatch.setattr(rules_api, "_owned", gone)
+    r = client.post(f"/api/rules/{rule}", json={"is_active": False})
+    assert (r.status_code, r.get_json()["code"]) == (404, "RULE_NOT_FOUND")

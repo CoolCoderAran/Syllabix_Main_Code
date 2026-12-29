@@ -467,6 +467,7 @@ def checkin(user_id):
     if rating not in (None, "") and fsrs_scheduler.parse_rating(rating) is None:
         return api_error("rating must be again, hard, good or easy.", "VALIDATION_ERROR", 400)
     conn = db.get_db()
+    db.lock_user_schedule(conn, user_id)                    # before the session: whoever deletes the task needs both, too
     row = _session(conn, user_id, whole_number(data.get("session_id")), lock=True)      # one check-in at a time
     if row is None:
         return api_error("Focus session not found.", "SESSION_NOT_FOUND", 404)

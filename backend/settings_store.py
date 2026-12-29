@@ -832,6 +832,7 @@ def revoke_other_sessions(user_id):
 # ---------------------------------------------------------------------------
 
 def _clear_completed_tasks(conn, user_id):
+    db.lock_user_schedule(conn, user_id)
     return conn.execute(
         "DELETE FROM planner_tasks WHERE user_id = %s AND archived_at IS NULL AND (completed = 1 OR is_deleted = 1)",
         (user_id,),
@@ -896,6 +897,7 @@ def delete_account(user_id):
     email = (row["email"] or "").strip().lower()
 
     # All user-owned tables reference users(id) ON DELETE CASCADE.
+    db.lock_user_schedule(conn, user_id)                # what other tabs are doing is finished first, or one of us would get an error
     if email:
         conn.execute("DELETE FROM newsletter_subscribers WHERE lower(email) = %s", (email,))
     conn.execute("DELETE FROM users WHERE id = %s", (user_id,))
