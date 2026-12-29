@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 import db
+import focus_cockpit
 import intelligence
 import mcts_scheduler
 import rebalance
@@ -240,7 +241,7 @@ def test_what_waits_for_too_much_does_not_stop_the_server(shape, client, seed, s
     """Everything that the most urgent tasks wait for came along, and each step of one task was compared with each step of the next. Six
     tasks with a hundred steps each took ten seconds, with four hundred minutes. A chain of a thousand tasks couldn't be planned at all."""
     uid = client.user_id
-    row = [seed.task(uid, f"Project {n}", due_date=None if n else soon(1)) for n in range({"a chain": 400, "steps below tasks in a row": 4, "a wall of steps": 2}[shape])]
+    row = [seed.task(uid, f"Project {n}", due_date=None if n else soon(1)) for n in range({"a chain": 1500, "steps below tasks in a row": 4, "a wall of steps": 2}[shape])]
     homework = [seed.task(uid, f"Homework {n}", due_date=soon(1)) for n in range(5)]
     if shape != "a chain":
         sql("INSERT INTO planner_tasks (user_id, parent_id, title) SELECT %s, p, 'Step ' || n FROM unnest(%s::int[]) p, generate_series(1, %s) n",
@@ -255,6 +256,9 @@ def test_what_waits_for_too_much_does_not_stop_the_server(shape, client, seed, s
     assert here & last                                                                      # what can be started now
     risk = client.get("/api/risk/summary")
     assert risk.status_code == 200 and len(risk.get_data()) < 500_000
+    queue = client.get("/focus/cockpit").get_json()["queue"]                # a chain was too long for it as well, and so for the dashboard
+    assert len(queue) == focus_cockpit.QUEUE_SIZE and client.raw.get("/dashboard").status_code == 200
+    assert shape != "a chain" or [q["task_id"] for q in queue] == row[:-6:-1]
     assert client.post("/api/intelligence/rebalance", json={"time_budget_ms": 250}).status_code == 200
 
 

@@ -30,7 +30,7 @@ from flask import (
 )
 from flask.sessions import SecureCookieSessionInterface
 from psycopg import errors as pg_errors
-from werkzeug.exceptions import HTTPException
+from werkzeug.exceptions import BadHost, HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.serving import is_running_from_reloader
 
@@ -444,6 +444,11 @@ def not_found(e):
     if wants_json():
         return api_error("Not found.", "NOT_FOUND", 404)
     return _error_page(404), 404
+
+
+@app.errorhandler(BadHost)
+def handle_host(e):
+    return "Bad request\n", 400, {"Content-Type": "text/plain"}             # none of our pages, because they contain addresses
 
 
 @app.errorhandler(secret_box.KeyNotUsable)

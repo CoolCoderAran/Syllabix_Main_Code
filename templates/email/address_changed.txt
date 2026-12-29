@@ -13,6 +13,7 @@ Was that you? Then there is nothing to do. If not, this puts your old address ba
 
 {{ cta_url }}
 
-The link works for {{ days }} days. If you've never had an account at Syllabix, somebody had mistyped their address, and you can ignore this email.
-{% endif %}--
+The link works for {{ days }} days. If you’ve never had an account at Syllabix, somebody had mistyped their address, and you can ignore this email.
+{% endif %}
+--
 Syllabix. Built for students.
