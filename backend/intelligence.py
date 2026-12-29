@@ -219,6 +219,7 @@ def _int_or_none(value, lo, hi):
 
 @intelligence_bp.route("/rebalance", methods=["POST"])
 @require_auth
+@throttle.three_at_a_time
 def rebalance_preview(user_id):
     data = json_body()
     overrides = {
@@ -316,7 +317,6 @@ def ingest_preview(user_id):
 
     if not openai_client.is_configured():
         return api_error("Reading a syllabus needs Syllabix AI, which isn’t available right now.", "AI_NOT_CONFIGURED", 503, ai_configured=False)
-    conn = db.get_db()
     data = sent_fields()
     text = str(data.get("text") or "").strip()
     upload = request.files.get("file") if request.files else None
@@ -327,7 +327,8 @@ def ingest_preview(user_id):
             return api_error(rate_error, "RATE_LIMITED", 429)
     try:
         if upload and upload.filename:
-            pdf_text = syllabus_ingest.extract_pdf_text(upload.read(syllabus_ingest.MAX_PDF_BYTES + 1))
+            with throttle.alone():
+                pdf_text = syllabus_ingest.extract_pdf_text(upload.read(syllabus_ingest.MAX_PDF_BYTES + 1))
             text = (pdf_text + ("\n\n" + text if text else "")).strip()
     except syllabus_ingest.IngestInputError as exc:
         return api_error(str(exc), "INVALID_PDF", 400)
@@ -335,6 +336,7 @@ def ingest_preview(user_id):
         return api_error("That’s very short for a syllabus. Paste all of its text, or upload the PDF." if text
                          else "Paste the text of your syllabus, or upload the PDF.", "SOURCE_REQUIRED", 400)
 
+    conn = db.get_db()
     prefs = scheduling_data.get_prefs(conn, user_id)
     semester_raw = data.get("semester_start_date") or prefs.get("semester_start_date")
     try:

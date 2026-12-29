@@ -749,6 +749,8 @@ def test_a_page_that_is_out_of_date_does_not_reopen_what_another_tab_has_done(cl
     before = state(sql, client)
     again = client.post(url, json={"completed": True}).get_json()              # the other tab still shows it as open
     assert first["undo"] and again["undo"] is None and again["task"]["completed"] == 1 and state(sql, client) == before
+    batch = client.post("/planner/batch", json={"action": "complete", "task_ids": [family["Project"]]}).get_json()
+    assert batch["undo"] is None and batch["success"] is True
     client.post(url, json={"completed": False})
     client.post(url, json={"completed": False})
     assert rows(sql, family, "completed") == dict.fromkeys(family, 0)

@@ -6,7 +6,8 @@ wsgi_app = "app:app"
 bind = f"0.0.0.0:{os.environ.get('PORT') or 8000}"
 
 # One process: a second one costs about 100 MB, and half a processor can't keep even one busy. Threads, because requests
-# mostly wait for PostgreSQL or OpenAI, and every open chat reply holds one. With more processors: one process for each.
+# mostly wait for PostgreSQL or OpenAI, and every open chat reply holds one (all but four may: throttle.waiting). With more processors: one
+# process for each.
 workers = int(os.environ.get("WEB_CONCURRENCY") or 1)
 worker_class = "gthread"
 threads = int(os.environ.get("WEB_THREADS") or 12)

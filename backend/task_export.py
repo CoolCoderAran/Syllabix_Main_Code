@@ -14,6 +14,7 @@ from flask import Blueprint, Response, request
 
 import db
 import planner
+import room
 import scheduling_data
 from api import api_error
 from auth import require_auth
@@ -58,6 +59,7 @@ def task_rows(conn, user_id):
 
 @task_export_bp.route("/export", methods=["GET"])
 @require_auth
+@room.in_turn(room.TASKS)
 def export_tasks(user_id):
     kind = request.args.get("format", "csv").lower()
     if kind not in ("csv", "json"):

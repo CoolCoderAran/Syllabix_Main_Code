@@ -21,7 +21,7 @@ tests/
                        matrix, stored XSS, the guest demo (into it from the landing and the login page, its banner in
                        every theme, out again), the pages before the login at three sizes, Syllabix as an app (offered on
                        phones, installed, without a connection),
-                       accessibility (audit.js: contrast, focus rings, touch, layout at three sizes); jsdom browser-logic suites
+                       accessibility (audit.js: contrast, focus rings, touch, names for screen readers, layout at three sizes); jsdom browser-logic suites
 ```
 
 ## Running
@@ -32,8 +32,8 @@ npm ci && npm ci --prefix tests/e2e          # tailwind (built CSS) + jsdom for 
 ```
 
 ```bash
-pytest -n 4                                  # everything, in four processes: ~4,400 tests in ~3 min
-pytest                                       # the same, one after the other: ~9 min
+pytest -n 4                                  # everything, in four processes: ~6,300 tests in ~7 min
+pytest                                       # the same, one after the other: ~20 min
 pytest -m unit                               # pure logic, seconds, no database
 pytest -m "unit or property"                 # + property tests
 pytest -m integration                        # needs PostgreSQL

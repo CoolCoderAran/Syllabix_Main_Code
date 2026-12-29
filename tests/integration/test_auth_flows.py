@@ -370,8 +370,35 @@ def cookie(c):
     return c.get_cookie("session").value
 
 
+def test_a_late_answer_does_not_undo_what_another_one_put_into_the_cookie(app):
+    """The session is in the cookie, and every answer brought all of it again. One that had been on its way for longer put the old one back:
+    whoever had just set a new password was logged out, and a browser that had just been told to show reminders forgot that."""
+    c, ajax, new = signup(app, unique("two-tabs")), {"X-Requested-With": "XMLHttpRequest"}, "N3w-Passw0rd-Here!"
+    c.get("/dashboard")                                                                  # the first page of the day renews it
+    for path in "/planner/view", "/api/notifications", "/api/settings/usage", "/dashboard":
+        assert "Set-Cookie" not in c.get(path, headers=ajax).headers, path               # answered after the new password, or before
+    before = cookie(c)
+    r = c.post("/api/settings/password", json={"current_password": PW, "new_password": new, "confirm_password": new}, headers={"X-CSRF-Token": token(c)})
+    assert r.status_code == 200 and cookie(c) != before
+    after = cookie(c)
+    c.set_cookie("session", before)
+    r = c.get("/api/notifications", headers=ajax)                                        # sent before it, and only looked at after it
+    assert r.status_code == 401 and "Set-Cookie" not in r.headers
+    c.set_cookie("session", after)
+    assert c.get("/dashboard").status_code == 200
+
+
+def test_a_session_lasts_a_month_from_the_last_visit_on(app, monkeypatch):
+    c, now = signup(app, unique("rare")), time.time()
+
+    def after(days):
+        monkeypatch.setattr(time, "time", lambda: now + days * 86400)
+        return c.get("/dashboard").status_code
+    assert [after(days) for days in (29, 58, 87, 118)] == [200, 200, 200, 302]
+
+
 def test_logging_out_ends_the_session_and_not_only_the_cookie(app, sql):
-    """The session is in the cookie, and every answer brings it again. So one that was still on its way ("Plan my week" takes seconds)
+    """The session is in the cookie, and every answer brought it again. So one that was still on its way ("Plan my week" takes seconds)
     logged a student in again who had just logged out, on the computer of a school. And a copy went on working for a month."""
     email = unique("shared")
     c, phone = signup(app, email), fresh(app)

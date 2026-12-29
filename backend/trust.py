@@ -87,7 +87,8 @@ def reason(start, end, now, *, deadline=None, best_hours=False, review=False, ru
 
 def telling_rule(rc, row, start, end):
     """The rule that says most about this block: one that it breaks, else the soft rule that likes it best, else the hard rule
-    that leaves the fewest other hours of that day. A hard rule that would allow the whole day has nothing to do with it."""
+    that leaves the fewest other hours of that day. A hard rule that would allow the whole day has nothing to do with it. None
+    as well when the time for rules is up."""
     s, e = rc.to_abs(start), rc.to_abs(end)
     day = s // 1440
     if not 0 <= day < rc.cfg.horizon_days:          # the context only knows the calendar of the next days
@@ -96,6 +97,8 @@ def telling_rule(rc, row, start, end):
     task, length = rc.task_of(row), e - s
     hours = [day * 1440 + h for first, last in rc.hours[day] if first <= last - length for h in (*range(first, last - length, 120), last - length)]
     for b in rc.bindings:
+        if rc.time_is_up():
+            return None
         try:
             if b.kind == "soft":
                 wish = max(wish, (b.rule.score(rc.values(task, s, e, own_block=True)), b), key=lambda x: x[0])

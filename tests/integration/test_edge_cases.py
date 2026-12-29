@@ -83,7 +83,8 @@ def test_huge_inputs_are_rejected_or_capped_never_a_crash(client, use_ai, path, 
 def test_a_huge_syllabus_is_truncated_before_it_reaches_the_model(client, use_ai):
     import syllabus_ingest
     fake = use_ai()
-    client.post("/api/intelligence/ingest", json={"text": "u" * 400_000})
+    client.raw.post("/api/intelligence/ingest", data={"text": "u" * 400_000}, content_type="multipart/form-data",         # (as the page sends it)
+                    headers={"X-CSRF-Token": client.csrf, "X-Requested-With": "XMLHttpRequest"})
     sent = fake.calls[0]["messages"][-1]["content"]
     assert len(sent) <= syllabus_ingest.MAX_SOURCE_CHARS + 100
 

@@ -1,4 +1,5 @@
 """What arrives from outside, before any view sees it: JSON bodies (safe_json), time zones and dates (timezones)."""
+import tracemalloc
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -20,6 +21,20 @@ def test_characters_postgresql_cannot_store_are_left_out():
     body = br'{"a\u0000": ["x\u0000y", {"b": "\ud83d"}], "smile": "\ud83d\ude00", "n": 1.5, "big": 12345678901234567890, "no": null}'
     assert safe_json.loads(body) == {"a": ["xy", {"b": ""}], "smile": "\U0001F600", "n": 1.5, "big": 12345678901234567890, "no": None}
     assert safe_json.loads('{"a": ' + "[" * 30 + "]" * 30 + "}")                            # deep, but not absurd
+
+
+@pytest.mark.parametrize("piece", ['{"a":{}},', '{"":0},', "{},", "[],", "1e9,"])
+def test_a_dozen_bodies_fit_into_the_memory_of_a_small_server(piece):
+    """Parsed, a body takes up to sixty times its size, nobody has to be signed in to send one, and the server reads twelve at the same time.
+    With 2 MB each they needed more than its 512 MB, and it was ended within a second."""
+    body = '{"a": [' + piece * ((safe_json.MAX_BYTES - 20) // len(piece)) + "0]}"
+    tracemalloc.start()
+    try:
+        safe_json.loads(body)
+        most = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert 12 * most < 250_000_000
 
 
 @pytest.mark.parametrize("name", ["", "Mars/Olympus", "../../etc/passwd", "/etc/passwd", "Europe", "x" * 5000, "a\0b", "\ud800", None, 5, ["UTC"]])

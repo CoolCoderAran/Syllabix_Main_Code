@@ -37,6 +37,14 @@ def test_a_form_with_something_that_no_database_can_store(anon):
     assert title(form(anon, "/login", email="ada\0", password="x")) == (400, "That didn’t work")
 
 
+@pytest.mark.parametrize("host", ["a..b", "a" * 70 + ".example"])
+def test_a_host_that_cannot_be(anon, host):
+    """No address can be built for it. The error page tried to, so it crashed as well, and every such request left 180 lines in the log."""
+    for path in "/", "/api/no-such-thing":
+        r = anon.get(path, headers={"Host": host})
+        assert (r.status_code, r.mimetype) == (400, "text/plain")
+
+
 def test_a_form_that_is_far_too_big(anon):
     """A status without a text of its own is called by its name."""
     status, headline = title(form(anon, "/login", email="x" * 600_000, password="x"))

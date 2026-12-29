@@ -6,14 +6,17 @@ test_security; the password-change success path and password-account deletion in
 import csv
 import io
 import json
+import threading
 from datetime import datetime, timedelta, timezone
 
 import psycopg
 import pytest
 from werkzeug.security import generate_password_hash
 
+import db
 import email_service
 import settings_store
+from support.dbtools import ended_or_waiting
 
 PW = "0ld-Passw0rd-Here!"
 
@@ -440,6 +443,21 @@ def test_a_google_only_account_deletes_with_the_typed_confirmation_and_everythin
         assert sql.scalar(f"SELECT COUNT(*) FROM {table} WHERE {key} = %s", c.user_id) == 0, table
     assert sql.scalar("SELECT COUNT(*) FROM newsletter_subscribers WHERE lower(email) = %s", email) == 0
     assert c.get("/api/settings").status_code == 401                                       # the session is gone too
+
+
+def test_deleting_an_account_waits_for_what_another_tab_is_doing(make_client, seed, sql):
+    """Both had what the other one wanted, so PostgreSQL ended one of them: "An unexpected error occurred", and the account was still there."""
+    c, answers = make_client(password_set=False), []
+    first, second = (seed.event(c.user_id, "Lecture", "2030-01-01 10:00:00", "2030-01-01 11:00:00") for _ in range(2))
+    deletion = threading.Thread(target=lambda: answers.append(c.post("/api/settings/delete-account", json={"confirmation": "DELETE"}).status_code))
+    with db.get_pool().connection() as tab:
+        db.lock_user_schedule(tab, c.user_id)
+        tab.execute("UPDATE events SET title = 'Seminar' WHERE id = %s", (second,))
+        deletion.start()
+        ended_or_waiting(deletion, sql)
+        tab.execute("UPDATE events SET title = 'Seminar' WHERE id = %s", (first,))
+    deletion.join()
+    assert answers == [200] and sql.scalar("SELECT COUNT(*) FROM users WHERE id = %s", c.user_id) == 0
 
 
 # --------------------------------------------------------------------------- export

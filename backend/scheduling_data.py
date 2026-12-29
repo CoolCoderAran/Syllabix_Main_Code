@@ -6,7 +6,9 @@ import hashlib
 import json
 import math
 import re
+from dataclasses import replace
 from datetime import date, datetime, time, timedelta, timezone
+from functools import cache
 
 import settings_store
 import study_hours
@@ -20,7 +22,8 @@ STUDY_BLOCK_SOURCES = ("ai", "syllabix")
 # Tasks mirrored from external calendars are appointments, not work to schedule.
 EXCLUDED_TASK_SUBJECTS = ("Google Calendar",)
 
-MAX_TASKS = 60
+MAX_TASKS = 60                  # the most urgent ones are planned
+MOST_AT_ONCE = 120              # together with what they wait for
 
 # MCTS budget: 500-2000 iterations, 250-500 ms wall clock (whichever is hit first).
 MIN_ITERATIONS, MAX_ITERATIONS, DEFAULT_ITERATIONS = 500, 2000, 1500
@@ -215,11 +218,15 @@ def load_inputs(conn, user_id, now=None, overrides=None):
     def excluded(r):
         return r["subject"] in EXCLUDED_TASK_SUBJECTS or r.get("origin") == "google"
 
+    @cache
     def leaves(tid):
         return [leaf for child in children.get(tid, ()) for leaf in leaves(child)] or [tid]
 
     logged = logged_minutes(conn, user_id)
-    edges = dependency_edges(conn, user_id)
+    after = {}
+    for task_id, dep_id in dependency_edges(conn, user_id):
+        if task_id in by_id and dep_id in by_id:
+            after.setdefault(task_id, []).append(dep_id)
 
     def inherited_deadline(tid):
         cur = by_id.get(tid)
@@ -236,22 +243,16 @@ def load_inputs(conn, user_id, now=None, overrides=None):
             cur = by_id.get(cur["parent_id"])
         return out
 
-    leaf_deps = {}
-    for task_id, dep_id in edges:
-        if task_id not in by_id or dep_id not in by_id:
-            continue
-        dep_leaves = [x for x in leaves(dep_id) if not by_id[x]["completed"]]
-        for leaf in leaves(task_id):
-            leaf_deps.setdefault(leaf, set()).update(dep_leaves)
+    @cache
+    def needed(tid):
+        """What has to be done before this: all that is open below the tasks that it, or one above it, waits for."""
+        return {leaf for one in (tid, *ancestors(tid)) for dep in after.get(one, ()) for leaf in leaves(dep)
+                if not by_id[leaf]["completed"]} - {tid}
 
     candidates = []
     for r in rows:
         if r["completed"] or excluded(r) or children.get(r["id"]):
             continue
-        deps = set(leaf_deps.get(r["id"], set()))
-        for anc in ancestors(r["id"]):
-            deps.update(leaf_deps.get(anc, set()))
-        deps.discard(r["id"])
         est = max(5, int(r["estimated_minutes"] or 30))
         # Cognitive Engine v3: per-course / per-size multipliers learned from this student's focus
         # sessions (telemetry_engine), unless they chose "use my estimate" for this task.
@@ -262,22 +263,23 @@ def load_inputs(conn, user_id, now=None, overrides=None):
             id=r["id"], title=r["title"], remaining_minutes=remaining,
             deadline=inherited_deadline(r["id"]),
             priority=int(r["priority"] or 2), difficulty=int(r.get("difficulty") or 2),
-            depends_on=tuple(sorted(deps)), course=r["subject"] or "", estimate=est,
+            course=r["subject"] or "", estimate=est,
         ))
 
     far = datetime.max.replace(tzinfo=timezone.utc)
     candidates.sort(key=lambda t: (t.deadline or far, t.priority, t.id))
-    keep = {t.id for t in candidates[:MAX_TASKS]}
-    by_spec = {t.id: t for t in candidates}
-    changed = True
-    while changed:  # pull in prerequisites of kept tasks so ordering stays enforceable
-        changed = False
-        for tid in list(keep):
-            for dep in by_spec[tid].depends_on:
-                if dep in by_spec and dep not in keep:
-                    keep.add(dep)
-                    changed = True
-    tasks = [t for t in candidates if t.id in keep]
+    rank = {t.id: n for n, t in enumerate(candidates)}
+    # What a task waits for comes along, and before it. So wherever this ends, all that is in can be done, even if there is a circle.
+    waits, opened = {}, set()
+    stack = sorted((t.id for t in candidates[:MAX_TASKS]), key=lambda tid: (bool(needed(tid)), rank[tid]), reverse=True)
+    while stack and len(waits) < MOST_AT_ONCE:
+        tid = stack[-1]
+        if tid not in opened:
+            opened.add(tid)
+            stack += sorted((d for d in needed(tid) if d in rank and d not in opened), key=rank.get, reverse=True)
+        elif stack.pop() not in waits:
+            waits[tid] = tuple(sorted(needed(tid) & waits.keys()))
+    tasks = [replace(t, depends_on=waits[t.id]) for t in candidates if t.id in waits]
 
     day0 = now.date()
     lo = (day0 - timedelta(days=1)).isoformat()

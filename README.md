@@ -201,6 +201,9 @@ A milestone holds the account's number and the time, nothing that was typed. Acc
 
 - Every query is bound to the logged-in student, every change needs a CSRF token, and sessions end everywhere when a password changes.
 - Browsers keep no page of a student: on a shared computer the Back button shows nothing after logging out, and no typed password.
+- Browsers run no script but the files in `static/` (Content-Security-Policy). So a page can't have a script or an `onclick` of its own; a test looks for them.
+- One visitor or account can't use up the memory of a small server: requests and accounts have a size that they can't exceed, and what takes a lot
+  (files, the pages of very large accounts) is done one after the other (`backend/room.py`, `throttle.alone`).
 - Password reset links work once and for 30 minutes; the database only has their hashes, and the logs leave them out.
 - Stored calendar logins are encrypted. Calendar links can't reach the server's own network.
 - The engine listens on loopback only. The container runs without root, without capabilities and with a read-only file system.

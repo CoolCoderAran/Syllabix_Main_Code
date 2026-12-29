@@ -2,8 +2,13 @@
 ICS, the Outlook OAuth URL (PKCE, scopes) and setup hints, renewing the sign-in at Google and
 Outlook, the SSRF guard for ICS URLs, ICS parsing of hostile files, feed generation, and
 encryption at rest (secret_box)."""
+import gzip
+import itertools
 import random
+import threading
+import tracemalloc
 from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urljoin, urlparse
 from zoneinfo import ZoneInfo
@@ -16,14 +21,39 @@ from cryptography.fernet import Fernet
 import auth
 import calendar_engine as eng
 import calendar_providers
+import room
 import secret_box
-from calendar_providers import apple, google, ics, microsoft
+from calendar_providers import apple, base, google, ics, microsoft
 from calendar_providers.caldav_client import CalDAVClient
 from calendar_providers.base import Connection, ProviderError, Window, http
 from support.calendar_fakes import multistatus, prop, vcal, vevent
 from support.fakes import FakeResp
 
 JUNE = Window(datetime(2030, 6, 1, tzinfo=timezone.utc), datetime(2030, 6, 30, tzinfo=timezone.utc))
+
+
+@pytest.fixture
+def web():
+    """A web server: ``web.there["/x"] = body, headers`` and it is at ``web.address + "/x"``."""
+    there = {}
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            body, headers = there[self.path]
+            self.send_response(200)
+            for name, value in {**headers, "Content-Length": str(len(body))}.items():
+                self.send_header(name, value)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+    yield SimpleNamespace(there=there, address=f"http://127.0.0.1:{server.server_port}")
+    server.shutdown()
+    server.server_close()
 
 
 # --------------------------------------------------------------------------- free / busy
@@ -316,6 +346,59 @@ def test_an_icloud_server_that_does_not_say_the_new_version_is_asked_for_it(monk
     assert calendar_providers.get_provider("apple").push_create(conn, LAB).etag == '"7"' and asked == ["PUT", "GET"]
 
 
+def test_what_icloud_sends_is_utf_8_even_if_it_does_not_say_so(monkeypatch, web):
+    """It was read as Latin-1, and "CafÃ©" then saved at Apple with the next edit."""
+    monkeypatch.setenv("APPLE_CALDAV_ALLOW_HOSTS", "127.0.0.1")
+    web.there["/lab.ics"] = vcal(vevent("lab", "Café 🧪", "20300603T150000Z", "20300603T160000Z")).encode(), {"Content-Type": "text/calendar"}
+    text, _etag = CalDAVClient("ada@icloud.com", "abcd-efgh-ijkl-mnop").get(f"{web.address}/lab.ics")
+    assert "SUMMARY:Café 🧪" in text
+
+
+def test_an_answer_may_only_be_so_long(monkeypatch, web):
+    """What is in a calendar is up to its owner, and 400 MB of it are half a megabyte on the way."""
+    monkeypatch.setattr(base, "MAX_ANSWER_BYTES", 100_000)
+    for size in 100_000, 100_001:
+        web.there[f"/{size}"] = gzip.compress(b"x" * size), {"Content-Encoding": "gzip"}
+    assert http.request("GET", f"{web.address}/100000").text == "x" * 100_000
+    with pytest.raises(ProviderError) as info:
+        http.request("GET", f"{web.address}/100001")
+    assert (info.value.code, info.value.retryable) == ("too_large", False)
+
+
+@pytest.mark.parametrize("name", ["google", "microsoft"])
+def test_a_calendar_without_an_end_is_not_read_for_ever(monkeypatch, name):
+    """500 events that repeat every day are 100,000 in our window, and all of them were kept in memory until the last page had come."""
+    pages = itertools.count()
+
+    def server(method, url, **_kw):
+        page = next(pages)
+        assert page < 300, "it is still reading"
+        times = {"start": {"dateTime": "2030-06-03T15:00:00Z"}, "end": {"dateTime": "2030-06-03T16:00:00Z"}}
+        items = [{"id": f"{page}-{n}", "summary": "Lesson", "subject": "Lesson", "description": "x" * 3000, "body": {"content": "x" * 3000}, **times} for n in range(100)]
+        return FakeResp(200, {"items": items, "value": items, "nextPageToken": "more", "@odata.nextLink": "https://graph.microsoft.com/v1.0/more"})
+    monkeypatch.setattr(http, "request", server)
+    now = datetime(2030, 6, 1, tzinfo=timezone.utc)
+    with pytest.raises(ProviderError) as info:
+        calendar_providers.get_provider(name).pull(Connection("primary", access_token="x"), Window(now, now + timedelta(days=180)))
+    assert (info.value.code, info.value.message) == ("too_many", "This calendar holds more than Syllabix can keep.") and next(pages) < 60
+
+
+def test_a_large_calendar_is_written_event_by_event():
+    """All events were objects at the same time before the first one became text: 30,000 of them took 220 MB, for a file of 7."""
+    events = [{**LAB, "id": n} for n in range(3000)]
+    tracemalloc.start()
+    try:
+        text = ics.build_ics(events)
+        most = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert text.count(b"BEGIN:VEVENT\r\n") == 3000 and text.endswith(b"END:VEVENT\r\nEND:VCALENDAR\r\n") and most < 3 * len(text), (most, len(text))
+
+
+def test_a_calendar_is_read_as_far_as_an_account_can_hold_it():
+    assert (base.MAX_PULL_SIZE, base.ROW) == (room.MOST, room.ROW)
+
+
 def test_an_icloud_event_loses_what_the_student_deleted_and_keeps_the_rest(monkeypatch):
     kept = "DESCRIPTION:Old notes\r\nLOCATION:Room 4\r\nX-APPLE-TRAVEL:yes\r\n"
     there, sent = vcal(vevent("lab", "Lab", "20300603T150000Z", "20300603T160000Z", kept)), []
@@ -468,6 +551,14 @@ def test_a_feed_without_ids_that_lists_a_class_twice_has_it_once():
     assert ([e.title for e in parsed], skipped) == (["Lab", "Essay"], 1)
     again, _skipped = ics.parse_ics(vcal(essay, lab), timezone.utc, JUNE)
     assert {e.title: e.external_id for e in again} == {e.title: e.external_id for e in parsed} and len({e.external_id for e in parsed}) == 2
+
+
+@pytest.mark.parametrize("line", ["UID: lab@school.example", "UID:lab@school.example ", "UID:" + "lab" * 100])
+def test_a_series_has_all_of_its_dates_whatever_its_id_looks_like(line):
+    """The id as it is written there isn't the one that we keep. So all dates but the first counted as listed twice."""
+    weekly = vevent("lab", "Lab", "20300603T100000Z", "20300603T110000Z", "RRULE:FREQ=WEEKLY;COUNT=3\r\n").replace("UID:lab", line)
+    parsed, skipped = ics.parse_ics(vcal(weekly), timezone.utc, JUNE)
+    assert ([e.start_time[:10] for e in parsed], skipped) == (["2030-06-03", "2030-06-10", "2030-06-17"], 0)
 
 
 def test_times_without_a_zone_are_the_students_own_and_a_day_without_an_end_is_one_day():

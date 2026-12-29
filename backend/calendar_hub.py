@@ -22,6 +22,7 @@ import calendar_engine as engine
 import calendar_stats
 import config
 import db
+import room
 import secret_box
 import task_export
 import throttle
@@ -311,23 +312,21 @@ def ics_import(user_id):
     wait = throttle.acquire(("ics_import", user_id, 20, 600))
     if wait:
         return throttle.refusal(wait)
-    request.max_content_length = MAX_UPLOAD                    # a pasted calendar may be longer than other JSON
     if request.content_length and request.content_length > MAX_UPLOAD:
         return api_error("That file is too large (5 MB limit).", "TOO_LARGE", 413)
     try:
         upload = request.files.get("file")
         data = sent_fields()
         if upload is not None:
-            raw = upload.read(MAX_UPLOAD + 1)
-            if len(raw) > ics_module.MAX_ICS_BYTES:
-                return api_error("That file is too large (5 MB limit).", "TOO_LARGE", 413)
-            name = re.sub(r"\.(ics|ical|ifb)$", "", (upload.filename or "").strip(), flags=re.I)[:120] or "Imported calendar"
-            result = engine.import_ics_text(conn, user_id, raw.decode("utf-8-sig", errors="replace"), name)
+            with throttle.alone():
+                raw = upload.read(MAX_UPLOAD + 1)
+                if len(raw) > ics_module.MAX_ICS_BYTES:
+                    return api_error("That file is too large (5 MB limit).", "TOO_LARGE", 413)
+                name = re.sub(r"\.(ics|ical|ifb)$", "", (upload.filename or "").strip(), flags=re.I)[:120] or "Imported calendar"
+                result = engine.import_ics_text(db.get_db(), user_id, raw.decode("utf-8-sig", errors="replace"), name)
         elif str(data.get("text", "")).strip():
-            text = str(data["text"])
-            if len(text.encode("utf-8")) > ics_module.MAX_ICS_BYTES:
-                return api_error("That calendar text is too large (5 MB limit).", "TOO_LARGE", 413)
-            result = engine.import_ics_text(conn, user_id, text, "Pasted calendar")
+            with throttle.alone():
+                result = engine.import_ics_text(db.get_db(), user_id, str(data["text"]), "Pasted calendar")
         elif str(data.get("url", "")).strip():
             url, name = str(data["url"]).strip(), str(data.get("name", "")).strip() or None
             if truthy(data.get("subscribe")):
@@ -341,14 +340,14 @@ def ics_import(user_id):
                 db.release_db()     # nothing pending; don't pin a connection while their server answers
                 with engine.syncing(user_id):
                     text = ics_module.safe_fetch(url)
-                conn = db.get_db()
-                result = engine.import_ics_text(conn, user_id, text, name or "Imported calendar")
+                with throttle.alone():
+                    result = engine.import_ics_text(db.get_db(), user_id, text, name or "Imported calendar")
         else:
             return api_error("Upload a .ics file, paste calendar text, or enter a calendar link.", "VALIDATION_ERROR", 400)
     except ProviderError as exc:
         db.release_db()             # rolls back
         return api_error(sanitize_error(exc.message), "ICS_" + exc.code.upper(), 502 if exc.retryable else 400)
-    return jsonify({"result": result, **_connections_payload(conn, user_id)}), 201
+    return jsonify({"result": result, **_connections_payload(db.get_db(), user_id)}), 201
 
 
 # ===========================================================================
@@ -420,7 +419,12 @@ def private_feed(token):
     if user_id is None:
         throttle.record("feed_bad_ip", ip)
         return Response("Not found.", status=404, mimetype="text/plain")
-    body = ics_module.build_ics(engine.feed_events(conn, user_id), "Syllabix")
+    return _private_feed(user_id)
+
+
+@room.in_turn(room.EVENTS)
+def _private_feed(user_id):
+    body = ics_module.build_ics(engine.feed_events(db.get_db(), user_id), "Syllabix")
     etag = '"' + hashlib.sha1(_stable(body)).hexdigest() + '"'
     if request.headers.get("If-None-Match") == etag:
         response = Response(status=304)
@@ -436,6 +440,7 @@ def _stable(body: bytes) -> bytes:
 
 @calendar_feed_bp.route("/calendar/export.ics", methods=["GET"])
 @require_auth
+@room.in_turn(room.TASKS, room.EVENTS)
 def export_ics(user_id):
     """The student's own events and study blocks, as in the feed, and the deadlines of their open tasks."""
     conn = db.get_db()

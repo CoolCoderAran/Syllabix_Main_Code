@@ -24,13 +24,17 @@ If that number is wrong, the log says so (``_check_proxies``).
 """
 from __future__ import annotations
 
+import contextlib
+import functools
 import hashlib
 import ipaddress
 import logging
 import random
+import threading
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 
-from flask import current_app, request
+from flask import abort, current_app, g, has_request_context, request
 
 import auth
 import config
@@ -193,6 +197,73 @@ def quota_error(what: str, user_id: int, per_minute: int, per_day: int):
     if wait < 120:
         return f"Too many {what} in a short period. Please wait a moment and try again."
     return f"You’ve asked for a lot of {what} today. Try again tomorrow."
+
+
+_plans = Counter()              # who is having how many made right now
+
+
+def three_at_a_time(view):
+    """For a view that plans, which keeps a processor busy: three at a time for each student, over all of these views. A page asks for one and waits for
+    it. The quotas count minutes: a dozen at the same moment would be fine for them, and leave nothing for everybody else."""
+    @functools.wraps(view)
+    def shown(user_id, *args, **kwargs):
+        whose = who(user_id)
+        with _count:
+            if _plans[whose] >= 3:
+                return api_error("Another plan is still being made. Give it a moment.", "PLAN_RUNNING", 429)
+            _plans[whose] += 1
+        try:
+            return view(user_id, *args, **kwargs)
+        finally:
+            with _count:
+                _plans[whose] -= 1
+                if not _plans[whose]:
+                    del _plans[whose]
+    return shown
+
+
+KEPT_FREE = 4                   # threads of each process
+PATIENCE = 20                   # seconds
+_places = max(1, config.web_threads() - KEPT_FREE)
+_waits = Counter()              # who has how many of them
+_count, _turn = threading.Lock(), threading.Lock()
+
+
+@contextlib.contextmanager
+def waiting():
+    """Around work that waits for somebody else's server: for an answer of the AI, or for a calendar. All that time it keeps one of our
+    threads, and some of them have to be left for everybody else. ``with waiting() as may``: False if too many are waiting already, or
+    this student has half of the places."""
+    student = g.get("_auth_user_id") if g else None
+    whose = who(student) if student is not None and has_request_context() else student
+    with _count:
+        may = _waits.total() < _places and _waits[whose] < max(1, _places // 2)
+        _waits[whose] += may
+    try:
+        yield may
+    finally:
+        with _count:
+            _waits[whose] -= may
+            if not _waits[whose]:
+                del _waits[whose]
+
+
+def busy():
+    abort(503, "Syllabix is busy right now. Please try again in a moment.")
+
+
+@contextlib.contextmanager
+def alone():
+    """Around work that takes a lot of memory: one after the other. Side by side it would take as long, and a dozen together need more than a
+    small server has. Whoever would have to wait for too long is asked to try again (503)."""
+    db.release_db()             # nobody waits with a connection, or with something locked in the database
+    with waiting() as may:
+        if not may or not _turn.acquire(timeout=PATIENCE):
+            busy()
+        try:
+            yield
+        finally:
+            _turn.release()
 
 
 def retry_message(seconds: int, why: str = "Too many attempts") -> str:

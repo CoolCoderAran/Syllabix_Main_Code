@@ -22,6 +22,8 @@ REFRESH_SKEW = timedelta(seconds=120)      # an access token is renewed this lon
 DEFAULT_PAST_DAYS = 30
 DEFAULT_FUTURE_DAYS = 180
 HTTP_TIMEOUT = 20
+MAX_ANSWER_BYTES = 16 * 1024 * 1024        # what is in a calendar is up to its owner, and compressed a gigabyte is next to nothing
+MAX_PULL_SIZE, ROW = 10_000_000, 300       # of all its events together, and what each one takes besides its text: more an account can't hold (room.py)
 
 
 # ---------------------------------------------------------------------------
@@ -76,6 +78,18 @@ class RemoteEvent:
     deleted: bool = False
     category: str = "General"
     transparency: str = "opaque"                # "transparent" = free time (does not block study)
+
+
+class Found(list):
+    """The events of a calendar, page by page. An error as soon as they are more than an account can hold: one that repeats every day is many."""
+    size = 0
+
+    def extend(self, events):
+        for event in events:
+            self.size += ROW + len(event.title) + len(event.description)
+            if self.size > MAX_PULL_SIZE:
+                raise ProviderError("This calendar holds more than Syllabix can keep.", "too_many")
+            self.append(event)
 
 
 @dataclass
@@ -145,14 +159,28 @@ class Provider:
 # HTTP transport (swappable so tests can fake a provider without a network)
 # ---------------------------------------------------------------------------
 
+def read(response, most, message="That’s more than Syllabix can read."):
+    """The answer to a request with ``stream=True``, as bytes."""
+    chunks, total = [], 0
+    for chunk in response.iter_content(chunk_size=64 * 1024):
+        total += len(chunk)
+        if total > most:
+            raise ProviderError(message, "too_large")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 class _Transport:
-    def request(self, method, url, adapter=None, **kwargs):
+    def request(self, method, url, adapter=None, stream=False, **kwargs):
         kwargs.setdefault("timeout", HTTP_TIMEOUT)
         with requests.Session() as session:
             if adapter is not None:
                 session.mount("https://", adapter)
                 session.mount("http://", adapter)
-            return session.request(method, url, **kwargs)
+            response = session.request(method, url, stream=True, **kwargs)
+            if not stream:
+                response._content = read(response, MAX_ANSWER_BYTES)            # (where requests keeps it as well)
+            return response
 
 
 http = _Transport()

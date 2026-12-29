@@ -4,16 +4,20 @@ units, reviews, review blocks injected into rebalance and the focus-completion p
 risk forecast; and Rescue my week (three Pareto plans, prerequisite-safe, applied atomically
 through the revision log, undoable, stale-safe, private, rate-limited)."""
 import re
+import threading
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+import psycopg
 import pytest
 
 import cognitive_api
+import config
 import crisis_recovery
 import db
 import revisions
 import telemetry_engine
+from support.dbtools import ended_or_waiting
 
 NOW = datetime.now(timezone.utc)
 
@@ -96,6 +100,23 @@ def test_rebalance_plans_the_calibrated_duration_until_the_student_overrides_it(
     details = calibrated.get(f"/planner/task/{calibrated.open_calc}/details").get_json()
     assert details["calibration"]["opt_out"] is True and details["memory"]["enabled"] is False
     assert make_client().post("/api/telemetry/override", json={"task_id": calibrated.open_calc}).status_code == 404
+
+
+def test_nobody_waits_for_somebody_who_saves_the_same_numbers(calibrated, sql):
+    """The check-in after a session held this lock when it took the student's turn, and choosing the energy of the day took them the other
+    way round. So each waited for the other, until PostgreSQL ended one of them."""
+    uid = calibrated.user_id
+    with psycopg.connect(config.database_url()) as other:
+        other.execute("SELECT pg_advisory_xact_lock(hashtextextended('syllabix-telemetry:' || %s::text, 0))", (uid,))
+        sql("DELETE FROM user_velocity_profiles WHERE user_id = %s", uid)
+        answers = []
+        request = threading.Thread(target=lambda: answers.append(calibrated.get("/api/analytics/summary?range=30d")), daemon=True)
+        request.start()
+        ended_or_waiting(request, sql)
+        assert not request.is_alive(), "it waits"
+    assert answers[0].status_code == 200 and sql.scalar("SELECT count(*) FROM user_velocity_profiles WHERE user_id = %s", uid) == 0
+    calibrated.get("/api/analytics/summary?range=30d")                                  # the next one saves them
+    assert sql.scalar("SELECT count(*) FROM user_velocity_profiles WHERE user_id = %s", uid) > 0
 
 
 # --------------------------------------------------------------------------- FSRS memory units

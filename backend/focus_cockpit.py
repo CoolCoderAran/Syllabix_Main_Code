@@ -118,25 +118,32 @@ def next_up(open_tasks, blocks, tz, now, needs=(), use_24h=False):
     for tid, needed in needs:
         if needed in open_tasks:
             before.setdefault(tid, []).append(needed)
-    queue, seen = [], set()
+    queue, seen, there = [], set(), set()
 
-    def add(tid, needed_for=None):
-        if tid in seen or len(queue) >= QUEUE_SIZE:
-            return
-        seen.add(tid)
-        task = open_tasks[tid]
-        for needed in [n for one in _with_parents(open_tasks, tid) for n in before.get(one, ())]:    # a step waits for what its task waits for
-            add(needed, task["title"])
-        if len(queue) >= QUEUE_SIZE:
-            return
+    def add(first):
+        waiting = [(first, None)]               # (a list, because a chain of tasks may be longer than Python calls functions in functions)
+        while waiting and len(queue) < QUEUE_SIZE:
+            tid, needed_for = waiting[-1]
+            task = open_tasks[tid]
+            if tid not in seen:
+                seen.add(tid)
+                waiting += [(n, task["title"]) for one in _with_parents(open_tasks, tid)       # a step waits for what its task waits for
+                            for n in before.get(one, ()) if n not in seen][::-1]
+                continue
+            waiting.pop()
+            if tid not in there:
+                there.add(tid)
+                queue.append(entry(tid, task, needed_for))
+
+    def entry(tid, task, needed_for):
         start, end = spans.get(tid, (None, None))
         live = bool(start) and start <= now < end
         label = f"Now · until {clock(end, use_24h)}" if live else moment_label(start, today, use_24h) if start \
             else f"Needed for “{needed_for}”" if needed_for else _due_label(task, tz, today, use_24h) or "No due date"
-        queue.append({"task_id": tid, "title": task["title"], "subject": task["subject"] or "",
-                      "minutes": int((end - start).total_seconds() // 60) if start else task["estimated_minutes"], "label": label,
-                      "source": "mcts" if start else "planner", "start": start and start.isoformat(), "end": end and end.isoformat(),
-                      "live": live})
+        return {"task_id": tid, "title": task["title"], "subject": task["subject"] or "",
+                "minutes": int((end - start).total_seconds() // 60) if start else task["estimated_minutes"], "label": label,
+                "source": "mcts" if start else "planner", "start": start and start.isoformat(), "end": end and end.isoformat(),
+                "live": live}
 
     for tid in spans:
         if tid in open_tasks:
@@ -460,6 +467,7 @@ def checkin(user_id):
     if rating not in (None, "") and fsrs_scheduler.parse_rating(rating) is None:
         return api_error("rating must be again, hard, good or easy.", "VALIDATION_ERROR", 400)
     conn = db.get_db()
+    db.lock_user_schedule(conn, user_id)                    # before the session: whoever deletes the task needs both, too
     row = _session(conn, user_id, whole_number(data.get("session_id")), lock=True)      # one check-in at a time
     if row is None:
         return api_error("Focus session not found.", "SESSION_NOT_FOUND", 404)

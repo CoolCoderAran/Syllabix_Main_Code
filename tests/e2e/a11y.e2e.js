@@ -216,6 +216,13 @@ async function themes() {
       }
     }
     check(`Tab went through the pages (${half + 1})`, stops > 400, stops);
+    for (const name of half ? [] : ["planner", "calendar", "settings, appearance", "settings, notifications", "focus", "analytics"]) {        // Windows high contrast takes every background away
+      const page = await visit(name);
+      await page.emulateMedia({ forcedColors: "active" });
+      const [chosen, there] = await page.evaluate(() => [AUDIT.chosen(), document.querySelectorAll('[aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], [aria-current], :checked + .switch-track').length]);
+      none(`forced colours: ${name} still says what is chosen`, there ? chosen : ["there is nothing to look at"]);
+      await page.emulateMedia({ forcedColors: "none" });
+    }
     await close(`themes ${half + 1}`);
   }));
 }

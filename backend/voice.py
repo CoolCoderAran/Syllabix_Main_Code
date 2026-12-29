@@ -180,7 +180,8 @@ def listen(user_id):
     db.release_db()                                             # AssemblyAI may take a while, and nobody should wait for that
     timer, model = Timer(), f"assemblyai-dictation-{HOW['rewrite_mode']}"
     try:
-        text = write_down(sound)
+        with openai_client.a_place():
+            text = write_down(sound)
     except AIError as exc:
         _give_back(db.get_db(), user_id, seconds)
         log_request(user_id, "voice", "error", model=model, error_code=exc.code, latency_ms=timer.ms)

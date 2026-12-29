@@ -8,7 +8,20 @@ setTimeout(() => { console.log("FAIL watchdog: the XSS sweep hung"); process.exi
 
 (async () => {
   const { page, problems, close } = await open(base, { width: 1440, height: 900 });
-  const visit = async path => { await page.goto(base + path, { waitUntil: "load" }); await settled(page); };
+  const visit = async path => {
+    await page.goto(base + path, { waitUntil: "load" });
+    await settled(page);
+    /* And if markup ever got through: the browser runs no script that isn't a file of ours (Content-Security-Policy). */
+    const ran = await page.evaluate(() => new Promise(done => {
+      const box = document.body.appendChild(document.createElement("div"));
+      box.innerHTML = '<img src="data:," onerror="window.__planted = 1"><a href="javascript:window.__planted = 1">x</a>';
+      box.append(Object.assign(document.createElement("script"), { textContent: "window.__planted = 1" }));
+      box.querySelector("a").click();
+      setTimeout(() => { box.remove(); done(!!window.__planted); }, 60);
+    }));
+    const said = drain(problems), other = said.filter(p => !/Content Security Policy/.test(p));
+    check(`${path}: a planted script does nothing, and the console says why`, !ran && said.length > other.length && !other.length, other.join(" | "));
+  };
   /** `shown` proves the panel really displayed the planted text, so a clean result is not an empty page. */
   const inert = async (name, shown = "body") => {
     await settled(page);
@@ -31,6 +44,13 @@ setTimeout(() => { console.log("FAIL watchdog: the XSS sweep hung"); process.exi
     await inert("dashboard");
 
     await visit("/planner");
+    const ran = await page.evaluate(() => new Promise(done => {
+      const frame = document.body.appendChild(document.createElement("iframe"));
+      frame.onload = () => setTimeout(() => { const loaded = !!frame.contentWindow.Alpine; frame.remove(); done([loaded, !!window.__planted]); }, 300);
+      frame.srcdoc = '<script src="/static/vendor/alpine/alpine.min.js"></' + 'script><div x-data x-init="top.__planted = 1"></div>';
+    }));
+    check("a planted script can’t use our own copy of Alpine either", ran[0] && !ran[1], `Alpine loaded, code ran: ${ran}`);
+    drain(problems);
     await page.click('.pl-view[data-view="active"]');
     await page.waitForSelector("#plList .pl-row", { timeout: 10000 });
     await inert("planner list", "#plList");

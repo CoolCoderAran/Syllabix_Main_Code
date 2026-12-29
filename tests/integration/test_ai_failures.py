@@ -193,6 +193,15 @@ def test_applying_an_ai_schedule_adds_undoable_events_in_the_students_timezone(m
     assert sql.scalar("SELECT COUNT(*) FROM events WHERE user_id = %s AND is_deleted = 0", c.user_id) == 0
 
 
+def test_a_schedule_for_a_task_that_is_done_by_now_can_be_undone_as_well(client, seed, sql):
+    """What is done has no study blocks ahead, so the undo took the block for one that is gone already and left it there."""
+    done = seed.task(client.user_id, "Essay", completed=1, completed_at="2026-01-05 12:00:00")
+    body = client.post("/api/calendar/apply-schedule", json={"blocks": [block(task_id=done)]}).get_json()
+    assert sql.scalar("SELECT is_deleted FROM events WHERE id = %s", body["event_ids"][0]) == 0
+    r = client.post(f"/api/intelligence/revisions/{body['revision_id']}/undo", json={}).get_json()
+    assert r["changed"] == 1 and sql.scalar("SELECT is_deleted FROM events WHERE id = %s", body["event_ids"][0]) == 1
+
+
 @pytest.mark.parametrize("blocks, code", [
     ([], "EMPTY_SCHEDULE"), (None, "EMPTY_SCHEDULE"), ("09:00-10:00", "VALIDATION_ERROR"),
     ([block(), block("10:00", "11:00")], "VALIDATION_ERROR"),                                 # overlap

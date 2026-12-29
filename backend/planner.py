@@ -10,6 +10,7 @@ import calendar_engine
 import milestones
 import planner_nlp
 import revisions
+import room
 import settings_store
 from api import api_error, json_body, truthy, wants_json, whole_number
 from auth import require_auth
@@ -96,6 +97,7 @@ def validate_task_input(data, user_id):
 
 def insert_task(conn, user_id, **columns):
     """Add a task and return its id. Columns that are left out keep the table's default."""
+    room.take(conn, user_id, room.ROW + room.size(columns["title"], columns.get("notes")))
     columns["user_id"] = user_id
     return conn.execute(
         sql.SQL("INSERT INTO planner_tasks ({}) VALUES ({}) RETURNING id").format(
@@ -118,13 +120,13 @@ def owned_task(conn, user_id, task_id):
                         (task_id, user_id)).fetchone()
 
 
-def owned_ids(conn, user_id, task_ids):
-    """Which of these tasks exist and belong to this student."""
+def owned_ids(conn, user_id, task_ids, to_do=False):
+    """Which of these tasks exist and belong to this student. ``to_do``: and aren't done yet."""
     if not task_ids:
         return set()
     return {r["id"] for r in conn.execute(
-        "SELECT id FROM planner_tasks WHERE user_id = %s AND is_deleted = 0 AND id = ANY(%s)",
-        (user_id, list(task_ids)),
+        "SELECT id FROM planner_tasks WHERE user_id = %s AND is_deleted = 0 AND id = ANY(%s) AND (completed = 0 OR NOT %s)",
+        (user_id, list(task_ids), to_do),
     ).fetchall()}
 
 
@@ -195,7 +197,7 @@ def _commit(conn, user_id, needs_push):
 def _undo(action, task_ids, created_ids=()):
     """What /planner/undo needs to take this back: exactly the tasks that it changed. A subtask that had been ticked or
     deleted before is not among them, so it stays that way."""
-    return {"action": action, "task_ids": sorted(task_ids), "created_ids": sorted(created_ids)}
+    return {"action": action, "task_ids": sorted(task_ids), "created_ids": sorted(created_ids)} if task_ids else None
 
 
 def change_tasks(conn, user_id, task_ids, changes):
@@ -226,6 +228,9 @@ def change_tasks(conn, user_id, task_ids, changes):
             {"user": user_id, "ids": list(task_ids)}).fetchall()
         for row in rows:
             before.setdefault(row["id"], {}).update((name, row[name]) for name in names)
+        longer = sum(room.size(new[name]) - room.size(row[name]) for row in rows for name in ("title", "notes") if name in new)
+        if longer > 0:
+            room.take(conn, user_id, longer)
         conn.execute(sql.SQL("UPDATE planner_tasks SET {}, updated_at = CURRENT_TIMESTAMP WHERE id = ANY(%(ids)s)").format(sql.SQL(", ").join(sets)),
                      {**new, "ids": [row["id"] for row in rows]})
     return before
@@ -283,15 +288,19 @@ def load_index_tasks(conn, user_id):
 
 @planner_bp.route("", methods=["GET"], strict_slashes=False)
 @require_auth
+@room.in_turn(room.TASKS)
 def planner_index(user_id):
     conn = get_db()
-    tasks = load_index_tasks(conn, user_id)
     if request.headers.get("X-Requested-With") == "XMLHttpRequest" or request.args.get("json") == "1":
-        return jsonify({"tasks": tasks})
+        return jsonify({"tasks": load_index_tasks(conn, user_id)})
 
     import planner_view  # local imports: these build on this module
     import todo_import
-    return render_template("planner.html", view=planner_view.build_view(conn, user_id, tasks), migrate=todo_import.offer(conn, user_id))
+    later = room.is_large(conn, user_id, room.TASKS)            # the page fetches the tasks itself: inside of it they would be in memory up to eight times
+    view = planner_view.build_view(conn, user_id, [] if later else load_index_tasks(conn, user_id))
+    if later:
+        view.update(later=True, all_tasks=[])
+    return render_template("planner.html", view=view, migrate=todo_import.offer(conn, user_id))
 
 
 @planner_bp.route("/add", methods=["POST"])

@@ -191,6 +191,7 @@ def risk_summary(user_id):
 
 @cognitive_bp.route("/rescue/propose", methods=["POST"])
 @require_auth
+@throttle.three_at_a_time
 def rescue_propose(user_id):
     import fsrs_scheduler as fsrs
     conn = db.get_db()

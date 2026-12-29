@@ -271,7 +271,7 @@ def test_the_verify_banner_is_self_contained_and_only_for_unverified_users(app, 
     assert 'id="spvb"' in b and 'data-endpoint="/resend-verification"' in b and "Send it again" in b
     assert f"We’ve sent a link to {address}." in b and "when you signed up" not in b
     assert "x-data" not in b and "Dismiss" in b                                          # no Alpine / Tailwind
-    assert "sessionStorage" in b and 'method="POST" action="/resend-verification"' in b  # no-JS fallback
+    assert "verify_banner" in b and 'method="POST" action="/resend-verification"' in b   # no-JS fallback
     assert "spvb" not in render_banner(app)                                              # signed out
     sql("UPDATE users SET email_verified = TRUE WHERE id = %s", uid)
     assert "spvb" not in render_banner(app, uid)

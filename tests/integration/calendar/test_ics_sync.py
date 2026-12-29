@@ -120,9 +120,9 @@ def test_an_event_that_is_listed_twice_ends_up_the_way_the_last_entry_says(app, 
         conn, uid = db.get_db(), make_user()
         connection = conn.execute("SELECT * FROM calendar_connections WHERE id = %s", (eng.create_connection(conn, uid, "ics", "k"),)).fetchone()
         outcomes = list(eng._apply_all(conn, uid, connection, listed, eng._now()))
-        assert outcomes == ["created", "updated", "unchanged", "deleted", "unchanged"]
+        assert outcomes == ["created", "updated", "unchanged", "deleted", "created"]
         row = conn.execute("SELECT title, is_deleted FROM events WHERE user_id = %s", (uid,)).fetchone()
-        assert (row["title"], row["is_deleted"]) == ("Final", 1)
+        assert (row["title"], row["is_deleted"]) == ("Draft", 0)
 
 
 def test_a_live_subscription_is_fetched_refreshed_and_kept_safe(s, app, sql, monkeypatch, public_dns):
@@ -147,7 +147,7 @@ def test_a_live_subscription_is_fetched_refreshed_and_kept_safe(s, app, sql, mon
         res = eng.sync_connection(db.get_db(), s.uid, sub["id"])
     assert res["pulled"] == 1 and res["deleted"] == 1
     assert sql.scalar("SELECT title FROM events WHERE user_id = %s AND external_id = 'sub1@uni'", s.uid) == "Seminar (moved)"
-    assert sql.scalar("SELECT is_deleted FROM events WHERE user_id = %s AND external_id = 'sub2@uni'", s.uid) == 1
+    assert sql.scalar("SELECT COUNT(*) FROM events WHERE user_id = %s AND external_id = 'sub2@uni'", s.uid) == 0
 
     served["status"] = 404
     with app.app_context():

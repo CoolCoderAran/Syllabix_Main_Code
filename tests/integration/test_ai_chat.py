@@ -9,6 +9,7 @@ one undoable revision, and metrics written at teardown on the request's own conn
 from datetime import datetime, timedelta, timezone
 import json
 import re
+import threading
 
 import pytest
 from flask import g
@@ -16,6 +17,7 @@ from pydantic import ValidationError
 
 import ai
 import ai_metrics
+import throttle
 from support.clock import days_ahead, noon_zone
 from support.fakes import completion, delta, openai_error, parse_sse, refusal_delta
 
@@ -65,6 +67,46 @@ def test_help_for_a_student_in_danger_is_part_of_every_question(client, use_ai, 
     r = client.post(address, json={"query": "I can’t do this any more"})
     assert r.status_code == 200 and "call or text 988" in r.get_data(as_text=True)
     assert [call["messages"][0]["content"].count(ai.IN_DANGER) for call in fake.calls] == [1]
+
+
+# --------------------------------------------------------------------------- many at once
+def test_some_threads_are_left_for_everybody_else(client, make_client, use_ai, monkeypatch, sql):
+    """Whoever waits for the AI keeps a thread of the server. Fourteen questions at once took all twelve, and nobody else got a page for 19 seconds."""
+    monkeypatch.setattr(throttle, "_places", 1)
+    other, said = make_client(), []
+
+    def meanwhile():
+        for address, body in ("/api/ai/chat", {"query": "Hi"}), ("/api/rules/compile", {"text": "No math at night"}), ("/api/intelligence/ingest", {"text": "Essay due May 3. " * 9}):
+            r = other.post(address, json=body)
+            said.append((r.status_code, r.get_json()["code"], r.get_json()["error"]))
+        name, data = parse_sse(other.post("/api/ai/chat/stream", json={"query": "Hi"}).get_data(as_text=True))[-1]
+        said.append((name, data["code"], data["retryable"]))
+        said.append(other.get("/planner").status_code)
+
+    def beside():
+        thread = threading.Thread(target=meanwhile)                 # (in this one, they would be taken for the same student)
+        thread.start()
+        thread.join()
+    fake = use_ai(completion(parsed=reply()), completion(parsed=reply()), on_call=beside)
+    assert client.post("/api/ai/chat", json={"query": "Plan"}).status_code == 200 and len(fake.calls) == 1
+    assert said == [(503, "AI_BUSY", "Syllabix AI is busy right now. Please try again in a moment.")] * 3 + [("error", "AI_BUSY", True), 200]
+    fake.on_call = None
+    assert other.post("/api/ai/chat", json={"query": "Hi"}).status_code == 200                                  # the place is free again
+
+
+def test_a_student_who_leaves_makes_room(app, client, use_ai, monkeypatch):
+    monkeypatch.setattr(throttle, "_places", 1)
+    answer = completion(parsed=reply())
+    use_ai(answer, stream_events=[delta('{"message": "Half'), delta(' of it"}')], stream_final=answer)
+    stream = client.raw.post("/api/ai/chat/stream", json={"query": "Hi"}, headers={"X-CSRF-Token": "test-csrf-token"}, buffered=False)
+    chunks = stream.iter_encoded()
+    while b"Half" not in next(chunks):
+        pass
+    with app.app_context(), throttle.waiting() as may:
+        assert not may
+    stream.close()
+    with app.app_context(), throttle.waiting() as may:
+        assert may
 
 
 # --------------------------------------------------------------------------- persistence + privacy

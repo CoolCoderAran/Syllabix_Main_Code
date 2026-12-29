@@ -5,6 +5,7 @@ extend and 15-minutes-past-the-slot overrun drift, the Minimal Churn shift throu
 log (and its Undo), completion credit and the check-in (done / progress / follow-up, FSRS
 rating, reflection into the task notes, velocity before/after). Then: abandon, general focus,
 flowtime and the forgotten-stopwatch clamp."""
+import threading
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
@@ -14,6 +15,7 @@ import pytest
 import focus
 import focus_cockpit
 from support.clock import noon_zone
+from support.dbtools import ended_or_waiting
 
 NOW, HERE = datetime.now(timezone.utc), noon_zone()
 
@@ -494,6 +496,19 @@ def test_a_notepad_over_10k_characters_is_refused_and_changes_nothing(client):
     assert client.get("/focus/notes").get_json()["note"] == "keep me"
 
 
+def test_a_request_without_a_note_writes_none(client, sql):
+    """It took "nothing was sent" for an empty notepad, and null for the word "None"."""
+    client.post("/focus/notes", json={"note": "keep me"})
+    for body in {}, {"note": None}, {"text": "wrong name"}, {"add": True}:
+        r = client.post("/focus/notes", json=body)
+        assert (r.status_code, r.get_json()["code"]) == (400, "VALIDATION_ERROR")
+    assert client.get("/focus/notes").get_json()["note"] == "keep me"
+    assert client.post("/focus/notes", json={"note": ""}).status_code == 200 and client.get("/focus/notes").get_json()["note"] == ""
+    sid = client.post("/focus/start", json={}).get_json()["session_id"]
+    client.post("/focus/complete", json={"session_id": sid, "note": None})
+    assert not sql.scalar("SELECT note FROM focus_sessions WHERE id = %s", sid)
+
+
 # --------------------------------------------------------------------------- two tabs at the same moment
 def test_two_check_ins_at_once_count_as_one(client, sql, seed, meet, at_once):
     task = seed.task(client.user_id, "Essay")
@@ -553,3 +568,23 @@ def test_more_time_for_a_session_that_ends_at_that_moment_is_refused(client, sql
     assert (r.status_code, r.get_json()["code"]) == (409, "SESSION_NOT_ACTIVE")
     assert sql.one("SELECT planned_minutes, extended_minutes FROM focus_sessions WHERE id = %s", ends_elsewhere) == \
         {"planned_minutes": 25, "extended_minutes": 0}
+
+
+@pytest.mark.parametrize("path, body, sample", [("/api/settings/data/completed-tasks", {"confirm": True}, False), ("/api/onboarding/clear-sample", {}, True)])
+def test_a_check_in_while_another_tab_cleans_up(client, login, seed, sql, monkeypatch, path, body, sample):
+    """The one had the session and waited for the task, the other had the task and waited for the session: an error for one of them."""
+    task = seed.task(client.user_id, "Essay", completed=1, is_sample=sample)
+    session, answers, real = seed.focus_session(client.user_id, task_id=task, duration_minutes=25), [], focus_cockpit._session
+    other = threading.Thread(target=lambda: answers.append(login(client.user_id).post(path, json=body).status_code))
+
+    def meanwhile(*args, **kwargs):
+        row = real(*args, **kwargs)
+        other.start()
+        ended_or_waiting(other, sql)
+        return row
+    monkeypatch.setattr(focus_cockpit, "_session", meanwhile)
+    r = client.post("/focus/checkin", json={"session_id": session, "outcome": "progress", "reflection": "Half of it"})
+    other.join()
+    assert (r.status_code, answers) == (200, [200]), r.get_json()
+    assert sql("SELECT outcome, task_id FROM focus_sessions WHERE id = %s", session) == [{"outcome": "progress", "task_id": None}]
+    assert sql.scalar("SELECT COUNT(*) FROM planner_tasks WHERE id = %s", task) == 0

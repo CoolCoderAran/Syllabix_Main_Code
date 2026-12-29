@@ -1,4 +1,5 @@
 import base64
+import contextlib
 import json
 from datetime import datetime, timedelta, timezone
 import logging
@@ -28,10 +29,8 @@ from flask import (
     session,
     url_for,
 )
-from flask.sessions import SecureCookieSessionInterface
 from psycopg import errors as pg_errors
-from werkzeug.exceptions import HTTPException
-from werkzeug.security import check_password_hash, generate_password_hash
+from werkzeug.exceptions import BadHost, HTTPException
 from werkzeug.serving import is_running_from_reloader
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -69,6 +68,7 @@ import planner_view
 import cognitive_api
 import energy_api
 import reminder_clock
+import room
 import safe_json
 import sample_seeder
 import secret_box
@@ -85,8 +85,9 @@ import weekly_reset
 from timezones import clock, day_bounds, duration, user_zone, zone
 
 from api import api_error, json_body, sent_fields, site_url, truthy, wants_json
-from auth import (SESSION_DAYS, get_authenticated_user_id, has_account, is_guest, outdated, pkce_pair, require_auth_page, same_secret,
-                  sign_out)
+from auth import (SESSION_DAYS, get_authenticated_user_id, gone_meanwhile, has_account, is_guest, outdated, pkce_pair, require_auth_page,
+                  same_secret, sign_out)
+from passwords import check_password_hash, generate_password_hash
 from validator import email_is_plausible
 
 
@@ -109,17 +110,10 @@ app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=config.is_production(),
+    # The session is in the cookie. If every answer brought it, one that took longer than the next would put the old one back, and what that had
+    # just put into it was gone: after setting a new password, a student was logged out. So auth.py renews it once a day.
+    SESSION_REFRESH_EACH_REQUEST=False,
 )
-
-
-class _Sessions(SecureCookieSessionInterface):
-    """Every answer brings the cookie again, so that it lasts from the last visit on. Only a file doesn't: any proxy may keep that for everybody."""
-
-    def should_set_cookie(self, app, session):
-        return request.endpoint != "static" and super().should_set_cookie(app, session)
-
-
-app.session_interface = _Sessions()
 
 # Register request cleanup. Database schema setup is an explicit deployment
 # step (`flask --app app init-db`), not an import-time side effect.
@@ -239,9 +233,9 @@ app.register_blueprint(weekly_reset.weekly_reset_bp)
 app.register_blueprint(notifications.notifications_bp)
 app.register_blueprint(health.health_bp)
 
-# 25 MB cap for syllabus PDF uploads (the ingest service enforces 10 MB per PDF); JSON gets less (below).
-app.config.setdefault("MAX_CONTENT_LENGTH", 25 * 1024 * 1024)
-MAX_FORM_BYTES = 500_000
+app.config["MAX_CONTENT_LENGTH"] = 11 * 1024 * 1024        # a syllabus may have 10 MB. Everything else gets less (protect_state_changes)
+MAX_FORM_BYTES = 50_000
+TAKE_FILES = {"calendar_hub.ics_import", "intelligence.ingest_preview", "voice.listen"}
 
 
 @app.context_processor
@@ -337,8 +331,8 @@ def bring_schema_up_to_date():
 def protect_state_changes():
     if request.is_json:
         request.json_module, request.max_content_length = safe_json, safe_json.MAX_BYTES
-    elif request.mimetype == "application/x-www-form-urlencoded":
-        request.max_content_length = MAX_FORM_BYTES         # (Werkzeug's own limit no longer counts for these)
+    elif request.endpoint not in TAKE_FILES or request.mimetype == "application/x-www-form-urlencoded" or get_authenticated_user_id() is None:
+        request.max_content_length = MAX_FORM_BYTES         # (a file is put into /tmp, which is memory in a container)
     if request.method not in {"POST", "PUT", "PATCH", "DELETE"}:
         return None
 
@@ -387,6 +381,7 @@ def keep_guests_in_the_demo():
 
 
 FOR_EVERYBODY = {"home", "about", "privacy", "terms"}
+WITH_ALPINE = {"home", "about", "login", "signup", "forgot_password", "reset_password"}         # it makes code out of attributes
 
 
 @app.after_request
@@ -396,10 +391,9 @@ def add_security_headers(response):
     if request.endpoint == "reset_password":            # the address of this page is a key to the account
         response.headers["Referrer-Policy"] = "no-referrer"
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-    response.headers.setdefault(
-        "Content-Security-Policy",
-        "frame-ancestors 'none'; object-src 'none'; base-uri 'self'",
-    )
+    scripts = "'self' 'unsafe-eval'" if request.endpoint in WITH_ALPINE else "'self'"
+    response.headers.setdefault("Content-Security-Policy",
+                                f"script-src {scripts}; frame-ancestors 'none'; object-src 'none'; base-uri 'self'")
     if config.is_production():
         response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
     # A browser keeps a page for its Back button as it was last. On a shared computer the next student would find the tasks of whoever
@@ -432,10 +426,11 @@ _ERROR_COPY = {
 }
 
 
-def _error_page(code, name=None):
+def _error_page(code, name=None, reason=None):
     title, message = _ERROR_COPY.get(code) or _ERROR_COPY[500 if code >= 500 else 404]
     if code not in _ERROR_COPY and name:
         title = name
+    message = reason or message
     return render_template("error.html", code=code, title=title, message=message)
 
 
@@ -444,6 +439,11 @@ def not_found(e):
     if wants_json():
         return api_error("Not found.", "NOT_FOUND", 404)
     return _error_page(404), 404
+
+
+@app.errorhandler(BadHost)
+def handle_host(e):
+    return "Bad request\n", 400, {"Content-Type": "text/plain"}             # none of our pages, because they contain addresses
 
 
 @app.errorhandler(secret_box.KeyNotUsable)
@@ -461,7 +461,8 @@ def handle_unexpected_error(e):
     if isinstance(e, HTTPException):
         if wants_json():
             return api_error(e.description, e.name.upper().replace(" ", "_"), e.code)
-        return _error_page(e.code or 500, e.name), (e.code or 500)
+        reason = e.description if e.description != type(e).description else None            # what we say ourselves: abort(503, "...")
+        return _error_page(e.code or 500, e.name, reason), (e.code or 500)
 
     if isinstance(e, psycopg.DataError):
         # A value PostgreSQL can't hold: a number or a date out of range, a NUL character in a form or an address.
@@ -476,6 +477,9 @@ def handle_unexpected_error(e):
         answer.headers["Retry-After"] = "5"
         return answer
 
+    with contextlib.suppress(psycopg.Error):
+        if answer := gone_meanwhile():
+            return answer
     app.logger.exception("Unexpected error")
     if wants_json():
         return api_error("An unexpected error occurred.", "UNEXPECTED_ERROR", 500)
@@ -1346,6 +1350,7 @@ def settings(user_id):
 
 @app.route("/dashboard")
 @require_auth_page
+@room.in_turn(room.TASKS, room.EVENTS)
 def dashboard(user_id):
     # User-localized datetime calculations
     conn = db.get_db()

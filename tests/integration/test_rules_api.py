@@ -113,6 +113,12 @@ def test_at_most_the_rule_limit_per_student(client):
     assert r.status_code == 400 and r.get_json()["code"] == "RULE_LIMIT"
 
 
+@pytest.mark.parametrize("sent, active", [(True, True), (False, False), ("false", False), ("true", True), (0, False), (None, False)])
+def test_a_new_rule_is_on_or_off_as_it_says(client, sent, active):
+    r = client.post("/api/rules", json={"lisp_code": "(defrule quiet :hard (task) t)", "is_active": sent})
+    assert r.status_code == 201 and r.get_json()["rule"]["is_active"] is active
+
+
 def test_two_rules_at_once_do_not_both_get_the_last_place(client, sql, monkeypatch, meet, at_once):
     monkeypatch.setattr(rules_api, "MAX_RULES_PER_USER", 1)
     meet(rules_api, "_count", patience=1)
@@ -221,3 +227,16 @@ def test_a_rule_that_is_there_already_is_named_in_words(client):
 
 def test_the_ai_is_told_that_students_have_never_seen_code():
     assert "never seen code" in rules_api.COMPILER_PROMPT
+
+
+def test_a_rule_that_another_tab_deletes_while_it_is_changed(client, sql, monkeypatch):
+    rule = client.post("/api/rules", json={"lisp_code": RULES["no_late_math"]}).get_json()["rule"]["id"]
+    real = rules_api._owned
+
+    def gone(*args):
+        row = real(*args)
+        sql("DELETE FROM symbolic_rules WHERE id = %s", rule)
+        return row
+    monkeypatch.setattr(rules_api, "_owned", gone)
+    r = client.post(f"/api/rules/{rule}", json={"is_active": False})
+    assert (r.status_code, r.get_json()["code"]) == (404, "RULE_NOT_FOUND")

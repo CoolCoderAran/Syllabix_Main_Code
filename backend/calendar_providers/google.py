@@ -15,7 +15,7 @@ from urllib.parse import quote, urlencode
 import config
 from timezones import parse_utc, utc_iso, utc_text
 
-from .base import (Connection, OAuthProvider, ProviderError, PullResult, PushResult, RemoteConflict,
+from .base import (Connection, Found, OAuthProvider, ProviderError, PullResult, PushResult, RemoteConflict,
                    RemoteEvent, RemoteGone, SyncTokenExpired, Window, all_day_bounds, guarded,
                    http, naive_utc, sanitize_error, tokens_from)
 
@@ -151,7 +151,7 @@ class GoogleProvider(OAuthProvider):
         else:
             params["timeMin"] = utc_iso(window.start)
             params["timeMax"] = utc_iso(window.end)
-        events, next_token = [], None
+        events, next_token = Found(), None
         while True:
             try:
                 data = self._request(conn, "GET", self._events_url(conn), params=params).json()

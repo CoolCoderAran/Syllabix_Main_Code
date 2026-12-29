@@ -4,11 +4,9 @@ Your account is ready, so you can start planning right away. Confirm your email 
 
 {{ cta_url }}
 
-This link expires in 48 hours. If you didn't create a Syllabix account, you can ignore this email.
+This link expires in 48 hours. If you didn’t create a Syllabix account, you can ignore this email.
 {% if unsubscribe_url %}
-You also asked us to write when there's something new in Syllabix. Unsubscribe any time: {{ unsubscribe_url }}
+You also asked us to write when there’s something new in Syllabix. Unsubscribe any time: {{ unsubscribe_url }}
 {% endif %}
 --
 Syllabix. Built for students.
-
-

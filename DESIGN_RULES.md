@@ -44,6 +44,8 @@ was taken back. So the first rule is about looking.
 14. **Calm.** Late tasks aren't red, and nobody is counted down or shamed. Red is for errors, and for “no” in the comparison on the landing page.
 15. **At once, and back again.** A change shows immediately. Whatever deletes, completes or plans something can be undone.
 16. **For everyone.** All four themes, with colors only from the tokens in `static/hub.css`. Text has a contrast of at least 4.5:1.
+    What is chosen or switched on says so with `aria-pressed`, `aria-selected`, `aria-checked` or `aria-current`: in the high contrast
+    mode of Windows, which takes every background away, that is what gets a line around it.
     Everything works with a finger, with a keyboard and from 320 pixels on. Nothing depends on hovering, and hovering never looks
     like a choice. A student may pick another accent color, another typeface, more contrast and another size for everything: so a
     page measures the window by `--vh100` and `--vw100`, writes in `--typeface`, and divides a place on the screen (the mouse's, for

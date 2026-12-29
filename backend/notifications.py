@@ -240,9 +240,10 @@ def _tell(conn, user_id, notice, reach, now):
         (user_id, notice.kind, notice.key, notice.title, notice.body, list(notice.lines), notice.discreet, notice.url, notice.until, now)).fetchone()
     if row is None:                                                 # another process was quicker
         return
-    ways = reach.devices + ([None] if reach.mail and notice.kind in reminders.MAILED else [])
-    conn.cursor().executemany("INSERT INTO notification_outbox (notification_id, device_id, try_at) VALUES (%s, %s, %s)",
-                              [(row["id"], way, now) for way in ways])
+    conn.execute("""INSERT INTO notification_outbox (notification_id, device_id, try_at)
+                    SELECT %s, id, %s FROM push_devices WHERE id = ANY(%s) FOR KEY SHARE""", (row["id"], now, reach.devices))      # (one may be gone by now)
+    if reach.mail and notice.kind in reminders.MAILED:
+        conn.execute("INSERT INTO notification_outbox (notification_id, try_at) VALUES (%s, %s)", (row["id"], now))
 
 
 def look_again(conn, user_ids, at, claim=None):

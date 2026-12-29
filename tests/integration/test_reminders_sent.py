@@ -121,6 +121,19 @@ def test_what_the_push_service_is_told(student, seed, tick, service):
     assert (received.headers["TTL"], received.headers["Urgency"], received.headers.get("Topic")) == (str(6 * 3600), "high", None)         # until midnight
 
 
+def test_a_device_that_is_removed_at_that_moment(student, seed, tick, sql, monkeypatch):
+    """The row for it couldn't be written, so the other devices had to wait for an hour as well."""
+    s = student("due_tomorrow")
+    due_tomorrow(seed, s)
+    gone, plan = sql.insert("push_devices", user_id=s.user_id, session_version=0, endpoint="https://push.example/gone", p256dh="x", auth="x", name="Old phone"), reminders.plan
+
+    def removed_meanwhile(*args):
+        sql("DELETE FROM push_devices WHERE id = %s", gone)
+        return plan(*args)
+    monkeypatch.setattr(reminders, "plan", removed_meanwhile)
+    assert tick(at(18)).sent == 1 and titles(s) == ["Due tomorrow: Essay outline"]
+
+
 def test_every_kind_from_the_database(student, seed, sql, tick, monkeypatch):
     """The clock only looks when it has meant to: from one moment to the next that brings something."""
     monkeypatch.setattr(notifications, "WITH_DEVICE", timedelta(days=1))

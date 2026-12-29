@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
+from time import thread_time
 from typing import NamedTuple, Optional
 
 import mcts_scheduler as mcts
@@ -37,6 +38,7 @@ SLACK = timedelta(hours=1)  # before the deadline of what moves to another day
 HOUR = 60
 MOST_ADDED, MOST_TRIED = 3, 8       # tasks on a high day
 SEARCH = {"profiles": ("recommended",), "iterations": 60, "time_budget_ms": 150}        # one piece has few places to go
+MOST_SECONDS = 1.0          # of a processor for all pieces of a day. An ordinary one takes 10 ms, but the rules may be slow
 
 
 class Block(NamedTuple):
@@ -77,6 +79,7 @@ class _Plan:
         self.usual_minutes, self.night = usual, midnight(cfg.now)
         self.events = [e for e in events if not e.is_study_block or e.start < cfg.now]
         self.was, self.blocks = list(blocks), list(blocks)
+        self.until = thread_time() + MOST_SECONDS
 
     def today(self):
         return sorted((b for b in self.blocks if b.start < self.night), key=lambda b: b.start)
@@ -98,7 +101,9 @@ class _Plan:
     # ------------------------------------------------------------------ places
     def find(self, task, minutes, closed=(), **how):
         """The best place for some minutes of work on a task beside the blocks there are: its blocks, or None if there isn't
-        room for all of it, or not in time."""
+        room for all of it, or not in time. None as well when the time for looking is up."""
+        if thread_time() > self.until:
+            return None
         taken = [mcts.CalendarEvent(id=None, start=b.start, end=b.end, title="Study block") for b in self.blocks]
         cfg = replace(self.cfg, **{**SEARCH, "block_minutes": minutes, "max_daily_minutes": mcts.DAY, **how})
         option = mcts.optimize([replace(task, remaining_minutes=minutes, depends_on=())], self.events + taken + list(closed), cfg,

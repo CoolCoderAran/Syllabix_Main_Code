@@ -188,8 +188,8 @@ def forecast(tasks, events, cfg, sustainable_minutes=None, planned_by_day=None):
                 "task_id": tid, "title": T[tid].title, "severity": "alert" if len(broken) >= 2 else "watch",
                 "cascades_to": [{"task_id": d, "title": T[d].title, "due": _iso(T[d].deadline, cfg, day0),
                                  "slack_hours": None if slack[d] is None else round(slack[d] / 60, 1)} for d in broken],
-                "message": f"If “{T[tid].title}” slips a day, {len(broken)} deadline"
-                           f"{'s' if len(broken) != 1 else ''} break: " + ", ".join(T[d].title for d in broken[:3]),
+                "message": f"If “{T[tid].title}” slips a day, {count(len(broken), 'deadline')} {'breaks' if len(broken) == 1 else 'break'}: "
+                           + ", ".join(T[d].title for d in broken[:3]),
             })
     bottlenecks.sort(key=lambda b: (b["severity"] != "alert", -len(b["cascades_to"]), b["title"]))
 

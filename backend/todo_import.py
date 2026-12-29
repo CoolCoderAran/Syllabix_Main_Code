@@ -61,6 +61,8 @@ PAGE = 100
 AT_ONCE = 4                     # Microsoft answers no more questions about one mailbox at the same time
 PATIENCE = 40                   # seconds for all questions together
 WAITS = (1, 3, 8)               # seconds, before a question is asked once more that Microsoft had no time for
+MOST_ANSWERS = 12_000_000       # bytes of all answers together: 13,000 tasks, and more than an account can hold (room.py)
+MOST_MARKUP = 400_000           # characters of a note that are read, in case that next to nothing in it is text
 
 BUSY = "Microsoft isn’t answering right now, so nothing was imported. Please try again in a few minutes."
 NOT_ALLOWED = ("Syllabix didn’t get permission to read your tasks, so nothing was imported. With a school account, the school may have to "
@@ -68,6 +70,7 @@ NOT_ALLOWED = ("Syllabix didn’t get permission to read your tasks, so nothing 
 TOO_LATE = "That took too long, so nothing was imported. Please try again."
 NO_LOGIN = "Microsoft didn’t accept the login, so nothing was imported. Please try again."
 NOT_SHOWN = "Microsoft doesn’t show the tasks of this account to other apps, so nothing was imported."
+TOO_MUCH = "There is more in this Microsoft To Do than Syllabix can read, so nothing was imported."
 
 
 def available() -> bool:
@@ -111,6 +114,11 @@ def back():
 @todo_import_bp.route("/planner/import/todo/finish", methods=["POST"])
 @require_auth
 def finish(user_id):
+    with throttle.waiting() as may:
+        return _finish(user_id) if may else api_error(BUSY, "MICROSOFT_BUSY", 502)
+
+
+def _finish(user_id):
     came, login = json_body(), session.get("ms_oauth") or {}            # (it stays there, see ``back``. Microsoft takes a code only once)
     if came.get("error"):
         busy = came["error"] in ("server_error", "temporarily_unavailable")
@@ -133,7 +141,7 @@ def finish(user_id):
     try:
         found = _read(_Graph(key), came_before)
     except ProviderError as exc:
-        return _failed(exc, NOT_SHOWN, other_account=True, details=" ".join(whose))
+        return _failed(exc, TOO_MUCH if exc.code == "too_large" else NOT_SHOWN, other_account=True, details=" ".join(whose))
 
     conn = db.get_db()
     db.lock_user_schedule(conn, user_id)            # imports in two tabs take turns
@@ -161,6 +169,7 @@ class _Graph:
     def __init__(self, key):
         self.headers = {"Authorization": f"Bearer {key}", "Prefer": 'outlook.body-content-type="html"'}     # (as text, notes lose their lines)
         self.until = time.monotonic() + PATIENCE
+        self.room = MOST_ANSWERS
 
     def _ask(self, url, params):
         left = self.until - time.monotonic()
@@ -168,6 +177,9 @@ class _Graph:
             raise ProviderError("The time is up.", "slow", retryable=True)
         resp = guarded(lambda: http.request("GET", url, params=params, headers=self.headers, timeout=min(left, HTTP_TIMEOUT)))
         if resp.status_code == 200:
+            self.room -= len(resp.content)
+            if self.room < 0:
+                raise ProviderError(TOO_MUCH, "too_large")
             try:
                 return safe_json.loads(resp.content)
             except ValueError:                  # the login page of some Wi-Fi, say
@@ -202,7 +214,7 @@ class _Graph:
             try:
                 found.update((one["id"], one) for one in self.all(url) if "@removed" not in one)
             except ProviderError as exc:
-                if exc.retryable:
+                if exc.code != "refused":
                     raise
             if _complete(found.values()):
                 break
@@ -215,7 +227,7 @@ class _Graph:
             try:
                 return [{**task, "list": todo_list} for task in self.all(_address(todo_list), {**asked, **steps}) if task.get("status") != "completed"]
             except ProviderError as exc:
-                if exc.retryable:
+                if exc.code != "refused":
                     raise
         return None
 
@@ -314,12 +326,12 @@ class _Words(HTMLParser):
 
 def _plain(body):
     """A note without its markup."""
-    text = str((body or {}).get("content") or "")
+    text = str((body or {}).get("content") or "")[:MOST_MARKUP]
     if (body or {}).get("contentType") == "html":
         page = _Words()
         page.feed(text)
         page.close()
-        text = re.sub(r"\n-\s+", "\n- ", re.sub(r" *\n *", "\n", "".join(page.words)))
+        text = re.sub(r"\n-\s+", "\n- ", "\n".join(line.strip(" ") for line in "".join(page.words).split("\n")))
     return re.sub(r"\n{3,}", "\n\n", text.replace("\r\n", "\n")).strip()[:planner.MAX_NOTES_LENGTH]
 
 

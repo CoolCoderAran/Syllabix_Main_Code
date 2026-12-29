@@ -24,7 +24,7 @@ import cpu_limit
 from timezones import parse_utc, utc_text
 
 from .base import (Connection, Provider, ProviderError, PullResult, RemoteEvent, Window, all_day_bounds, http,
-                   naive_utc)
+                   naive_utc, read)
 from .public_http import PublicAdapter, is_public
 
 MAX_ICS_BYTES = 5 * 1024 * 1024
@@ -105,15 +105,10 @@ def _fetch(current, adapter):
         if response.status_code != 200:
             raise ProviderError(f"The calendar server answered with an error ({response.status_code}).",
                                 "http", retryable=response.status_code >= 500, status=response.status_code)
-        chunks, total = [], 0
-        for chunk in response.iter_content(chunk_size=64 * 1024):
-            total += len(chunk)
-            if total > MAX_ICS_BYTES:
-                raise ProviderError("That calendar file is too large (5 MB limit).", "too_large")
-            chunks.append(chunk)
+        file = read(response, MAX_ICS_BYTES, "That calendar file is too large (5 MB limit).")
         if adapter.late:                    # what we have may be half a calendar
             raise ProviderError("That calendar link takes too long to answer.", "network", retryable=True)
-        return b"".join(chunks).decode("utf-8-sig", errors="replace")
+        return file.decode("utf-8-sig", errors="replace")
     raise ProviderError("That calendar link redirects too many times.", "bad_url")
 
 
@@ -224,10 +219,7 @@ def _read_events(text, user_tz, window, unreadable):
     except Exception:  # noqa: BLE001 - the parser raises assorted exception types on bad input
         raise ProviderError("We couldn’t read that calendar file.", "invalid_ics") from None
     unreadable.update(map(_uid, broken))
-    recurring_uids = {
-        str(c.get("UID")) for c in calendar.walk("VEVENT")
-        if c.get("RRULE") or c.get("RDATE") or c.get("RECURRENCE-ID")
-    }
+    recurring_uids = {_uid(c) for c in calendar.walk("VEVENT") if c.get("RRULE") or c.get("RDATE") or c.get("RECURRENCE-ID")}
 
     events, skipped, seen = [], len(broken), set()
     for comp in _occurrences(series, window):
@@ -287,7 +279,8 @@ def _read_events(text, user_tz, window, unreadable):
 
 def build_ics(events, calendar_name="Syllabix") -> bytes:
     """Local events -> VCALENDAR bytes. UIDs are stable (sp-<id>@smartplanner) so subscribers
-    update instead of duplicating. (Deadlines bring their own ``uid``: task_export.deadline_events.)"""
+    update instead of duplicating. (Deadlines bring their own ``uid``: task_export.deadline_events.)
+    Every event becomes text at once. As objects, 30,000 of them take 220 MB."""
     cal = icalendar.Calendar()
     cal.add("PRODID", "-//Syllabix//Calendar//EN")
     cal.add("VERSION", "2.0")
@@ -296,7 +289,7 @@ def build_ics(events, calendar_name="Syllabix") -> bytes:
     cal.add("X-WR-CALNAME", calendar_name)
     cal.add("X-PUBLISHED-TTL", "PT1H")
     cal.add("REFRESH-INTERVAL", icalendar.vDuration(timedelta(hours=1)), parameters={"VALUE": "DURATION"})
-    now = datetime.now(timezone.utc)
+    now, written = datetime.now(timezone.utc), []
     for row in events:
         vevent = icalendar.Event()
         # UID suffix kept from before the Syllabix rename so subscribed calendars do not duplicate events.
@@ -323,16 +316,17 @@ def build_ics(events, calendar_name="Syllabix") -> bytes:
             stamp = parse_utc(updated)
             vevent.add("LAST-MODIFIED", stamp)
             vevent.add("SEQUENCE", int(stamp.timestamp()) % (2 ** 31))
-        cal.add_component(vevent)
-    if not cal.subcomponents:                   # a calendar has to contain something (RFC 5545, 3.6): the time zone we use
+        written.append(vevent.to_ical())
+    if not written:                             # a calendar has to contain something (RFC 5545, 3.6): the time zone we use
         utc, standard = icalendar.Timezone(), icalendar.TimezoneStandard()
         utc.add("TZID", "Etc/UTC")
         standard.add("DTSTART", datetime(1970, 1, 1))
         standard.add("TZOFFSETFROM", timedelta(0))
         standard.add("TZOFFSETTO", timedelta(0))
         utc.add_component(standard)
-        cal.add_component(utc)
-    return cal.to_ical()
+        written.append(utc.to_ical())
+    frame, end = cal.to_ical(), b"END:VCALENDAR\r\n"
+    return b"".join([frame.removesuffix(end), *written, end])
 
 
 # ---------------------------------------------------------------------------

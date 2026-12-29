@@ -178,6 +178,14 @@ def test_the_build_fails_fast_when_a_runtime_file_is_missing():
         assert path in build
 
 
+def test_all_scripts_are_files_of_ours():
+    """The Content-Security-Policy lets nothing else run. So a script or a handler in a page would silently do nothing."""
+    pages = {path: re.sub(r"(?s)\{#.*?#\}|<!--.*?-->", "", read(path)) for path in files_of("templates", ".html")}
+    assert {path: found for path, page in pages.items() if (found := re.findall(r"""<[a-z][^<>]*?\s(on[a-z]+)=["']""", page))} == {}
+    scripts = [(path, attributes) for path, page in pages.items() for attributes in re.findall(r"<script\b([^>]*)>", page)]
+    assert [s for s in scripts if "url_for('static'" not in s[1] and 'type="application/json"' not in s[1]] == [] and len(scripts) > 40
+
+
 def test_tailwind_scans_the_partials_and_scripts_that_use_its_classes():
     config = read("tailwind.config.js")
     assert all(x in config for x in ("partials/onboarding_modal.html", "partials/sample_banner.html",

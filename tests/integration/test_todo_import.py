@@ -10,6 +10,7 @@ import pytest
 import requests
 
 import ownership
+import throttle
 import todo_import
 from calendar_providers import base, microsoft
 from support.fakes import FakeResp
@@ -122,6 +123,8 @@ def test_the_key_is_kept_nowhere(ada, sql):
 
 def test_the_long_request_sets_no_cookie(ada):
     """It takes seconds. Somebody who logs out in another tab meanwhile would be logged in again by the cookie of a late answer."""
+    with ada.client.raw.session_transaction() as session:
+        session.permanent = True                                                            # as after every login
     came = ada.arrive(ada.todo.login(ada.leave()))
     assert "Set-Cookie" not in ada.finish(came).headers
 
@@ -419,6 +422,28 @@ def test_a_mailbox_that_apps_cant_open(ada):
     ada.todo.refuses = {"/todo/lists": 404, "/todo/lists/delta": 404}
     r = ada.finish(ada.arrive(ada.todo.login(ada.leave())))
     assert (r.status_code, r.get_json()["error"], r.get_json()["other_account"]) == (403, todo_import.NOT_SHOWN, True)
+
+
+def test_when_too_many_wait_already(ada, monkeypatch):
+    """Reading a list may take forty seconds, and all that time it keeps a thread of the server."""
+    monkeypatch.setattr(throttle, "_places", 1)
+    ada.todo.add("Essay")
+    came = ada.arrive(ada.todo.login(ada.leave()))
+    with ada.client.app.app_context(), throttle.waiting():
+        r = ada.finish(came)
+        assert (r.status_code, r.get_json()["code"], ada.tasks()) == (502, "MICROSOFT_BUSY", [])
+    assert ada.finish(came).get_json()["imported"] == 1                 # nothing was used up
+
+
+def test_an_account_with_more_than_we_can_read(ada, monkeypatch):
+    """Nobody has that much in earnest, but whoever wants to stop the server does."""
+    monkeypatch.setattr(todo_import, "MOST_ANSWERS", 30_000)
+    for n in range(40):
+        ada.todo.add(f"Task {n}", f"List {n % 4}", note="x" * 1000)         # each answer is small enough
+    r = ada.finish(ada.arrive(ada.todo.login(ada.leave())))
+    assert (r.status_code, r.get_json()["error"], ada.tasks()) == (403, todo_import.TOO_MUCH, [])
+    monkeypatch.setattr(todo_import, "MOST_ANSWERS", 300_000)
+    assert ada.imports()["imported"] == 40
 
 
 def test_an_account_without_a_name(ada, sql):

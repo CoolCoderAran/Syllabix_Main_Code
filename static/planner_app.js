@@ -455,7 +455,8 @@
     }
     function anyFilter() { var f = state.filters; return f.priority.size || f.course.size || f.rule.size; }
     function emptyState() {
-        var is = state.query ? ["No tasks match “" + state.query + "”. Press Enter to add it."] :
+        var is = data.later ? ["Getting your tasks…"] :             // (there are very many)
+            state.query ? ["No tasks match “" + state.query + "”. Press Enter to add it."] :
             state.tag ? ["No tasks for " + state.tag + ". Type a title, too, to add one."] :
             anyFilter() ? ["No tasks match these filters.", "Clear filters", function () { $("#plClearFilters").click(); }] :
             !data.tasks.length ? ["Your plan starts with one task.", "Try an example", tryExample].concat(migrate.quiet ? ["Migrate from To Do", function () { importTodo(); }] : []) :
@@ -1560,7 +1561,7 @@
     renderCourseChips();
     render();
     var requested = Number(new URLSearchParams(location.search).get("task"));
-    if (requested && byId(requested)) openInspector(requested);
+    (data.later ? refresh() : Promise.resolve()).then(function () { if (requested && byId(requested)) openInspector(requested); });
     loadRuleInsights();
     loadRisk(true);
     window.SPShell.keepFresh(function () { refresh(true); });

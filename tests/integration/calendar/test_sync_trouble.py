@@ -2,6 +2,7 @@
 once, a server answers nonsense or not at all, one event is broken, the machine has no thread to spare. The rules:
 nothing the student wrote disappears without a note, one bad event doesn't hold up the others, and what couldn't be
 sent stays queued."""
+import copy
 import itertools
 import threading
 from datetime import datetime, timedelta, timezone
@@ -62,6 +63,17 @@ class Linked(SimpleNamespace):
             del self.service.items[rid]
         else:
             del self.service.res[self.path(rid)]
+
+    def bin_there(self, rid):
+        """Into the bin. What is returned takes it out again."""
+        store, key = (self.service.res, self.path(rid)) if self.name == "apple" else (self.service.items, rid)
+        was = copy.deepcopy(store[key])
+        (store.pop if self.name == "apple" else self.service.remote_cancel if self.name == "google" else self.service.remove)(key)
+
+        def restore():
+            store[key] = was
+            self.service.touch(key) if self.name == "apple" else self.service._bump(was)
+        return restore
 
     @staticmethod
     def path(rid):
@@ -184,6 +196,29 @@ def test_an_event_cancelled_at_google_while_it_was_edited_here_goes_with_a_note(
     event = linked.event(rid)
     assert (event["is_deleted"], event["conflict_note"]) == (1, "Deleted on Google Calendar; your edit was discarded.")
     assert linked.titles_there() == []
+
+
+def test_an_event_that_is_taken_out_of_the_bin_there_is_back_here(linked):
+    rid = linked.seed("Exam")
+    linked.sync()
+    restore = linked.bin_there(rid)
+    linked.sync()
+    assert linked.event(rid)["is_deleted"] == 1
+    restore()
+    assert linked.sync()["status"] == "ok"
+    event = linked.event(rid)
+    assert (event["is_deleted"], event["deleted_at"], event["title"], event["sync_status"]) == (0, None, "Exam", "synced")
+
+
+def test_an_event_that_was_deleted_here_is_not_brought_back_by_a_change_there(linked, monkeypatch):
+    """Somebody else may change it in the seconds before our deletion arrives."""
+    rid = linked.seed("Exam")
+    linked.sync()
+    monkeypatch.setattr(eng, "schedule_push", lambda user_id: None)
+    assert linked.client.post(f"/api/calendar/events/delete/{linked.event(rid)['id']}").status_code == 200
+    linked.edit_there(rid, "Exam, room 4", minutes=-1)
+    linked.sync()
+    assert linked.event(rid)["is_deleted"] == 1
 
 
 def test_a_conflict_far_ahead_does_not_delete_the_event(linked):
@@ -416,6 +451,50 @@ def test_a_feed_event_that_cannot_be_read_right_now_is_kept(client, app, monkeyp
         assert titles() == ["Essay 2", "Lab"]                                   # the exam is gone, the lab can't be read
         eng.sync_connection(db.get_db(), client.user_id, cid)
         assert titles() == ["Essay", "Lab 2"]
+
+
+def test_a_feed_event_that_was_missing_for_a_while_comes_back(client, app, monkeypatch, sql):
+    """A school that leaves something out by mistake puts it in again. What the student has hidden here stays hidden."""
+    monkeypatch.setenv("ICS_ALLOW_PRIVATE_HOSTS", "1")
+    day = days_ahead(3)[:10].replace("-", "")
+    lab, essay, exam = (vevent(title.lower(), title, f"{day}T100000Z", f"{day}T110000Z") for title in ("Lab", "Essay", "Exam"))
+    feeds = iter([vcal(lab, essay, exam), vcal(essay), vcal(lab, essay, exam)])
+    monkeypatch.setattr(base.http, "request", lambda *a, **kw: FakeResp(200, content=next(feeds).encode()))
+
+    def titles():
+        return [r["title"] for r in sql("SELECT title FROM events WHERE user_id = %s AND is_deleted = 0 ORDER BY title", client.user_id)]
+    with app.app_context():
+        cid = eng.subscribe_ics_url(db.get_db(), client.user_id, "https://school.example/feed.ics")["connection_id"]
+        hidden = sql.scalar("SELECT id FROM events WHERE user_id = %s AND title = 'Lab'", client.user_id)
+        assert client.post(f"/api/calendar/events/delete/{hidden}").status_code == 200 and titles() == ["Essay", "Exam"]
+        eng.sync_connection(db.get_db(), client.user_id, cid)
+        assert titles() == ["Essay"]
+        eng.sync_connection(db.get_db(), client.user_id, cid)
+        assert titles() == ["Essay", "Exam"]
+
+
+def test_a_feed_that_is_suddenly_empty_deletes_nothing(client, app, monkeypatch, sql):
+    """It is broken, more likely than not."""
+    monkeypatch.setenv("ICS_ALLOW_PRIVATE_HOSTS", "1")
+    day = days_ahead(3)[:10].replace("-", "")
+    feeds = iter([vcal(*[vevent(f"{i}@x", f"Lesson {i}", f"{day}T1{i}0000Z", f"{day}T1{i}4500Z") for i in range(5)]), vcal(vevent("old@x", "Long ago", "20200101T100000Z", "20200101T110000Z"))])
+    monkeypatch.setattr(base.http, "request", lambda *a, **kw: FakeResp(200, content=next(feeds).encode()))
+    with app.app_context():
+        cid = eng.subscribe_ics_url(db.get_db(), client.user_id, "https://school.example/feed.ics")["connection_id"]
+        assert eng.sync_connection(db.get_db(), client.user_id, cid)["deleted"] == 0
+    assert sql.scalar("SELECT COUNT(*) FROM events WHERE user_id = %s AND is_deleted = 0", client.user_id) == 5
+
+
+def test_a_feed_with_new_ids_every_time_leaves_nothing_behind(client, app, monkeypatch, sql):
+    """Some schools do that. A hundred lessons left a hundred dead rows behind with every refresh, for good."""
+    monkeypatch.setenv("ICS_ALLOW_PRIVATE_HOSTS", "1")
+    day, count = days_ahead(3)[:10].replace("-", ""), itertools.count()
+    monkeypatch.setattr(base.http, "request", lambda *a, **kw: FakeResp(200, content=vcal(*[
+        vevent(f"{next(count)}@x", f"Lesson {i}", f"{day}T1{i}0000Z", f"{day}T1{i}4500Z") for i in range(5)]).encode()))
+    with app.app_context():
+        cid = eng.subscribe_ics_url(db.get_db(), client.user_id, "https://school.example/feed.ics")["connection_id"]
+        assert [eng.sync_connection(db.get_db(), client.user_id, cid)[what] for what in ("status", "pulled", "deleted")] == ["ok", 5, 5]
+    assert sql("SELECT title, is_deleted FROM events WHERE user_id = %s ORDER BY title", client.user_id) == [{"title": f"Lesson {i}", "is_deleted": 0} for i in range(5)]
 
 
 # --------------------------------------------------------------------------- the machine itself
@@ -815,6 +894,18 @@ def test_an_event_deleted_before_it_was_ever_sent_is_not_sent(linked, add_event)
     linked.sql("UPDATE events SET sync_status = 'pending', is_deleted = 1 WHERE id = %s", mine)
     linked.push()
     assert linked.titles_there() == [] and linked.sql.scalar("SELECT sync_status FROM events WHERE id = %s", mine) == "local"
+
+
+def test_a_calendar_that_is_too_large_says_so_and_leaves_the_others_alone(linked, monkeypatch):
+    monkeypatch.setattr(base, "MAX_PULL_SIZE", 1000)
+    for n in range(5):
+        linked.seed(f"Lesson {n}", day=n + 1)
+    linked.sql.insert("events", user_id=linked.client.user_id, title="Practice", start_time=days_ahead(1, "10:00"), end_time=days_ahead(1, "11:00"), source="calendar")
+    assert linked.sync()["status"] == "error" and linked.connection()["last_error"] == "This calendar holds more than Syllabix can keep."
+    count = "SELECT COUNT(*) FROM events WHERE user_id = %s AND is_deleted = 0"
+    assert linked.sql.scalar(count, linked.client.user_id) == 1
+    monkeypatch.setattr(base, "MAX_PULL_SIZE", 10_000)
+    assert linked.sync()["status"] == "ok" and linked.sql.scalar(count, linked.client.user_id) == 6
 
 
 def test_a_new_version_without_any_change_is_no_news(connect):

@@ -9,7 +9,7 @@ import json
 import math
 import re
 
-MAX_BYTES = 2 * 1024 * 1024             # parsed, a body can take 30 times its size in memory
+MAX_BYTES = 300_000                     # parsed, a body can take 60 times its size in memory, and twelve are read at the same time
 MAX_DEPTH = 32
 _UNSTORABLE = re.compile("[\0\ud800-\udfff]")      # NUL, and half an emoji (a text that was cut in its middle)
 

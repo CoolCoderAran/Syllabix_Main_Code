@@ -107,6 +107,11 @@ def assemblyai_api_key() -> str:
     return _text("ASSEMBLYAI_API_KEY")
 
 
+def web_threads() -> int:
+    """How many requests a process of the server handles at the same time (gunicorn.conf.py)."""
+    return _number("WEB_THREADS", 12, 1)
+
+
 def ai_timeout_seconds() -> float:
     return _number("AI_REQUEST_TIMEOUT_SECONDS", 25.0, 3.0)
 

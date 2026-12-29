@@ -7,6 +7,7 @@ from auth import require_auth
 from validator import validate_schedule
 import calendar_engine
 import planner
+import room
 import trust
 from revisions import RevisionRecorder, revive_events
 import db
@@ -50,7 +51,7 @@ def _request_boundary(value):
 
 
 def validate_event_input(data, *, user_tz=timezone.utc):
-    title = str(data.get("title", "")).strip()
+    title = str(data.get("title") or "").strip()
 
     if not title:
         return None, "Event title cannot be empty."
@@ -138,6 +139,7 @@ def validate_event_input(data, *, user_tz=timezone.utc):
 
 @calendar_bp.route("/feed", methods=["GET"])
 @require_auth
+@room.in_turn(room.TASKS, room.EVENTS)
 def get_feed(user_id):
     start_str = request.args.get("start")
     end_str = request.args.get("end")
@@ -352,6 +354,7 @@ RETURNING id""",
     )
 
     event_id = cursor.fetchone()["id"]
+    room.check_events(conn, user_id)
 
     # Outbound sync: mark for push in the SAME transaction, push after commit (non-blocking).
     queued = calendar_engine.after_local_change(conn, user_id, event_id, "create")
@@ -445,6 +448,8 @@ def update_calendar_event(user_id, event_id):
         ),
     )
 
+    room.check_events(conn, user_id)
+
     queued = calendar_engine.after_local_change(conn, user_id, event_id, "update")
     conn.commit()
     if queued:
@@ -505,6 +510,7 @@ def restore_calendar_event(user_id, event_id):
         return api_error("There is nothing to undo.", "NOTHING_TO_UNDO", 409)
     revive_events(conn, user_id, [event_id])
     conn.execute("UPDATE events SET is_deleted = 0, updated_at = CURRENT_TIMESTAMP WHERE id = %s AND user_id = %s", (event_id, user_id))
+    room.check_events(conn, user_id)
     queued = calendar_engine.after_local_change(conn, user_id, event_id, "update")
     conn.commit()
     if queued:
@@ -552,7 +558,7 @@ def apply_schedule(user_id):
     if len(ai.not_added_yet(conn, user_id, payload.get("message_id"), blocks)) < len(blocks):       # (the page sends all of them together)
         return api_error("That’s in your calendar already.", "ALREADY_ADDED", 409)
     recorder = RevisionRecorder(conn, user_id, "chat_apply", f"Syllabix AI added {count(len(sanitized), 'study block')}")
-    owned = planner.owned_ids(conn, user_id, {block["task_id"] for block in sanitized} - {None})
+    owned = planner.owned_ids(conn, user_id, {block["task_id"] for block in sanitized} - {None}, to_do=True)       # (what is done has no blocks ahead)
     created_ids = [row["id"] for row in db.each(
         conn,
         """INSERT INTO events (user_id, planner_task_id, title, category, start_time, end_time, source, is_sample)

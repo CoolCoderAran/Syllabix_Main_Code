@@ -9,10 +9,13 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 import db
+import focus_cockpit
 import intelligence
 import mcts_scheduler
+import pace
 import rebalance
 import scheduling_data
+import throttle
 
 
 def utc(dt):
@@ -222,6 +225,45 @@ def test_a_prerequisite_is_planned_even_if_the_list_is_too_long_for_it(make_user
     assert {t.id for t in tasks} == {*urgent, late, later} and next(t for t in tasks if t.id == urgent[0]).depends_on == (late,)
 
 
+@pytest.mark.parametrize("waits", [{"a1": "A", "a2": "A"}, {"a1": "B", "B": "A"}, {"a1": "B", "b1": "A"}, {"A": "a1"}], ids=str)
+def test_a_circle_through_a_task_and_its_own_steps_is_planned_all_the_same(waits, client):
+    """There is no such circle among the tasks as they are written down. So they were saved, never planned, and "didn't fit"."""
+    ids = {}
+    for title in ("A", "B", "a1", "a2", "b1", "b2"):
+        there = {"title": title, "due_date": soon(5), "estimated_minutes": 30, "parent_id": ids.get(title[0].upper())}
+        ids[title] = client.post("/planner/subtask/add" if title[0].islower() else "/planner/add", json=there).get_json()["task"]["id"]
+    for task, needed in waits.items():
+        assert client.post(f"/api/intelligence/tasks/{ids[task]}/dependencies", json={"depends_on": [ids[needed]]}).status_code == 200
+    plan = client.post("/api/intelligence/rebalance", json={"time_budget_ms": 250}).get_json()["options"][0]
+    assert {b["task_id"] for b in plan["blocks"]} == {ids[step] for step in ("a1", "a2", "b1", "b2")} and plan["unscheduled"] == []
+
+
+@pytest.mark.parametrize("shape", ["a chain", "steps below tasks in a row", "a wall of steps"])
+def test_what_waits_for_too_much_does_not_stop_the_server(shape, client, seed, sql, app):
+    """Everything that the most urgent tasks wait for came along, and each step of one task was compared with each step of the next. Six
+    tasks with a hundred steps each took ten seconds, with four hundred minutes. A chain of a thousand tasks couldn't be planned at all."""
+    uid = client.user_id
+    row = [seed.task(uid, f"Project {n}", due_date=None if n else soon(1)) for n in range({"a chain": 1500, "steps below tasks in a row": 4, "a wall of steps": 2}[shape])]
+    homework = [seed.task(uid, f"Homework {n}", due_date=soon(1)) for n in range(5)]
+    if shape != "a chain":
+        sql("INSERT INTO planner_tasks (user_id, parent_id, title) SELECT %s, p, 'Step ' || n FROM unnest(%s::int[]) p, generate_series(1, %s) n",
+            uid, row, 400 // len(row))
+    sql("INSERT INTO task_dependencies (user_id, task_id, depends_on_task_id) SELECT %s, a, b FROM unnest(%s::int[], %s::int[]) AS e(a, b)", uid, row[:-1], row[1:])
+    with app.app_context():
+        tasks = scheduling_data.load_inputs(db.get_db(), uid)[0]
+    here = {t.id for t in tasks}
+    assert len(here) == scheduling_data.MOST_AT_ONCE and here > set(homework)               # what waits for nothing isn't pushed out ...
+    assert all(set(t.depends_on) <= here for t in tasks)                                    # ... and nothing is here without what it waits for
+    last = {t["id"] for t in sql("SELECT id FROM planner_tasks WHERE id = %s OR parent_id = %s", row[-1], row[-1])}
+    assert here & last                                                                      # what can be started now
+    risk = client.get("/api/risk/summary")
+    assert risk.status_code == 200 and len(risk.get_data()) < 500_000
+    queue = client.get("/focus/cockpit").get_json()["queue"]                # a chain was too long for it as well, and so for the dashboard
+    assert len(queue) == focus_cockpit.QUEUE_SIZE and client.raw.get("/dashboard").status_code == 200
+    assert shape != "a chain" or [q["task_id"] for q in queue] == row[:-6:-1]
+    assert client.post("/api/intelligence/rebalance", json={"time_budget_ms": 250}).status_code == 200
+
+
 def test_the_dice_are_the_same_for_a_whole_day(same_dice, make_user, app):
     """Whoever presses Rebalance twice gets the same plan twice."""
     ada, ben, morning = make_user(), make_user(), datetime(2027, 1, 4, 9, tzinfo=timezone.utc)
@@ -370,3 +412,35 @@ def test_preferences_that_would_break_the_optimizer_are_refused_and_nothing_chan
     assert client.get("/api/intelligence/preferences").get_json()["preferences"] == before
     cleared = client.post("/api/intelligence/preferences", json={"semester_start_date": "", "work_days": [6, 5]}).get_json()["preferences"]
     assert cleared["semester_start_date"] is None and cleared["work_days"] == "5,6"
+
+
+# --------------------------------------------------------------------------- many at once
+def test_a_student_makes_three_plans_at_a_time_and_not_a_dozen(login, make_client, seed, monkeypatch):
+    """One visitor of the demo sent all runs that a minute allows at the same moment. In the next 40 seconds the others got 21 pages and 19 errors."""
+    student, other = make_client(), make_client()
+    for c in student, other:
+        seed.task(c.user_id, "Essay", due_date=soon(3), estimated_minutes=60)
+    all_in, go_on, real = threading.Barrier(5, timeout=20), threading.Event(), pace.plan
+
+    def slow(*args):
+        all_in.wait()
+        go_on.wait(20)
+        return real(*args)
+    monkeypatch.setattr(pace, "plan", slow)
+    said = []
+
+    def press(c, path="/api/intelligence/rebalance"):
+        said.append(c.post(path, json={"level": "low"}).status_code)
+    threads = [threading.Thread(target=press, args=(c,)) for c in (*(login(student.user_id) for _ in range(3)), other)]
+    for thread in threads:
+        thread.start()
+    all_in.wait()                                                           # three of one student and one of another are being made
+    refused = [student.post(path, json={"level": "low"}) for path in ("/api/intelligence/rebalance", "/api/rescue/propose", "/api/energy")]
+    go_on.set()
+    for thread in threads:
+        thread.join()
+    assert [(r.status_code, r.get_json()["code"], r.get_json()["error"]) for r in refused] == [
+        (429, "PLAN_RUNNING", "Another plan is still being made. Give it a moment.")] * 3
+    assert said == [200] * 4 and not throttle._plans
+    monkeypatch.setattr(pace, "plan", real)
+    assert student.post("/api/intelligence/rebalance", json={}).status_code == 200

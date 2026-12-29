@@ -22,6 +22,7 @@ from pydantic_core import from_json
 
 import config
 import engine_client
+import throttle
 
 log = logging.getLogger("syllabix.openai")
 
@@ -67,6 +68,15 @@ def get_client():
     if not is_configured():
         raise AIError("AI_NOT_CONFIGURED", NOT_CONFIGURED_MESSAGE, status=503)
     return openai.OpenAI(api_key=config.openai_api_key(), timeout=config.ai_timeout_seconds(), max_retries=1)
+
+
+@contextmanager
+def a_place():
+    """Around every question to an AI. Raises ``AIError('AI_BUSY')`` if too many are waiting for their answer already."""
+    with throttle.waiting() as may:
+        if not may:
+            raise AIError("AI_BUSY", "Syllabix AI is busy right now. Please try again in a moment.", 503, True)
+        yield
 
 
 def usage_dict(usage):
@@ -118,12 +128,13 @@ def parse_structured(messages, response_format, *, client=None, **kwargs):
     """
     client = client or get_client()
     try:
-        completion = client.chat.completions.parse(
-            model=config.openai_model(),
-            messages=messages,
-            response_format=response_format,
-            **kwargs,
-        )
+        with a_place():
+            completion = client.chat.completions.parse(
+                model=config.openai_model(),
+                messages=messages,
+                response_format=response_format,
+                **kwargs,
+            )
     except Exception as exc:  # noqa: BLE001 - mapped to a UI-safe error
         raise map_exception(exc) from exc
 
@@ -155,13 +166,14 @@ def chat_stream(client, text_field, **request):
     * ``"completion"``: at the end, the SDK's final completion with ``message.parsed``
 
     Errors are the SDK's own exceptions, whichever way the reply comes."""
-    events = _ask_gateway(client, text_field, request) if config.use_go_ai_stream() else None
-    if events is None:
-        with client.chat.completions.stream(**request) as stream:
-            yield _from_sdk(stream, text_field)
-    else:
-        with closing(events):
-            yield _from_gateway(events, request["response_format"])
+    with a_place():
+        events = _ask_gateway(client, text_field, request) if config.use_go_ai_stream() else None
+        if events is None:
+            with client.chat.completions.stream(**request) as stream:
+                yield _from_sdk(stream, text_field)
+        else:
+            with closing(events):
+                yield _from_gateway(events, request["response_format"])
 
 
 def partial_text(content, name):

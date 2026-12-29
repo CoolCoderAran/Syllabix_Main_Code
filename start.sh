@@ -9,6 +9,7 @@ if [ -f .env ] && [ -z "${ENV_FILE_READ:-}" ]; then     # what is set already co
     ENV_FILE_READ=1 exec python -m dotenv run --no-override -- "./$(basename "$0")"
 fi
 export FLASK_ENV="${FLASK_ENV:-production}" USE_GO_ENGINE="${USE_GO_ENGINE:-1}" GO_ENGINE_TIMEOUT_MS="${GO_ENGINE_TIMEOUT_MS:-400}"
+export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"         # with a heap for each thread, Python keeps 150 MB more after a few large files
 
 [ -n "${WEB_CONCURRENCY:-}" ] || unset WEB_CONCURRENCY  # Gunicorn reads it, too, and can't cope with a blank one
 

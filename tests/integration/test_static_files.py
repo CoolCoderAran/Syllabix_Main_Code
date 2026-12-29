@@ -29,10 +29,11 @@ def test_what_any_cache_may_keep_has_no_session_in_it(app, client):
     """"public" lets a proxy keep the whole answer for everybody, and there was the cookie of whoever had asked first."""
     with client.raw.session_transaction() as session:
         session.permanent = True
-    address = re.search(r'/static/hub\.css\?v=\w+', client.raw.get("/dashboard").get_data(as_text=True))[0]
-    for path in address, "/static/hub.css", "/static/not-there.css":
+    for path in f"/static/hub.css?v={static_files.version(app.static_folder, 'hub.css')}", "/static/hub.css":
         assert "Set-Cookie" not in client.raw.get(path).headers, path
-    assert "Expires" in client.raw.get("/dashboard").headers["Set-Cookie"]                                    # it still lasts from the last visit on
+    answer = client.raw.get("/static/not-there.css")
+    assert answer.status_code == 404 and answer.headers["Cache-Control"] == "no-store"
+    assert "Expires" in answer.headers["Set-Cookie"] and "Set-Cookie" not in client.raw.get("/dashboard").headers      # renewed once a day
 
 
 def test_every_other_address_is_asked_for_again(anon):

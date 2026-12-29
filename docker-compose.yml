@@ -25,6 +25,7 @@ services:
     stop_grace_period: 35s
     read_only: true
     tmpfs: [/tmp]
+    logging: { driver: local }      # the last 100 MB. What Docker does by default is to keep everything, until the disk is full
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 
@@ -36,6 +37,7 @@ services:
       POSTGRES_DB: syllabix
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Put POSTGRES_PASSWORD into .env}
     volumes: ["data:/var/lib/postgresql/data"]
+    logging: { driver: local }
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U syllabix -d syllabix"]
       interval: 5s

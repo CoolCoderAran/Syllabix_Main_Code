@@ -794,16 +794,14 @@
         e.preventDefault();
         var err = $("#icsError"), out = $("#icsResult"), btn = $("#icsSubmit"); err.hidden = true; out.hidden = true;
         var res;
-        if (icsMode === "file") {
-            var f = $("#icsFile").files[0]; if (!f) { err.textContent = "Choose an .ics file first."; err.hidden = false; return; }
-            var form = new FormData(); form.append("file", f);
-            btn.disabled = true; res = await api("POST", "/api/calendar/ics/import", form, true);
-        } else if (icsMode === "url") {
+        if (icsMode === "url") {
             var url = $("#icsUrl").value.trim(); if (!url) { err.textContent = "Paste the calendar link."; err.hidden = false; return; }
             btn.disabled = true; res = await api("POST", "/api/calendar/ics/import", { url: url, subscribe: $("#icsSubscribe").checked, name: $("#icsName").value.trim() });
         } else {
-            var text = $("#icsText").value.trim(); if (!text) { err.textContent = "Paste the calendar text first."; err.hidden = false; return; }
-            btn.disabled = true; res = await api("POST", "/api/calendar/ics/import", { text: text });
+            var f = $("#icsFile").files[0], text = $("#icsText").value.trim();
+            if (icsMode === "file" ? !f : !text) { err.textContent = icsMode === "file" ? "Choose an .ics file first." : "Paste the calendar text first."; err.hidden = false; return; }
+            var form = new FormData(); form.append("file", icsMode === "file" ? f : new File([text], "Pasted calendar.ics"));       // JSON may not be that long
+            btn.disabled = true; res = await api("POST", "/api/calendar/ics/import", form, true);
         }
         btn.disabled = false;
         if (!res.ok) { err.textContent = res.data.error || "Couldn’t import that calendar."; err.hidden = false; return; }

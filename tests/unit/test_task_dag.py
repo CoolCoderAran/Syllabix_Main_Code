@@ -33,6 +33,7 @@ def test_a_task_that_waits_for_itself_or_for_nothing_we_know_is_refused():
 
 def test_independent_nodes_and_empty_graphs_are_fine():
     assert validate_dag([], []) == []
+    assert validate_dag([30, 4, 2, 10], [(4, 30)]) == [10, 2, 30, 4]            # in the order of their texts, whoever is next
     assert sorted(validate_dag(["x", "y"], [])) == ["x", "y"]
 
 

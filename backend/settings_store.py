@@ -8,15 +8,16 @@ Most of them are kept in ``users.preferences`` (JSONB). ``stored`` names the tab
 The browser never decides what is valid: every value goes through ``_coerce``.
 """
 
+import contextlib
 import csv
 import io
 import json
 import re
+from collections.abc import Generator
 from datetime import date, datetime, timezone
 
-from flask import Blueprint, Response, current_app, g, jsonify, request, session
+from flask import Blueprint, Response, current_app, g, jsonify, request, session, stream_with_context
 from psycopg.errors import UniqueViolation
-from werkzeug.security import check_password_hash, generate_password_hash
 
 import achievements
 import db
@@ -29,6 +30,7 @@ import throttle
 import voice
 from api import api_error, json_body
 from auth import check_again, get_authenticated_user_id, is_guest, require_auth
+from passwords import check_password_hash, generate_password_hash
 from timezones import minutes_of_day, parse_day, user_zone, utc_iso, zone
 from validator import email_is_plausible
 
@@ -830,6 +832,7 @@ def revoke_other_sessions(user_id):
 # ---------------------------------------------------------------------------
 
 def _clear_completed_tasks(conn, user_id):
+    db.lock_user_schedule(conn, user_id)
     return conn.execute(
         "DELETE FROM planner_tasks WHERE user_id = %s AND archived_at IS NULL AND (completed = 1 OR is_deleted = 1)",
         (user_id,),
@@ -894,6 +897,7 @@ def delete_account(user_id):
     email = (row["email"] or "").strip().lower()
 
     # All user-owned tables reference users(id) ON DELETE CASCADE.
+    db.lock_user_schedule(conn, user_id)                # what other tabs are doing is finished first, or one of us would get an error
     if email:
         conn.execute("DELETE FROM newsletter_subscribers WHERE lower(email) = %s", (email,))
     conn.execute("DELETE FROM users WHERE id = %s", (user_id,))
@@ -918,8 +922,12 @@ def _csv_safe(value):
     return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
 
 
-def _rows(conn, sql, params):
-    return [dict(row) for row in conn.execute(sql, params).fetchall()]
+def _rows(sql, params):
+    """A few at a time: somebody who has imported many calendars has more than fits into the memory of a small server. This runs while the
+    answer is sent. The connection of the view is somebody else's by then."""
+    with db.get_db().cursor(name="export") as cursor:
+        cursor.itersize = 100
+        yield from cursor.execute(sql, params)
 
 
 def _collect_export(conn, user_id):
@@ -934,7 +942,6 @@ def _collect_export(conn, user_id):
         "settings": {key: settings[key] for key in RESTORABLE},
         "notepad": conn.execute("SELECT focus_notes FROM users WHERE id = %s", (user_id,)).fetchone()["focus_notes"] or "",
         "tasks": _rows(
-            conn,
             """SELECT t.id, t.parent_id, t.title, t.subject, t.priority, t.due_date, t.due_time, t.recurrence,
                       t.estimated_minutes, t.completed, t.completed_at, t.archived_at, t.notes, t.created_at,
                       ARRAY(SELECT d.depends_on_task_id FROM task_dependencies d WHERE d.task_id = t.id ORDER BY 1) AS waits_for
@@ -942,26 +949,22 @@ def _collect_export(conn, user_id):
             (user_id,),
         ),
         "rules": _rows(
-            conn,
             """SELECT name, kind, source_nl AS written_as, lisp_code AS code, is_active, created_at
                  FROM symbolic_rules WHERE user_id = %s ORDER BY id""",
             (user_id,),
         ),
         "chats": _rows(
-            conn,
             """SELECT t.id AS conversation, t.title, m.created_at, m.role AS said_by, m.content AS text
                  FROM chat_messages m JOIN chat_threads t ON t.id = m.thread_id
                 WHERE m.user_id = %s ORDER BY t.id, m.id""",
             (user_id,),
         ),
         "reviews": _rows(
-            conn,
             """SELECT t.title AS task_title, s.reps AS reviews_done, s.last_reviewed_at, s.next_review_at
                  FROM fsrs_states s JOIN planner_tasks t ON t.id = s.task_id WHERE s.user_id = %s AND t.is_deleted = 0 ORDER BY s.id""",
             (user_id,),
         ),
         "focus_sessions": _rows(
-            conn,
             """SELECT fs.id, fs.mode, fs.status, fs.started_at, fs.completed_at,
                       fs.duration_minutes, fs.outcome, fs.note, pt.title AS task_title
                  FROM focus_sessions fs
@@ -970,76 +973,96 @@ def _collect_export(conn, user_id):
             (user_id,),
         ),
         "events": _rows(
-            conn,
             """SELECT id, title, description, location, category, start_time, end_time,
                       is_all_day, source
                  FROM events WHERE user_id = %s AND is_deleted = 0 ORDER BY id""",
             (user_id,),
         ),
         "achievements": _rows(
-            conn,
             """SELECT a.title, a.description, ua.earned_at
                  FROM user_achievements ua JOIN achievements a ON a.id = ua.achievement_id
                 WHERE ua.user_id = %s ORDER BY ua.earned_at""",
             (user_id,),
         ),
         "feedback": _rows(
-            conn, "SELECT created_at, kind, message, route FROM user_feedback WHERE user_id = %s ORDER BY id", (user_id,)),
+            "SELECT created_at, kind, message, route FROM user_feedback WHERE user_id = %s ORDER BY id", (user_id,)),
         "notifications": _rows(
-            conn, "SELECT created_at, title, body, read_at FROM notifications WHERE user_id = %s ORDER BY id", (user_id,)),
+            "SELECT created_at, title, body, read_at FROM notifications WHERE user_id = %s ORDER BY id", (user_id,)),
         "devices": _rows(
-            conn, "SELECT name, created_at AS turned_on, last_ok_at AS last_notification FROM push_devices WHERE user_id = %s ORDER BY id", (user_id,)),
+            "SELECT name, created_at AS turned_on, last_ok_at AS last_notification FROM push_devices WHERE user_id = %s ORDER BY id", (user_id,)),
     }
 
 
-def _csv_section(writer, title, columns, rows):
-    writer.writerow([title])
-    writer.writerow(columns)
-    for row in rows:
-        writer.writerow([_csv_safe(row.get(column)) for column in columns])
-    writer.writerow([])
+CSV_SECTIONS = (
+    ("TASKS", "tasks", ("id", "parent_id", "title", "subject", "priority", "due_date", "due_time", "recurrence", "estimated_minutes", "completed",
+                        "completed_at", "archived_at", "waits_for", "notes", "created_at")),
+    ("FOCUS SESSIONS (UTC)", "focus_sessions", ("id", "mode", "status", "started_at", "completed_at", "duration_minutes", "outcome", "task_title", "note")),
+    ("CALENDAR EVENTS (UTC)", "events", ("id", "title", "description", "location", "category", "start_time", "end_time", "is_all_day", "source")),
+    ("MEMORY REVIEWS (UTC)", "reviews", ("task_title", "reviews_done", "last_reviewed_at", "next_review_at")),
+    ("SCHEDULING RULES", "rules", ("name", "kind", "written_as", "code", "is_active", "created_at")),
+    ("SYLLABIX AI CHATS (UTC)", "chats", ("conversation", "title", "created_at", "said_by", "text")),
+    ("NOTEPAD", "notepad", ("text",)),
+    ("ACHIEVEMENTS", "achievements", ("title", "description", "earned_at")),
+    ("FEEDBACK (UTC)", "feedback", ("created_at", "kind", "message", "route")),
+    ("NOTIFICATIONS (UTC)", "notifications", ("created_at", "title", "body", "read_at")),
+    ("DEVICES WITH NOTIFICATIONS (UTC)", "devices", ("name", "turned_on", "last_notification")),
+)
+
+
+def _as_csv(export):
+    def line(cells):
+        buffer = io.StringIO()
+        csv.writer(buffer).writerow(cells)
+        return buffer.getvalue()
+    export["notepad"] = [{"text": export["notepad"]}] if export["notepad"] else []
+    for title, name, columns in CSV_SECTIONS:
+        yield line([title]) + line(columns)
+        for row in export[name]:
+            yield line(_csv_safe(row.get(column)) for column in columns)
+        yield line([])
+
+
+def _as_json(export):
+    """The same as ``json.dumps(export, indent=2)``, row by row."""
+    def written(value, deep):
+        return json.dumps(value, indent=2, default=str).replace("\n", "\n" + "  " * deep)
+    before = "{"
+    for name, value in export.items():
+        yield f"{before}\n  {json.dumps(name)}: "
+        if isinstance(value, Generator):
+            start = "["
+            for row in value:
+                yield f"{start}\n    {written(row, 2)}"
+                start = ","
+            yield "[]" if start == "[" else "\n  ]"
+        else:
+            yield written(value, 1)
+        before = ","
+    yield "\n}"
+
+
+def _in_larger_pieces(pieces):
+    kept, size = [], 0
+    for piece in pieces:
+        kept.append(piece)
+        size += len(piece)
+        if size > 50_000:
+            yield "".join(kept)
+            kept, size = [], 0
+    yield "".join(kept)
 
 
 @settings_bp.route("/settings/export", methods=["GET"])
 @require_auth
 def export_data(user_id):
-    conn = db.get_db()
-    export = _collect_export(conn, user_id)
+    conn, kind = db.get_db(), "json" if request.args.get("format", "").lower() == "json" else "csv"
     stamp = datetime.now(user_zone(conn, user_id)).strftime("%Y%m%d")
-
-    if request.args.get("format", "csv").lower() == "json":
-        return Response(
-            json.dumps(export, indent=2, default=str),
-            mimetype="application/json",
-            headers={"Content-Disposition": f"attachment; filename=syllabix-export-{stamp}.json"},
-        )
-
-    buffer = io.StringIO()
-    writer = csv.writer(buffer)
-    _csv_section(writer, "TASKS",
-                 ["id", "parent_id", "title", "subject", "priority", "due_date", "due_time", "recurrence",
-                  "estimated_minutes", "completed", "completed_at", "archived_at", "waits_for", "notes", "created_at"],
-                 export["tasks"])
-    _csv_section(writer, "FOCUS SESSIONS (UTC)",
-                 ["id", "mode", "status", "started_at", "completed_at",
-                  "duration_minutes", "outcome", "task_title", "note"],
-                 export["focus_sessions"])
-    _csv_section(writer, "CALENDAR EVENTS (UTC)",
-                 ["id", "title", "description", "location", "category",
-                  "start_time", "end_time", "is_all_day", "source"],
-                 export["events"])
-    _csv_section(writer, "MEMORY REVIEWS (UTC)", ["task_title", "reviews_done", "last_reviewed_at", "next_review_at"], export["reviews"])
-    _csv_section(writer, "SCHEDULING RULES", ["name", "kind", "written_as", "code", "is_active", "created_at"], export["rules"])
-    _csv_section(writer, "SYLLABIX AI CHATS (UTC)", ["conversation", "title", "created_at", "said_by", "text"], export["chats"])
-    _csv_section(writer, "NOTEPAD", ["text"], [{"text": export["notepad"]}] if export["notepad"] else [])
-    _csv_section(writer, "ACHIEVEMENTS", ["title", "description", "earned_at"],
-                 export["achievements"])
-    _csv_section(writer, "FEEDBACK (UTC)", ["created_at", "kind", "message", "route"], export["feedback"])
-    _csv_section(writer, "NOTIFICATIONS (UTC)", ["created_at", "title", "body", "read_at"], export["notifications"])
-    _csv_section(writer, "DEVICES WITH NOTIFICATIONS (UTC)", ["name", "turned_on", "last_notification"], export["devices"])
-
-    return Response(
-        buffer.getvalue(),
-        mimetype="text/csv",
-        headers={"Content-Disposition": f"attachment; filename=syllabix-export-{stamp}.csv"},
-    )
+    with contextlib.ExitStack() as place:
+        if not place.enter_context(throttle.waiting()):             # for a browser with a bad connection
+            throttle.busy()
+        export = _collect_export(conn, user_id)
+        response = Response(stream_with_context(_in_larger_pieces(_as_json(export) if kind == "json" else _as_csv(export))),
+                            mimetype="application/json" if kind == "json" else "text/csv",
+                            headers={"Content-Disposition": f"attachment; filename=syllabix-export-{stamp}.{kind}"})
+        response.call_on_close(place.pop_all().close)
+        return response
