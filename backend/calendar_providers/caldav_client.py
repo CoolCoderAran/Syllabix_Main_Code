@@ -11,9 +11,11 @@ Security
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urljoin
 
 import defusedxml.ElementTree as SafeET
+from urllib3.exceptions import LocationParseError
+from urllib3.util import parse_url
 
 import config
 
@@ -24,9 +26,15 @@ MAX_REDIRECTS = 5
 XML_HEADERS = {"Content-Type": "application/xml; charset=utf-8"}
 
 
-def _host_allowed(url: str) -> bool:
-    host = (urlsplit(url).hostname or "").lower()
-    return host == "icloud.com" or host.endswith(".icloud.com") or host in config.apple_caldav_hosts()
+def _may_have_the_password(url: str) -> bool:
+    """https at iCloud, or a server from the settings. Read by the same parser that sends the request: others see iCloud in
+    ``https://evil.example\\@icloud.com/``."""
+    try:
+        at = parse_url(url)
+    except LocationParseError:
+        return False
+    host = (at.host or "").lower()
+    return host in config.apple_caldav_hosts() or at.scheme == "https" and (host == "icloud.com" or host.endswith(".icloud.com"))
 
 
 def _ts(dt: datetime) -> str:
@@ -40,17 +48,24 @@ class CalDAVClient:
 
     # -- transport ------------------------------------------------------------
     def _request(self, method, url, *, body=None, headers=None):
-        current = urljoin(self.root, url)
+        current = self._join(self.root, url)
         for _ in range(MAX_REDIRECTS + 1):
-            if not _host_allowed(current):
+            if not _may_have_the_password(current):
                 raise ProviderError("Apple returned an unexpected server address; refusing to continue.", "bad_host")
             resp = guarded(lambda: http.request(method, current, data=body, headers=headers or {},
                                                 auth=self._auth, allow_redirects=False))
             if resp.status_code in (301, 302, 307, 308):
-                current = urljoin(current, resp.headers.get("Location", ""))
+                current = self._join(current, resp.headers.get("Location", ""))
                 continue
             return self._classify(resp)
         raise ProviderError("Apple redirected too many times.", "bad_host")
+
+    @staticmethod
+    def _join(base, url):
+        try:
+            return urljoin(base, url)
+        except ValueError:                  # "https://[icloud.com/"
+            return ""
 
     @staticmethod
     def _classify(resp):

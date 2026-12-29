@@ -24,12 +24,14 @@ from urllib.parse import urlsplit
 
 import config
 from lisp_engine import ENGINE_VERSION
+from lisp_engine.rules import SOFT_CAP
 
 logger = logging.getLogger("syllabix.engine_client")
 SEARCH_SHARE = 0.6         # of the timeout; the rest is for the way there and back
 MAX_SEARCH_MS = 10_000     # the sidecar accepts no more
 PAUSE_SECONDS = 5.0        # after a failure, don't make every request wait for the next one
 SILENCE_SECONDS = 30.0     # a stream has an event every five seconds, or its sidecar is dead
+MAX_REPLY_BYTES = 16 * 1024 * 1024
 _local = threading.local()
 _paused_until = 0.0
 
@@ -38,13 +40,30 @@ _paused_until = 0.0
 # Transport
 # ---------------------------------------------------------------------------
 
+class _Socket(socket.socket):
+    """With a ``deadline``, all that is read has to be there by then. (A timeout by itself only counts from one byte to the next.)"""
+    deadline = None
+
+    def recv_into(self, *args):
+        if self.deadline is not None:
+            self.settimeout(max(0.001, self.deadline - monotonic()))
+        return super().recv_into(*args)
+
+
+class _Connection(HTTPConnection):
+    def connect(self):
+        super().connect()
+        self.sock = _Socket(fileno=self.sock.detach())
+        self.sock.settimeout(self.timeout)
+
+
 class _UnixConnection(HTTPConnection):
     def __init__(self, path, timeout):
         super().__init__("localhost", timeout=timeout)
         self.path = path
 
     def connect(self):
-        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock = _Socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.sock.settimeout(self.timeout)
         self.sock.connect(self.path)
 
@@ -53,7 +72,7 @@ def _open(url, timeout):
     parts = urlsplit(url)
     if parts.scheme == "unix":
         return _UnixConnection(parts.path, timeout)
-    return HTTPConnection(parts.hostname, parts.port or 80, timeout=timeout)
+    return _Connection(parts.hostname, parts.port or 80, timeout=timeout)
 
 
 def _exchange(url, path, body, headers, deadline):
@@ -65,12 +84,15 @@ def _exchange(url, path, body, headers, deadline):
     while True:
         conn = kept or _open(url, max(0.001, deadline - monotonic()))
         try:
-            if conn.sock is not None:
-                conn.sock.settimeout(max(0.001, deadline - monotonic()))
-            conn.request("POST", path, body, headers)
+            if conn.sock is None:
+                conn.connect()
             conn.sock.settimeout(max(0.001, deadline - monotonic()))
+            conn.sock.deadline = deadline
+            conn.request("POST", path, body, headers)
             response = conn.getresponse()
-            data = response.read()
+            data = response.read(MAX_REPLY_BYTES + 1)
+            if len(data) > MAX_REPLY_BYTES:
+                raise ValueError("the answer is too long")
         except BaseException as exc:
             conn.close()
             _local.connection = None
@@ -90,6 +112,10 @@ def _target():
     return config.go_engine_url(), headers
 
 
+def _no_number(name):
+    raise ValueError(f"{name} in the answer")
+
+
 def _post(path, payload):
     """The sidecar's reply as a dict, or None (logged) when there is none to rely on."""
     global _paused_until
@@ -99,7 +125,7 @@ def _post(path, payload):
         url, headers = _target()
         body = json.dumps(payload, allow_nan=False, separators=(",", ":"))
         status, data = _exchange(url, path, body, headers, monotonic() + config.go_engine_timeout_ms() / 1000)
-        reply = json.loads(data)
+        reply = json.loads(data, parse_constant=_no_number)
         if status != 200:
             logger.warning("Go engine refused %s (%s %s); using Python", path, status, reply["error"]["message"][:300])
             return None
@@ -118,8 +144,10 @@ def state() -> str:
         return "off"
     conn = _open(config.go_engine_url(), 0.25)
     try:
+        conn.connect()
+        conn.sock.deadline = monotonic() + 0.25
         conn.request("GET", "/healthz")
-        reply = json.loads(conn.getresponse().read())
+        reply = json.loads(conn.getresponse().read(MAX_REPLY_BYTES))
         return "up" if reply["status"] == "ok" and reply["lisp_engine"] == ENGINE_VERSION else "down"
     except (OSError, HTTPException, ValueError, KeyError, TypeError):
         return "down"
@@ -264,6 +292,8 @@ def accept(problem, reply):
         return None
     try:
         solved = []
+        if [plan["profile"] for plan in reply["plans"]] != list(problem.cfg.profiles):
+            raise ValueError("not the plans that were asked for")
         for plan in reply["plans"]:
             state = problem.rebuild(plan["blocks"])
             answers = _Answers(problem.policy, reply["rules"], plan, state) if problem.policy else None
@@ -300,6 +330,13 @@ def rescue(problem, existing, sustainable_minutes):
 # Rules
 # ---------------------------------------------------------------------------
 
+def _makes_sense(finding, place, slots):
+    """Is this what a rule makes of a task, ``place`` = (task, rule)?"""
+    error, numbers = finding.get("error", {"message": ""}), [finding[name] for name in ("min", "max")]
+    return ((finding["task"], finding["rule"]) == place and isinstance(error["message"], str) and type(finding["blocked"]) is int
+            and 0 <= finding["blocked"] <= slots and all(type(x) in (int, float) and abs(x) <= SOFT_CAP for x in numbers))
+
+
 @_or_python
 def check_rules(bindings, tasks, values, events, horizon_days, limit):
     """Every rule against every task at every slot. ``values`` holds the rule inputs of each slot (their
@@ -307,7 +344,7 @@ def check_rules(bindings, tasks, values, events, horizon_days, limit):
     if not config.use_go_engine() or not tasks or not values:
         return None
     _task, _slot, _state, _prev, prefs, now, profile = values[0]
-    return _post("/v1/lisp/evaluate", {
+    reply = _post("/v1/lisp/evaluate", {
         "rules": [b.rule.source for b in bindings],
         "tasks": [{"id": t.id, "title": t.title, "course": t.course, "priority": t.priority, "difficulty": t.difficulty,
                    "duration": t.duration, "deadline": t.deadline, "estimate": t.estimate or 0, "depends_on": t.deps}
@@ -319,3 +356,10 @@ def check_rules(bindings, tasks, values, events, horizon_days, limit):
                   "peak_end": prefs.peak_end, "max_daily_minutes": prefs.max_daily, "block_minutes": prefs.block_minutes},
         "now": now.abs, "profile": _profile(profile), "horizon_days": horizon_days, "max_evaluations": limit,
     })
+    if reply is None:
+        return None
+    findings = reply["findings"]
+    if len(findings) != len(tasks) * len(bindings) or not all(
+            _makes_sense(x, divmod(n, len(bindings)), len(values)) for n, x in enumerate(findings)) or type(reply["evaluations"]) is not int:
+        raise ValueError("the findings make no sense")
+    return reply

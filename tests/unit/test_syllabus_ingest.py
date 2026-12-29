@@ -136,6 +136,14 @@ def test_a_small_hostile_pdf_is_refused_soon(data, seconds, why, monkeypatch, ca
     assert f"Unreadable PDF: {why}" in caplog.text
 
 
+def test_a_broken_pdf_does_not_fill_the_log(caplog):
+    """The library said something about every part of it: 150,000 lines for a file of 1.6 MB."""
+    draws_itself = make_pdf(content=b"/X Do " * 5_000).replace(b"/Filter /FlateDecode", b"/Type /XObject /Subtype /Form /Resources << /XObject << /X 4 0 R >> >> /Filter /FlateDecode")
+    with pytest.raises(syllabus_ingest.IngestInputError):
+        syllabus_ingest.extract_pdf_text(draws_itself.replace(b"/Resources << /Font", b"/Resources << /XObject << /X 4 0 R >> /Font"))
+    assert len(caplog.records) <= 2
+
+
 def test_a_damaged_pdf_is_read_or_refused_never_a_crash():
     good, rng, read = make_pdf(["Problem Set 1 due Friday"] * 20), random.Random(5), 0
     for _ in range(300):

@@ -30,6 +30,7 @@ from task_dag import break_cycles, validate_dag
 from timezones import count, parse_day, plausible
 
 log = logging.getLogger("syllabix.ingest")
+logging.getLogger("pypdf").setLevel(logging.CRITICAL)        # it has something to say about every part of a broken PDF. What comes of it, we say ourselves
 
 MAX_SOURCE_CHARS = 60_000
 MAX_PDF_BYTES = 10 * 1024 * 1024

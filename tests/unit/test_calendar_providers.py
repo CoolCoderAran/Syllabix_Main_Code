@@ -18,6 +18,7 @@ import calendar_engine as eng
 import calendar_providers
 import secret_box
 from calendar_providers import apple, google, ics, microsoft
+from calendar_providers.caldav_client import CalDAVClient
 from calendar_providers.base import Connection, ProviderError, Window, http
 from support.calendar_fakes import multistatus, prop, vcal, vevent
 from support.fakes import FakeResp
@@ -191,6 +192,32 @@ def test_every_answer_of_a_calendar_server_has_a_meaning(push, name, answer, cod
     assert error.code == code and (error.needs_reauth, error.retryable) == then and error.message
     if "Bad start" in error.message:
         assert "[redacted]" in error.message                                        # what the server says is shown, but not our key
+
+
+@pytest.mark.parametrize("url, goes_there", [
+    ("https://p42-caldav.icloud.com/1/", True), ("/1/", True), ("https://ICLOUD.com/", True), ("http://dav.school.example:5232/", True),
+    ("http://p42-caldav.icloud.com/", False),               # everybody on the way could read the password
+    ("https://evil.example\\@p42.icloud.com/", False),      # our check saw iCloud, and requests went to evil.example
+    ("https://evil.example/", False), ("https://icloud.com.evil.example/", False), ("https://icloud.com@evil.example/", False), ("//evil.example/", False),
+    ("https://[p42.icloud.com/", False), ("file:///etc/passwd", False),
+])
+def test_the_apple_password_only_goes_to_apple(monkeypatch, url, goes_there):
+    """Wherever its servers lead, with a redirect or in an answer."""
+    monkeypatch.setenv("APPLE_CALDAV_ALLOW_HOSTS", "dav.school.example")
+    asked = []
+
+    def server(_method, url, auth=None, **_kw):
+        asked.append(auth)
+        return FakeResp(302, headers={"Location": wanted}) if len(asked) == 1 else FakeResp(200, content=b"BEGIN:VCALENDAR")
+    monkeypatch.setattr(http, "request", server)
+    client, wanted = CalDAVClient("ada@icloud.com", "abcd-efgh-ijkl-mnop"), url
+    if goes_there:
+        client.get("https://caldav.icloud.com/")
+        assert len(asked) == 2 and all(asked)
+    else:
+        with pytest.raises(ProviderError) as info:
+            client.get("https://caldav.icloud.com/")
+        assert info.value.code == "bad_host" and len(asked) == 1
 
 
 def test_an_event_that_is_gone_already_is_as_good_as_deleted(monkeypatch):

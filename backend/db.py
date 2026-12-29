@@ -21,6 +21,28 @@ WAIT_WHILE_DOWN = 0.5           # the same once a wait was in vain: a page that 
 RECONNECT_SECONDS = 10.0        # the pool tries that long, less and less often; after that every request makes it try again
 
 
+class _Cursor(psycopg.Cursor):
+    """Its errors don't repeat the row that a constraint has refused, or the value: errors go to the log, and there may be somebody's address
+    and password hash in it, or what a student has written. (``exc.diag`` still has all of it.)"""
+    def execute(self, *args, **kw):
+        with _errors_in_short():
+            return super().execute(*args, **kw)
+
+    def executemany(self, *args, **kw):
+        with _errors_in_short():
+            return super().executemany(*args, **kw)
+
+
+@contextlib.contextmanager
+def _errors_in_short():
+    try:
+        yield
+    except psycopg.Error as exc:
+        if exc.diag.message_primary:
+            exc.args = (exc.diag.message_primary,)
+        raise
+
+
 class _Pool(ConnectionPool):
     """Without a database, the first request waits a moment and the others hardly at all. They would keep all threads busy
     otherwise, also those for pages and files that need no database."""
@@ -73,7 +95,7 @@ def init_pool(*, min_size: int = 1, max_size: int | None = None) -> ConnectionPo
                 conninfo=config.database_url(),
                 min_size=min_size,
                 max_size=max_size,
-                kwargs={"row_factory": dict_row, "connect_timeout": 5},
+                kwargs={"row_factory": dict_row, "cursor_factory": _Cursor, "connect_timeout": 5},
                 check=_check_connection,
                 timeout=WAIT_SECONDS,
                 reconnect_timeout=RECONNECT_SECONDS,
