@@ -388,6 +388,7 @@ def keep_guests_in_the_demo():
 
 
 FOR_EVERYBODY = {"home", "about", "privacy", "terms"}
+WITH_ALPINE = {"home", "about", "login", "signup", "forgot_password", "reset_password"}         # it makes code out of attributes
 
 
 @app.after_request
@@ -397,10 +398,9 @@ def add_security_headers(response):
     if request.endpoint == "reset_password":            # the address of this page is a key to the account
         response.headers["Referrer-Policy"] = "no-referrer"
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-    response.headers.setdefault(
-        "Content-Security-Policy",
-        "script-src 'self' 'unsafe-eval'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'",         # (eval: Alpine, on the public pages)
-    )
+    scripts = "'self' 'unsafe-eval'" if request.endpoint in WITH_ALPINE else "'self'"
+    response.headers.setdefault("Content-Security-Policy",
+                                f"script-src {scripts}; frame-ancestors 'none'; object-src 'none'; base-uri 'self'")
     if config.is_production():
         response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
     # A browser keeps a page for its Back button as it was last. On a shared computer the next student would find the tasks of whoever

@@ -34,6 +34,7 @@ from psycopg import errors as pg_errors
 import config
 import db
 import secret_box
+import throttle
 from calendar_providers import PROVIDER_LABELS, get_provider, google
 from calendar_providers import ics as ics_module
 from calendar_providers.base import (Connection, ProviderError, RemoteConflict, RemoteEvent,
@@ -721,8 +722,8 @@ _background = threading.BoundedSemaphore(BACKGROUND_SYNCS)
 
 
 class AlreadySyncing(ProviderError):
-    def __init__(self):
-        super().__init__("Your calendars are syncing already. Give it a moment.", "busy")
+    def __init__(self, message="Your calendars are syncing already. Give it a moment."):
+        super().__init__(message, "busy")
 
 
 @contextlib.contextmanager
@@ -734,7 +735,10 @@ def syncing(user_id):
             raise AlreadySyncing
         _waiting_students.add(user_id)
     try:
-        yield
+        with throttle.waiting() as may:
+            if not may:
+                raise AlreadySyncing("Many calendars are syncing right now. Give it a moment.")
+            yield
     finally:
         with _state_lock:
             _waiting_students.discard(user_id)

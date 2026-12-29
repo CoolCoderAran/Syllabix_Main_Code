@@ -23,7 +23,9 @@ from pathlib import Path
 
 import pytest
 
+import db
 import email_service
+import password_reset
 import safe_json
 from support.fakes import completion
 
@@ -540,9 +542,20 @@ def test_security_headers_on_every_response(client, path):
     r = client.raw.get(path)
     assert r.headers["X-Content-Type-Options"] == "nosniff" and r.headers["X-Frame-Options"] == "DENY"
     rules = r.headers["Content-Security-Policy"].split("; ")
-    assert "frame-ancestors 'none'" in rules and "script-src 'self' 'unsafe-eval'" in rules           # (Alpine on the public pages needs the second)
+    assert "frame-ancestors 'none'" in rules and any(rule.startswith("script-src 'self'") for rule in rules)
     assert r.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
     assert "Strict-Transport-Security" not in r.headers                                      # http://localhost must keep working
+
+
+def test_only_the_pages_with_alpine_may_turn_text_into_code(client, anon, sql):
+    """Alpine makes code out of attributes. So planted markup that loads our own copy of it could run anything, on every page that allows this."""
+    with db.get_pool().connection() as conn:
+        reset = "/reset-password/" + password_reset.issue(conn, sql.scalar("SELECT email FROM users WHERE id = %s", client.user_id))
+    before_login = ["/", "/about", "/login", "/signup", "/forgot-password", reset]
+    answers = {path: anon.get(path) for path in [*before_login, "/privacy", "/terms", "/no-such-page"]}
+    answers |= {path: client.raw.get(path) for path in ("/dashboard", "/planner", "/calendar", "/ai", "/study", "/insights/rules", "/settings", "/docs", "/weekly-reset", "/api/settings")}
+    assert {path for path, r in answers.items() if "'unsafe-eval'" in r.headers["Content-Security-Policy"]} == set(before_login)
+    assert {path for path, r in answers.items() if "x-data" in r.get_data(as_text=True)} == set(before_login)
 
 
 @pytest.mark.parametrize("path", ["/dashboard", "/planner", "/settings", "/docs", "/privacy", "/planner/view", "/api/settings", "/no-such-page"])

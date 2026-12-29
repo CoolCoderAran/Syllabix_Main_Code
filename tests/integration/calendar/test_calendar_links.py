@@ -10,6 +10,7 @@ import requests
 from flask import g
 
 import calendar_engine as engine
+import throttle
 from calendar_providers import base, ics
 from calendar_providers.base import ProviderError, PullResult
 from calendar_providers.public_http import PublicAdapter
@@ -179,6 +180,27 @@ def test_a_second_manual_sync_waits_for_nobody(client, login, follow, monkeypatc
     monkeypatch.setattr(ics.IcsProvider, "pull", slow)
     assert client.post("/api/calendar/sync").status_code == 200 and answering.is_set()
     assert statuses == [(409, "SYNC_RUNNING")] * 3
+
+
+def test_some_threads_are_left_while_many_calendars_are_slow(client, make_client, follow, monkeypatch):
+    """A dozen students with a link to a slow server could keep all threads busy for 25 seconds."""
+    monkeypatch.setattr(throttle, "_places", threading.BoundedSemaphore(1))
+    follow(1)
+    other, said = make_client(), []
+
+    def meanwhile():
+        for r in other.post("/api/calendar/sync"), other.post("/api/calendar/ics/import", json={"url": "https://x.example/a.ics"}):
+            said.append((r.status_code, r.get_json()["error"]))
+
+    def slow(self, conn, window):
+        thread = threading.Thread(target=meanwhile)                 # (in this one, they would be taken for the same student)
+        thread.start()
+        thread.join()
+        return PullResult(events=[], full=False)
+    monkeypatch.setattr(ics.IcsProvider, "pull", slow)
+    assert client.post("/api/calendar/sync").status_code == 200
+    assert said == [(409, "Many calendars are syncing right now. Give it a moment."), (400, "Many calendars are syncing right now. Give it a moment.")]
+    assert other.post("/api/calendar/sync").status_code == 200
     monkeypatch.setattr(ics.IcsProvider, "pull", lambda self, conn, window: PullResult(events=[], full=False))
     assert client.post("/api/calendar/sync").status_code == 200            # and the turn is given back
 

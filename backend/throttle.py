@@ -24,10 +24,12 @@ If that number is wrong, the log says so (``_check_proxies``).
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import ipaddress
 import logging
 import random
+import threading
 from datetime import datetime, timedelta, timezone
 
 from flask import current_app, request
@@ -193,6 +195,23 @@ def quota_error(what: str, user_id: int, per_minute: int, per_day: int):
     if wait < 120:
         return f"Too many {what} in a short period. Please wait a moment and try again."
     return f"You’ve asked for a lot of {what} today. Try again tomorrow."
+
+
+KEPT_FREE = 4                   # threads of each process
+_places = threading.BoundedSemaphore(max(1, config.web_threads() - KEPT_FREE))
+
+
+@contextlib.contextmanager
+def waiting():
+    """Around work that waits for somebody else's server: for an answer of the AI, or for a calendar. All that time it keeps one of our
+    threads, and some of them have to be left for everybody else. ``with waiting() as may``: False if too many are waiting already."""
+    places = _places
+    may = places.acquire(blocking=False)
+    try:
+        yield may
+    finally:
+        if may:
+            places.release()
 
 
 def retry_message(seconds: int, why: str = "Too many attempts") -> str:

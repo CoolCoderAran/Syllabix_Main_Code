@@ -44,6 +44,13 @@ setTimeout(() => { console.log("FAIL watchdog: the XSS sweep hung"); process.exi
     await inert("dashboard");
 
     await visit("/planner");
+    const ran = await page.evaluate(() => new Promise(done => {
+      const frame = document.body.appendChild(document.createElement("iframe"));
+      frame.onload = () => setTimeout(() => { const loaded = !!frame.contentWindow.Alpine; frame.remove(); done([loaded, !!window.__planted]); }, 300);
+      frame.srcdoc = '<script src="/static/vendor/alpine/alpine.min.js"></' + 'script><div x-data x-init="top.__planted = 1"></div>';
+    }));
+    check("a planted script can’t use our own copy of Alpine either", ran[0] && !ran[1], `Alpine loaded, code ran: ${ran}`);
+    drain(problems);
     await page.click('.pl-view[data-view="active"]');
     await page.waitForSelector("#plList .pl-row", { timeout: 10000 });
     await inert("planner list", "#plList");

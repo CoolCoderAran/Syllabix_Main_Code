@@ -113,6 +113,11 @@ def back():
 @todo_import_bp.route("/planner/import/todo/finish", methods=["POST"])
 @require_auth
 def finish(user_id):
+    with throttle.waiting() as may:
+        return _finish(user_id) if may else api_error(BUSY, "MICROSOFT_BUSY", 502)
+
+
+def _finish(user_id):
     came, login = json_body(), session.get("ms_oauth") or {}            # (it stays there, see ``back``. Microsoft takes a code only once)
     if came.get("error"):
         busy = came["error"] in ("server_error", "temporarily_unavailable")

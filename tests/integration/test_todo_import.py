@@ -10,6 +10,7 @@ import pytest
 import requests
 
 import ownership
+import throttle
 import todo_import
 from calendar_providers import base, microsoft
 from support.fakes import FakeResp
@@ -419,6 +420,17 @@ def test_a_mailbox_that_apps_cant_open(ada):
     ada.todo.refuses = {"/todo/lists": 404, "/todo/lists/delta": 404}
     r = ada.finish(ada.arrive(ada.todo.login(ada.leave())))
     assert (r.status_code, r.get_json()["error"], r.get_json()["other_account"]) == (403, todo_import.NOT_SHOWN, True)
+
+
+def test_when_too_many_wait_already(ada, monkeypatch):
+    """Reading a list may take forty seconds, and all that time it keeps a thread of the server."""
+    monkeypatch.setattr(throttle, "_places", threading.BoundedSemaphore(1))
+    ada.todo.add("Essay")
+    came = ada.arrive(ada.todo.login(ada.leave()))
+    with throttle.waiting():
+        r = ada.finish(came)
+        assert (r.status_code, r.get_json()["code"], ada.tasks()) == (502, "MICROSOFT_BUSY", [])
+    assert ada.finish(came).get_json()["imported"] == 1                 # nothing was used up
 
 
 def test_an_account_with_more_than_we_can_read(ada, monkeypatch):
