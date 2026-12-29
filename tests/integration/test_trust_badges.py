@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+import planner_view
 import trust
 from support.clock import noon_zone
 from support.samples import RULES
@@ -89,6 +90,16 @@ def test_a_rule_about_the_day_a_wish_and_a_rule_that_fails(student, seed, block)
     student.post("/api/rules", json={"lisp_code": '(defrule mornings :soft "Study in the morning." (slot) (if (< (slot-hour slot) 12) 30 0))'})
     student.post("/api/rules", json={"lisp_code": '(defrule before-ten :soft "Best before ten." (slot) (if (< (slot-hour slot) 10) 40 0))'})
     assert on_row(student, task)["text"] == "Your wish: Best before ten"
+
+
+def test_the_rules_only_get_so_much_time(student, seed, block, monkeypatch):
+    """Each look at a rule may take 5 ms. With 22 slow ones and a hundred study blocks, the calendar took more than 40 seconds."""
+    essay = seed.task(student.user_id, "Essay", due_date=due(3), subject="Math")
+    assert student.post("/api/rules", json={"lisp_code": RULES["no_late_math"]}).status_code == 201
+    planned = block(essay, 1, 14)
+    assert feed(student)[planned]["facts"] == ["Your rule: No math after 7 PM", "In your best focus hours", "2 days 9 h before it’s due"]
+    monkeypatch.setattr(planner_view, "MAX_RULE_SECONDS", 0)
+    assert feed(student)[planned]["facts"] == ["In your best focus hours", "2 days 9 h before it’s due"]
 
 
 def test_a_review_an_overdue_task_and_what_has_no_reason(student, seed, block):

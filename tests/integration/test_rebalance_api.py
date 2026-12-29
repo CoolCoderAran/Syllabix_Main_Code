@@ -222,6 +222,42 @@ def test_a_prerequisite_is_planned_even_if_the_list_is_too_long_for_it(make_user
     assert {t.id for t in tasks} == {*urgent, late, later} and next(t for t in tasks if t.id == urgent[0]).depends_on == (late,)
 
 
+@pytest.mark.parametrize("waits", [{"a1": "A", "a2": "A"}, {"a1": "B", "B": "A"}, {"a1": "B", "b1": "A"}, {"A": "a1"}], ids=str)
+def test_a_circle_through_a_task_and_its_own_steps_is_planned_all_the_same(waits, client):
+    """There is no such circle among the tasks as they are written down. So they were saved, never planned, and "didn't fit"."""
+    ids = {}
+    for title in ("A", "B", "a1", "a2", "b1", "b2"):
+        there = {"title": title, "due_date": soon(5), "estimated_minutes": 30, "parent_id": ids.get(title[0].upper())}
+        ids[title] = client.post("/planner/subtask/add" if title[0].islower() else "/planner/add", json=there).get_json()["task"]["id"]
+    for task, needed in waits.items():
+        assert client.post(f"/api/intelligence/tasks/{ids[task]}/dependencies", json={"depends_on": [ids[needed]]}).status_code == 200
+    plan = client.post("/api/intelligence/rebalance", json={"time_budget_ms": 250}).get_json()["options"][0]
+    assert {b["task_id"] for b in plan["blocks"]} == {ids[step] for step in ("a1", "a2", "b1", "b2")} and plan["unscheduled"] == []
+
+
+@pytest.mark.parametrize("shape", ["a chain", "steps below tasks in a row", "a wall of steps"])
+def test_what_waits_for_too_much_does_not_stop_the_server(shape, client, seed, sql, app):
+    """Everything that the most urgent tasks wait for came along, and each step of one task was compared with each step of the next. Six
+    tasks with a hundred steps each took ten seconds, with four hundred minutes. A chain of a thousand tasks couldn't be planned at all."""
+    uid = client.user_id
+    row = [seed.task(uid, f"Project {n}", due_date=None if n else soon(1)) for n in range({"a chain": 400, "steps below tasks in a row": 4, "a wall of steps": 2}[shape])]
+    homework = [seed.task(uid, f"Homework {n}", due_date=soon(1)) for n in range(5)]
+    if shape != "a chain":
+        sql("INSERT INTO planner_tasks (user_id, parent_id, title) SELECT %s, p, 'Step ' || n FROM unnest(%s::int[]) p, generate_series(1, %s) n",
+            uid, row, 400 // len(row))
+    sql("INSERT INTO task_dependencies (user_id, task_id, depends_on_task_id) SELECT %s, a, b FROM unnest(%s::int[], %s::int[]) AS e(a, b)", uid, row[:-1], row[1:])
+    with app.app_context():
+        tasks = scheduling_data.load_inputs(db.get_db(), uid)[0]
+    here = {t.id for t in tasks}
+    assert len(here) == scheduling_data.MOST_AT_ONCE and here > set(homework)               # what waits for nothing isn't pushed out ...
+    assert all(set(t.depends_on) <= here for t in tasks)                                    # ... and nothing is here without what it waits for
+    last = {t["id"] for t in sql("SELECT id FROM planner_tasks WHERE id = %s OR parent_id = %s", row[-1], row[-1])}
+    assert here & last                                                                      # what can be started now
+    risk = client.get("/api/risk/summary")
+    assert risk.status_code == 200 and len(risk.get_data()) < 500_000
+    assert client.post("/api/intelligence/rebalance", json={"time_budget_ms": 250}).status_code == 200
+
+
 def test_the_dice_are_the_same_for_a_whole_day(same_dice, make_user, app):
     """Whoever presses Rebalance twice gets the same plan twice."""
     ada, ben, morning = make_user(), make_user(), datetime(2027, 1, 4, 9, tzinfo=timezone.utc)

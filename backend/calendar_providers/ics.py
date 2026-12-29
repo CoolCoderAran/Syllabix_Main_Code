@@ -24,7 +24,7 @@ import cpu_limit
 from timezones import parse_utc, utc_text
 
 from .base import (Connection, Provider, ProviderError, PullResult, RemoteEvent, Window, all_day_bounds, http,
-                   naive_utc)
+                   naive_utc, read)
 from .public_http import PublicAdapter, is_public
 
 MAX_ICS_BYTES = 5 * 1024 * 1024
@@ -105,15 +105,10 @@ def _fetch(current, adapter):
         if response.status_code != 200:
             raise ProviderError(f"The calendar server answered with an error ({response.status_code}).",
                                 "http", retryable=response.status_code >= 500, status=response.status_code)
-        chunks, total = [], 0
-        for chunk in response.iter_content(chunk_size=64 * 1024):
-            total += len(chunk)
-            if total > MAX_ICS_BYTES:
-                raise ProviderError("That calendar file is too large (5 MB limit).", "too_large")
-            chunks.append(chunk)
+        file = read(response, MAX_ICS_BYTES, "That calendar file is too large (5 MB limit).")
         if adapter.late:                    # what we have may be half a calendar
             raise ProviderError("That calendar link takes too long to answer.", "network", retryable=True)
-        return b"".join(chunks).decode("utf-8-sig", errors="replace")
+        return file.decode("utf-8-sig", errors="replace")
     raise ProviderError("That calendar link redirects too many times.", "bad_url")
 
 
@@ -224,10 +219,7 @@ def _read_events(text, user_tz, window, unreadable):
     except Exception:  # noqa: BLE001 - the parser raises assorted exception types on bad input
         raise ProviderError("We couldn’t read that calendar file.", "invalid_ics") from None
     unreadable.update(map(_uid, broken))
-    recurring_uids = {
-        str(c.get("UID")) for c in calendar.walk("VEVENT")
-        if c.get("RRULE") or c.get("RDATE") or c.get("RECURRENCE-ID")
-    }
+    recurring_uids = {_uid(c) for c in calendar.walk("VEVENT") if c.get("RRULE") or c.get("RDATE") or c.get("RECURRENCE-ID")}
 
     events, skipped, seen = [], len(broken), set()
     for comp in _occurrences(series, window):

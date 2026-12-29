@@ -164,7 +164,7 @@ class CalDAVClient:
 
     def get(self, resource_url: str):
         resp = self._request("GET", resource_url)
-        return resp.text, resp.headers.get("ETag")
+        return resp.content.decode("utf-8", errors="replace"), resp.headers.get("ETag")       # (it may not say so: RFC 5545, 3.1.4)
 
     def put(self, resource_url: str, ics: bytes, *, etag=None, create=False):
         headers = {"Content-Type": "text/calendar; charset=utf-8"}

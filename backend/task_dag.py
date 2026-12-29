@@ -5,6 +5,7 @@ task starts*.
 """
 
 from collections import defaultdict
+from heapq import heapify, heappop, heappush
 
 
 class CycleError(ValueError):
@@ -79,16 +80,16 @@ def validate_dag(nodes, edges):
     graph = _adjacency(node_set, edges)
     for task, _dep in edges:
         indegree[task] += 1
-    ready = sorted((n for n, d in indegree.items() if d == 0), key=str)
+    ready = [(str(n), n) for n, d in indegree.items() if d == 0]
+    heapify(ready)
     order = []
     while ready:
-        node = ready.pop(0)
+        _text, node = heappop(ready)
         order.append(node)
-        for nxt in sorted(graph[node], key=str):
+        for nxt in graph[node]:
             indegree[nxt] -= 1
             if indegree[nxt] == 0:
-                ready.append(nxt)
-        ready.sort(key=str)
+                heappush(ready, (str(nxt), nxt))
     return order
 
 

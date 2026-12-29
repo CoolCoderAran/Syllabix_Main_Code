@@ -1,4 +1,5 @@
 """How the import from Microsoft To Do understands a day, a rhythm, a note and the name of a list (todo_import.py)."""
+import time
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, available_timezones
 
@@ -85,6 +86,15 @@ def test_a_note_that_is_only_text(body, text):
 
 def test_a_note_as_long_as_a_book():
     assert len(todo_import._plain({"content": "<p>word</p>" * 20_000, "contentType": "html"})) == 20_000
+
+
+def test_a_note_of_blanks_takes_no_longer_than_any_other():
+    """It took the square of its length: minutes for 4 MB, in one piece, and nobody else got an answer meanwhile."""
+    def cost(inside):
+        start = time.thread_time()
+        todo_import._plain({"content": f"<b>{inside}</b>" * 100_000, "contentType": "html"})
+        return time.thread_time() - start
+    assert cost(" ") < 3 * cost("x")
 
 
 # --------------------------------------------------------------------------- lists

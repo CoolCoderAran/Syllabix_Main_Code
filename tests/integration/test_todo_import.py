@@ -421,6 +421,17 @@ def test_a_mailbox_that_apps_cant_open(ada):
     assert (r.status_code, r.get_json()["error"], r.get_json()["other_account"]) == (403, todo_import.NOT_SHOWN, True)
 
 
+def test_an_account_with_more_than_we_can_read(ada, monkeypatch):
+    """Nobody has that much in earnest, but whoever wants to stop the server does."""
+    monkeypatch.setattr(todo_import, "MAX_ANSWER_BYTES", 30_000)
+    for n in range(40):
+        ada.todo.add(f"Task {n}", f"List {n % 4}", note="x" * 1000)         # each answer is small enough
+    r = ada.finish(ada.arrive(ada.todo.login(ada.leave())))
+    assert (r.status_code, r.get_json()["error"], ada.tasks()) == (403, todo_import.TOO_MUCH, [])
+    monkeypatch.setattr(todo_import, "MAX_ANSWER_BYTES", 300_000)
+    assert ada.imports()["imported"] == 40
+
+
 def test_an_account_without_a_name(ada, sql):
     ada.todo.refuses = {"/me": 403}
     ada.todo.add("Essay")
