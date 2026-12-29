@@ -271,15 +271,15 @@ func (c compiler) builtinCall(b *Builtin, form *List, args []Value, sc *scope) n
 		bad(form, "%s expects %s arguments, got %d", b.name, expected, n)
 	}
 	typecheck(b, args, sc)
-	nodes := c.compileAll(args, sc)
+	nodes, steps := c.compileAll(args, sc), callSteps(n)
 	if !b.traced {
 		return func(e *env, m *Machine) Value {
-			m.charge(1)
+			m.charge(steps)
 			return m.call(e, nodes, b.fn)
 		}
 	}
 	return func(e *env, m *Machine) Value {
-		m.charge(1)
+		m.charge(steps)
 		return m.call(e, nodes, func(m *Machine, args []Value) Value {
 			result := b.fn(m, args)
 			if m.tracing {
@@ -407,6 +407,7 @@ func (c compiler) caseForm(form *List, args []Value, sc *scope) node {
 		k := key(e, m)
 		for _, cl := range clauses {
 			for _, candidate := range cl.keys {
+				m.charge(1)
 				if eql(candidate, k) {
 					return cl.body(e, m)
 				}

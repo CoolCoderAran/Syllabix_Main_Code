@@ -4,6 +4,7 @@ parsing (graceful without a key), drag-and-drop reorder, recurrence on completio
 (edges, est vs actual, placement reasons, rule traces) and rule insights."""
 import re
 from datetime import datetime, timedelta, timezone
+from time import thread_time
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -532,6 +533,20 @@ def test_rules_are_checked_on_working_days_only_and_up_to_a_limit(inspected, mon
     limited = insights()
     assert limited["partial"] is True and sum(f["checked"] for found in limited["tasks"].values() for f in found) <= 3
     assert sum(f["checked"] for found in whole["tasks"].values() for f in found) > 3
+
+
+def test_checking_rules_takes_only_so_long_however_slow_they_are(inspected, monkeypatch):
+    """Each check may take 5 ms, and there can be 60,000 of them. One rule that uses half of its time made the Planner take five seconds,
+    and with 22 of them it never answered."""
+    ones = " ".join(["1"] * 900)
+    for n in range(4):
+        slow = f"(defrule slow-{n} :hard (task) (let ((xs '({ones}))) (every (lambda (x) (= x 1)) xs)))"
+        assert inspected.post("/api/rules", json={"lisp_code": slow}).status_code == 201
+    monkeypatch.setattr(planner_view, "MAX_RULE_SECONDS", 0.05)
+    before = thread_time()
+    assert inspected.get("/planner/insights/rules").get_json()["partial"] is True
+    assert inspected.get(f"/planner/task/{inspected.ids['main']}/details").status_code == 200
+    assert thread_time() - before < 0.5
 
 
 def test_rule_insights_roll_subtask_findings_up_to_their_row(inspected):

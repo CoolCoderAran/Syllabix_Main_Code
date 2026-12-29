@@ -258,7 +258,7 @@ func (m *Machine) equal(a, b Value, loose bool, depth int) bool {
 		}
 		if x, ok := a.(string); ok {
 			if y, ok := b.(string); ok {
-				return py.Lower(x) == py.Lower(y)
+				return m.sameLetters(x, y)
 			}
 		}
 	}
@@ -285,12 +285,19 @@ func (m *Machine) equal(a, b Value, loose bool, depth int) bool {
 	return true
 }
 
-// sublist is items[from:to] of a list; the whole list is the list itself, not a copy.
-func sublist(l Value, from, to int) Value {
+// sameLetters compares two texts without regard to case.
+func (m *Machine) sameLetters(a, b string) bool {
+	m.charge((py.Len(a) + py.Len(b)) >> 3)
+	return a == b || py.Lower(a) == py.Lower(b)
+}
+
+// sublist is items[from:to] of a list; the whole list is the list itself, not a copy. (In Python any other part is one.)
+func (m *Machine) sublist(l Value, from, to int) Value {
 	items := asList(l, "")
 	if from >= to {
 		return nil
 	}
+	m.charge((to - from) >> 3)
 	if from == 0 && to == len(items) {
 		return l
 	}
@@ -327,7 +334,7 @@ func defineLists() {
 		}
 	}
 	for _, name := range []string{"cdr", "rest"} {
-		def(name, 1, 1, func(_ *Machine, args []Value) Value { return sublist(args[0], 1, len(asList(args[0], name))) })
+		def(name, 1, 1, func(m *Machine, args []Value) Value { return m.sublist(args[0], 1, len(asList(args[0], name))) })
 	}
 	// index accepts any whole number that isn't negative; huge ones are past every end.
 	index := func(x Value, who string) int {
@@ -348,20 +355,22 @@ func defineLists() {
 		i := index(args[0], "nth")
 		return nth(args[1], i, "nth")
 	})
-	def("nthcdr", 2, 2, func(_ *Machine, args []Value) Value {
+	def("nthcdr", 2, 2, func(m *Machine, args []Value) Value {
 		i := index(args[0], "nthcdr")
-		return sublist(args[1], i, len(asList(args[1], "nthcdr")))
+		return m.sublist(args[1], i, len(asList(args[1], "nthcdr")))
 	})
-	def("last", 1, 1, func(_ *Machine, args []Value) Value {
+	def("last", 1, 1, func(m *Machine, args []Value) Value {
 		n := len(asList(args[0], "last"))
-		return sublist(args[0], max(0, n-1), n)
+		return m.sublist(args[0], max(0, n-1), n)
 	})
-	def("butlast", 1, 1, func(_ *Machine, args []Value) Value {
-		return sublist(args[0], 0, len(asList(args[0], "butlast"))-1)
+	def("butlast", 1, 1, func(m *Machine, args []Value) Value {
+		return m.sublist(args[0], 0, len(asList(args[0], "butlast"))-1)
 	})
-	def("length", 1, 1, func(_ *Machine, args []Value) Value {
+	def("length", 1, 1, func(m *Machine, args []Value) Value {
 		if s, ok := args[0].(string); ok {
-			return int64(py.Len(s))
+			n := py.Len(s)
+			m.charge(n >> 3)
+			return int64(n)
 		}
 		return int64(len(asList(args[0], "length")))
 	})
@@ -434,21 +443,21 @@ func (o options) matches(m *Machine, item, x Value) bool {
 }
 
 func defineSearches() {
-	search := func(name string, traced bool, found func(list Value, i int) Value, allowed ...Symbol) {
+	search := func(name string, traced bool, found func(m *Machine, list Value, i int) Value, allowed ...Symbol) {
 		b := def(name, 2, variadic, func(m *Machine, args []Value) Value {
 			fixed, opts := keywords(args, 2, name, allowed...)
 			for i, x := range asList(fixed[1], name) {
 				if opts.matches(m, fixed[0], x) {
-					return found(fixed[1], i)
+					return found(m, fixed[1], i)
 				}
 			}
 			return nil
 		})
 		b.traced = traced
 	}
-	search("member", true, func(l Value, i int) Value { return sublist(l, i, len(l.(*List).items)) }, ":test", ":key")
-	search("find", false, func(l Value, i int) Value { return l.(*List).items[i] }, ":test", ":key")
-	search("position", false, func(_ Value, i int) Value { return int64(i) }, ":test", ":key")
+	search("member", true, func(m *Machine, l Value, i int) Value { return m.sublist(l, i, len(l.(*List).items)) }, ":test", ":key")
+	search("find", false, func(_ *Machine, l Value, i int) Value { return l.(*List).items[i] }, ":test", ":key")
+	search("position", false, func(_ *Machine, _ Value, i int) Value { return int64(i) }, ":test", ":key")
 	def("assoc", 2, variadic, func(m *Machine, args []Value) Value {
 		fixed, opts := keywords(args, 2, "assoc", ":test")
 		for _, pair := range asList(fixed[1], "assoc") {
@@ -669,9 +678,8 @@ func defineStrings() {
 	defTraced("string=", 2, 2, func(_ *Machine, args []Value) Value {
 		return asBool(designator(args[0], "string=") == designator(args[1], "string="))
 	})
-	defTraced("string-equal", 2, 2, func(_ *Machine, args []Value) Value {
-		a, b := designator(args[0], "string-equal"), designator(args[1], "string-equal")
-		return asBool(a == b || py.Lower(a) == py.Lower(b))
+	defTraced("string-equal", 2, 2, func(m *Machine, args []Value) Value {
+		return asBool(m.sameLetters(designator(args[0], "string-equal"), designator(args[1], "string-equal")))
 	})
 	def("string-downcase", 1, 1, func(m *Machine, args []Value) Value {
 		s := designator(args[0], "string-downcase")
@@ -728,9 +736,10 @@ func defineStrings() {
 		}
 		m.charge(end - start) // pay for the slice that is copied out
 		if isText {
+			m.charge(n >> 3)
 			return string(runes[start:end])
 		}
-		return sublist(args[0], start, end)
+		return m.sublist(args[0], start, end)
 	})
 	def("string-trim", 2, 2, func(m *Machine, args []Value) Value {
 		s := asString(args[1], "string-trim")

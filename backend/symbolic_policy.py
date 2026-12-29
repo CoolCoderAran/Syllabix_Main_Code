@@ -32,6 +32,7 @@ CACHE_LIMIT = 250_000
 SOFT_SCALE = 25.0          # average per-block delta that moves the rules score ~3/4 of the way
 MAX_SCAN = 1500            # candidate starts examined by the ``rules`` strategy per placement
 MIN_RUN_SECONDS = 2.0      # processor time of a run (or 3x its time budget) before slow rules are dropped: waiting isn't their fault
+EXPLAIN_SECONDS = 0.5      # processor time to say why, for all blocks and rules of a run together
 _start = itemgetter(2)
 
 
@@ -63,6 +64,7 @@ class SymbolicPolicy:
         self.pruned = {}             # (rule name, task id) -> [distinct candidates pruned, sample]
         self.evaluations = 0
         self.spent = {}              # rule name -> seconds
+        self.explained = 0.0         # seconds
         self.deadline = thread_time() + max(MIN_RUN_SECONDS, 3 * cfg.time_budget_ms / 1000)
 
     # -- inputs ---------------------------------------------------------------
@@ -208,6 +210,18 @@ class SymbolicPolicy:
         return None if best is None else (best[1], (best[2], best[3]))
 
     # -- glass-box explanations ------------------------------------------------
+    def _message(self, binding, values, short):
+        """What the rule says about this candidate, with its reasons as long as there is time for them."""
+        if self.explained > EXPLAIN_SECONDS:
+            return short
+        started = thread_time()
+        try:
+            return binding.rule.explain(values)["message"]
+        except LispError:
+            return short
+        finally:
+            self.explained += thread_time() - started
+
     def block_notes(self, state):
         """``{(tid, start, end): [{"rule", "delta", "message"}]}`` for non-zero soft deltas."""
         notes = {}
@@ -222,24 +236,16 @@ class SymbolicPolicy:
                     d = self._evaluate(b, values)
                 if not d:
                     continue
-                try:
-                    info = b.rule.explain(values)
-                except LispError:
-                    info = {"message": f"Rule `{b.name}` {d:+g}"}
                 notes.setdefault((tid, s, e), []).append(
-                    {"rule": b.name, "delta": round(d, 2), "message": info["message"]})
+                    {"rule": b.name, "delta": round(d, 2), "message": self._message(b, values, f"Rule `{b.name}` {d:+g}")})
         return notes
 
     def prune_trace(self, describe_slot, limit=12):
         out = []
         ranked = sorted(self.pruned.items(), key=lambda kv: (-kv[1][0], kv[0]))
         for (name, tid), (count, sample) in ranked[:limit]:
-            b = self.by_name[name]
             _tid, s, e, load, prev = sample
-            try:
-                message = b.rule.explain(self._values(tid, s, e, load, prev))["message"]
-            except LispError:
-                message = f"Blocked by rule `{name}`"
+            message = self._message(self.by_name[name], self._values(tid, s, e, load, prev), f"Blocked by rule `{name}`")
             task = self.tasks.get(tid)
             out.append({"rule": name, "kind": "hard", "task_id": tid, "task": task.title if task else "",
                         "example_slot": describe_slot(s), "pruned_candidates": count, "message": message})
