@@ -79,6 +79,7 @@ def test_each_migration_file_is_itself_rerunnable(empty_db, version):
     ("password_reset_tokens", {"id", "user_id", "token_hash", "expires_at", "used_at", "created_at"}),
     ("former_passwords", {"user_id", "password_hash", "created_at"}),
     ("todo_imports", {"user_id", "todo_id", "task_id"}),
+    ("ended_sessions", {"id", "ended_at"}),
 ])
 def test_the_migrated_schema_has_every_column(empty_db, table, columns):
     with connect(empty_db) as conn:

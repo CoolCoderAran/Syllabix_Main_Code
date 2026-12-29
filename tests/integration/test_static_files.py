@@ -25,6 +25,16 @@ def test_what_a_page_loads_is_kept_for_a_year(app, client, path):
         assert (answer.status_code, answer.headers["Cache-Control"]) == (200, "public, max-age=31536000"), address
 
 
+def test_what_any_cache_may_keep_has_no_session_in_it(app, client):
+    """"public" lets a proxy keep the whole answer for everybody, and there was the cookie of whoever had asked first."""
+    with client.raw.session_transaction() as session:
+        session.permanent = True
+    address = re.search(r'/static/hub\.css\?v=\w+', client.raw.get("/dashboard").get_data(as_text=True))[0]
+    for path in address, "/static/hub.css", "/static/not-there.css":
+        assert "Set-Cookie" not in client.raw.get(path).headers, path
+    assert "Expires" in client.raw.get("/dashboard").headers["Set-Cookie"]                                    # it still lasts from the last visit on
+
+
 def test_every_other_address_is_asked_for_again(anon):
     for address in "/static/hub.css", "/static/hub.css?v=", "/static/hub.css?v=3.8", "/static/icon-192.png":
         answer = anon.get(address)

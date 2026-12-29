@@ -412,7 +412,7 @@ def _ics_response(body: bytes, *, filename, disposition="inline", etag=None):
 @calendar_feed_bp.route("/calendar/feed/<token>.ics", methods=["GET"])
 def private_feed(token):
     """Read-only, tokenised, no login: the unguessable token IS the credential."""
-    ip = throttle.client_ip()
+    ip = throttle.visitor()
     if throttle.check("feed_bad_ip", ip, 60, 3600):
         return Response("Too many invalid requests.", status=429, headers={"Retry-After": "3600"})
     conn = db.get_db()
