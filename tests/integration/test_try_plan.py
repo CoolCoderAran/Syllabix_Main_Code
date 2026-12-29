@@ -1,15 +1,18 @@
 """The planner on the landing page (backend/try_plan.py): it reads and plans like the app, says when something doesn't fit, stores nothing, and
 goes with the visitor into an account, a new one or their own."""
+import itertools
 import json
 import re
 import uuid
 from datetime import date, datetime, timedelta, timezone
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
 from werkzeug.security import generate_password_hash
 
 import db
+import mcts_scheduler
 import throttle
 import try_plan
 
@@ -84,6 +87,19 @@ def test_a_day_off_stays_free_and_nothing_gets_lost(app, weekday):
     name = date.fromisoformat(off[0]).strftime("%A")
     if one["good"]:
         assert one["summary"].startswith(f"{name} is free. " + (f"{moved} study block" if moved else "Nothing had to move"))
+
+
+@pytest.mark.parametrize("weekday", range(7))
+def test_a_busy_server_gives_the_same_plan(app, monkeypatch, weekday):
+    """What is on the page and what a day off is compared with are planned in two requests. If one of them is cut short, "4 study blocks moved" stands next to 9 that did."""
+    now = MONDAY + timedelta(days=weekday)
+    homework = "\n".join(f"{title} {(now + timedelta(days=days)).strftime('%a')} {time}" for title, days, time in (("Lab", 4, "3h"), ("Math", 3, "90 min"), ("Essay", 6, "4h")))
+    plans = []
+    for tick in (0, 0.005):                                 # seconds that pass between two looks at the clock
+        monkeypatch.setattr(mcts_scheduler, "_time", SimpleNamespace(perf_counter=lambda ticks=itertools.count(), tick=tick: next(ticks) * tick))
+        with app.app_context():
+            plans.append(plan(now, homework=homework))
+    assert plans[0] == plans[1]
 
 
 def test_what_does_not_fit_is_said_and_not_hidden(app):

@@ -154,8 +154,8 @@ def _config(asked):
     return SchedulerConfig(
         tz=asked.now.tzinfo, now=asked.now, horizon_days=s["horizon_days"], work_start=first, work_end=last, work_days=days,
         peak_start=minutes_of_day(s["peak_start"]), peak_end=minutes_of_day(s["peak_end"]), buffer_minutes=s["buffer_minutes"],
-        block_minutes=s["block_minutes"], max_daily_minutes=s["max_daily_minutes"], iterations=60, time_budget_ms=100, seed=1,
-        profiles=("recommended",))
+        block_minutes=s["block_minutes"], max_daily_minutes=s["max_daily_minutes"], iterations=60, seed=1,
+        time_budget_ms=2000, profiles=("recommended",))    # the iterations end the search, not the clock: a busy server gives the same plan
 
 
 def _all_day(day, tz):
