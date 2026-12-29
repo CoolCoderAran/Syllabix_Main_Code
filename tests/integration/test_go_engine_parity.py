@@ -308,7 +308,7 @@ def test_both_keep_to_the_hours_of_each_day(both, client, seed):
 # --------------------------------------------------------------------------- when things go wrong
 def small_week():
     tasks, events = crunch_week(MONDAY_8AM)
-    return lambda: plain(mcts_scheduler.optimize(tasks, events, scheduler_config(MONDAY_8AM, iterations=60, time_budget_ms=60_000)))
+    return lambda: plain(mcts_scheduler.optimize(tasks, events, scheduler_config(MONDAY_8AM, iterations=60, time_budget_ms=60_000, profiles=("recommended",))))
 
 
 class Impostor:
@@ -459,7 +459,7 @@ def test_a_sidecar_that_answers_letter_by_letter_is_given_up_in_time_too(fallbac
                 conn.sendall(start)
                 for _ in range(400):
                     conn.sendall(b"X")
-                    time.sleep(0.01)
+                    threading.Event().wait(0.01)
         threading.Thread(target=drip, daemon=True).start()
         began = time.monotonic()
         (message,) = fallback(f"http://127.0.0.1:{server.getsockname()[1]}", GO_ENGINE_TIMEOUT_MS="100")

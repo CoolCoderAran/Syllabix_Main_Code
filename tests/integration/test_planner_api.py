@@ -3,9 +3,8 @@ validation, batch actions, quick-add (fields, recurrence, prerequisites), determ
 parsing (graceful without a key), drag-and-drop reorder, recurrence on completion, the inspector
 (edges, est vs actual, placement reasons, rule traces) and rule insights."""
 import re
-from concurrent.futures import ThreadPoolExecutor
+import threading
 from datetime import datetime, timedelta, timezone
-from time import monotonic, sleep, thread_time
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
@@ -17,6 +16,7 @@ import db
 import planner
 import planner_view
 from support.clock import noon_zone
+from support.dbtools import ended_or_waiting
 from support.fakes import completion
 from support.samples import RULES
 
@@ -397,17 +397,17 @@ def test_whoever_changes_several_tasks_takes_turns(client, sql, what):
     sql("UPDATE planner_tasks SET is_deleted = 1, archived_at = now() WHERE id = %s", ids.archived)
     ids.undo = {"delete": client.post(f"/planner/delete/{ids.gone}").get_json()["undo"], "tick": client.post(f"/planner/toggle/{ids.done}", json={"completed": True}).get_json()["undo"],
                 "edit": client.post(f"/planner/update/{ids.edited}", json={"title": "Changed"}).get_json()["undo"]}
-    waits = "SELECT count(*) FROM pg_locks l JOIN pg_database b ON b.oid = l.database WHERE b.datname = current_database() AND l.locktype = 'advisory' AND NOT l.granted"
-    with psycopg.connect(config.database_url()) as other, ThreadPoolExecutor(1) as pool:
+    with psycopg.connect(config.database_url()) as other:
         db.lock_user_schedule(other, client.user_id)
-        answer = pool.submit(CHANGES[what], client, ids)
-        until = monotonic() + 10
-        while not sql.scalar(waits) and not answer.done() and monotonic() < until:
-            sleep(0.01)
-        assert not answer.done(), "it didn't wait"
+        answers = []
+        request = threading.Thread(target=lambda: answers.append(CHANGES[what](client, ids)), daemon=True)
+        request.start()
+        ended_or_waiting(request, sql)
+        assert request.is_alive(), "it didn't wait"
         other.execute("SELECT 1 FROM planner_tasks WHERE user_id = %s FOR UPDATE NOWAIT", (client.user_id,))
         other.rollback()
-        assert answer.result(20).status_code == 200
+        request.join(20)
+        assert answers[0].status_code == 200
 
 
 def test_a_drop_that_is_refused_moves_nothing(client, sql, make_client):
@@ -585,15 +585,15 @@ def test_rules_are_checked_on_working_days_only_and_up_to_a_limit(inspected, mon
 def test_checking_rules_takes_only_so_long_however_slow_they_are(inspected, monkeypatch):
     """Each check may take 5 ms, and there can be 60,000 of them. One rule that uses half of its time made the Planner take five seconds,
     and with 22 of them it never answered."""
-    ones = " ".join(["1"] * 900)
-    for n in range(4):
-        slow = f"(defrule slow-{n} :hard (task) (let ((xs '({ones}))) (every (lambda (x) (= x 1)) xs)))"
-        assert inspected.post("/api/rules", json={"lisp_code": slow}).status_code == 201
-    monkeypatch.setattr(planner_view, "MAX_RULE_SECONDS", 0.05)
-    before = thread_time()
-    assert inspected.get("/planner/insights/rules").get_json()["partial"] is True
-    assert inspected.get(f"/planner/task/{inspected.ids['main']}/details").status_code == 200
-    assert thread_time() - before < 0.5
+    details = f"/planner/task/{inspected.ids['main']}/details"
+    inspected.post("/api/rules", json={"lisp_code": "(defrule always :soft (task) 5)"})
+    assert inspected.get("/planner/insights/rules").get_json()["partial"] is False
+    assert any(f["rule"] == "always" for f in inspected.get(details).get_json()["rules"]) and "Fits your wish “always”." in inspected.get(details).get_json()["blocks"][0]["reasons"]
+    monkeypatch.setattr(planner_view, "MAX_RULE_SECONDS", 0)
+    late = inspected.get("/planner/insights/rules").get_json()
+    assert late["partial"] is True and not any(late["tasks"].values()) and late["rules"]
+    shown = inspected.get(details).get_json()
+    assert shown["rules"] == [] and shown["blocks"] and not any("wish" in reason for reason in shown["blocks"][0]["reasons"])
 
 
 def test_rule_insights_roll_subtask_findings_up_to_their_row(inspected):

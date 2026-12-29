@@ -356,10 +356,7 @@ def check_rules(bindings, tasks, values, events, horizon_days, limit):
                   "peak_end": prefs.peak_end, "max_daily_minutes": prefs.max_daily, "block_minutes": prefs.block_minutes},
         "now": now.abs, "profile": _profile(profile), "horizon_days": horizon_days, "max_evaluations": limit,
     })
-    if reply is None:
-        return None
-    findings = reply["findings"]
-    if len(findings) != len(tasks) * len(bindings) or not all(
-            _makes_sense(x, divmod(n, len(bindings)), len(values)) for n, x in enumerate(findings)) or type(reply["evaluations"]) is not int:
+    if reply is not None and (len(reply["findings"]) != len(tasks) * len(bindings) or type(reply["evaluations"]) is not int or not all(
+            _makes_sense(x, divmod(n, len(bindings)), len(values)) for n, x in enumerate(reply["findings"]))):
         raise ValueError("the findings make no sense")
     return reply

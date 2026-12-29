@@ -10,7 +10,6 @@ import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
-from time import thread_time
 from types import SimpleNamespace
 
 import pytest
@@ -20,6 +19,7 @@ import symbolic_policy
 from lisp_engine import (DepthLimitExceeded, EvalTimeout, LispCompileError, LispError, LispRuntimeError, LispSyntaxError,
                          Now, Prefs, RuleBinding, Slot, State, StepLimitExceeded, Task, compile_program, evaluate, intern,
                          UserProfile, read_all, read_one, reader, rules, runtime, to_str, validate_program)
+from support.rule_answers import all_the_time_it_needs
 from support.samples import MONDAY_8AM as NOW, NEW_YORK as TZ, binding, scheduler_config
 
 BUDGETS = (DepthLimitExceeded, StepLimitExceeded, EvalTimeout)
@@ -282,16 +282,17 @@ def test_small_calls_cost_what_they_always_did():
     assert evaluate(everyday, max_steps=16) is True
 
 
-def test_explaining_a_rule_takes_about_as_long_as_checking_it():
-    """An explanation quotes 40 characters of each value. It used to put a backslash before every quotation mark of the whole text
-    first, 20,000 characters and two thousand times: a second for a rule that is checked in 4 ms."""
+def test_an_explanation_only_works_on_what_it_quotes(monkeypatch):
+    """That is 40 characters of each value. It used to put a backslash before every quotation mark of the whole text first, 20,000
+    characters and two thousand times: a second for a rule that is checked in 4 ms."""
+    texts, real = [], reader._print_atom
+    monkeypatch.setattr(reader, "_print_atom", lambda x: texts.append(len(x) if type(x) is str else 0) or real(x))
     ones, text = " ".join(["1"] * 700), '\\"' * 450
     rule = compile_program(f"""(defrule quoted :hard (task) (let* ((xs '({ones})) (s "{text}") (big (concatenate 'string {"s " * 50})) (other (concatenate 'string {"s " * 50})))
                                  (progn (every (lambda (x) (eq big other)) xs) (every (lambda (x) (eq big other)) xs) (every (lambda (x) (eq big other)) xs) nil)))""")
-    assert rule.allows(ANY_TASK) is False
-    before = thread_time()
-    said = rule.explain(ANY_TASK)
-    assert thread_time() - before < 0.3
+    with all_the_time_it_needs():
+        said = rule.explain(ANY_TASK)
+    assert max(texts) == 41 and len(texts) > 4000
     quoted = '"' + '\\"' * 19 + "…"
     assert said["message"] == f"Blocked by rule `quoted`: big {quoted} = other {quoted}"
 

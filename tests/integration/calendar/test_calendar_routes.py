@@ -198,8 +198,9 @@ class TestCalendarRoutes:
         assert [p["id"] for p in body["providers"]] == ["google", "microsoft", "apple", "ics"]
         ms = next(p for p in body["providers"] if p["id"] == "microsoft")
         assert ms["configured"] is False and ms["setup_hint"] == "Not available here yet."
-        r = w.jpost(f"/api/calendar/connections/{ro}", {"visible": False})
-        assert r.status_code == 200 and sql.scalar("SELECT is_visible FROM calendar_connections WHERE id = %s", ro) is False
+        for sent, visible in ((False, False), ("true", True), ("false", False)):            # as a script or as a form sends it
+            r = w.jpost(f"/api/calendar/connections/{ro}", {"visible": sent})
+            assert r.status_code == 200 and sql.scalar("SELECT is_visible FROM calendar_connections WHERE id = %s", ro) is visible
         r = w.jpost(f"/api/calendar/connections/{ro}", {"is_default_target": True})
         assert r.status_code == 400 and r.get_json()["code"] == "NOT_WRITABLE"
         r = w.jpost("/api/calendar/default-target", {"connection_id": None})

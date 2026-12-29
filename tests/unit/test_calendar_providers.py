@@ -199,7 +199,7 @@ def test_every_answer_of_a_calendar_server_has_a_meaning(push, name, answer, cod
     ("http://p42-caldav.icloud.com/", False),               # everybody on the way could read the password
     ("https://evil.example\\@p42.icloud.com/", False),      # our check saw iCloud, and requests went to evil.example
     ("https://evil.example/", False), ("https://icloud.com.evil.example/", False), ("https://icloud.com@evil.example/", False), ("//evil.example/", False),
-    ("https://[p42.icloud.com/", False), ("file:///etc/passwd", False),
+    ("https://[p42.icloud.com/", False), ("https://p42.icloud.com:https/", False), ("file:///etc/passwd", False),
 ])
 def test_the_apple_password_only_goes_to_apple(monkeypatch, url, goes_there):
     """Wherever its servers lead, with a redirect or in an answer."""
