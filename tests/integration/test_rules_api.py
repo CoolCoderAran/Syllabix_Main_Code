@@ -113,6 +113,12 @@ def test_at_most_the_rule_limit_per_student(client):
     assert r.status_code == 400 and r.get_json()["code"] == "RULE_LIMIT"
 
 
+@pytest.mark.parametrize("sent, active", [(True, True), (False, False), ("false", False), ("true", True), (0, False), (None, False)])
+def test_a_new_rule_is_on_or_off_as_it_says(client, sent, active):
+    r = client.post("/api/rules", json={"lisp_code": "(defrule quiet :hard (task) t)", "is_active": sent})
+    assert r.status_code == 201 and r.get_json()["rule"]["is_active"] is active
+
+
 def test_two_rules_at_once_do_not_both_get_the_last_place(client, sql, monkeypatch, meet, at_once):
     monkeypatch.setattr(rules_api, "MAX_RULES_PER_USER", 1)
     meet(rules_api, "_count", patience=1)

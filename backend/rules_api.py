@@ -27,7 +27,7 @@ import openai_client
 import symbolic_policy
 import trust
 from ai_metrics import Timer, log_request
-from api import api_error, json_body
+from api import api_error, json_body, truthy
 from auth import require_auth
 from lisp_engine import LispError, LispSyntaxError, RuleBinding, compile_cached, rule_for, validate_program
 from lisp_engine.errors import BudgetExceeded
@@ -159,7 +159,7 @@ def create_rule(user_id):
     if _count(conn, user_id) >= MAX_RULES_PER_USER:
         return api_error(f"You can keep up to {MAX_RULES_PER_USER} rules.", "RULE_LIMIT", 400)
     source_nl = (str(data.get("source_nl") or "").strip()[:1000]) or None
-    row = _insert(conn, user_id, rule, code, source_nl, priority, data.get("is_active", True) is not False)
+    row = _insert(conn, user_id, rule, code, source_nl, priority, truthy(data.get("is_active", True)))
     if row is None:
         same = conn.execute(f"SELECT {_COLUMNS} FROM symbolic_rules WHERE user_id = %s AND name = %s", (user_id, rule.name)).fetchone()
         return api_error(f"You already have a rule for this: “{_row(same)['words']}”.", "RULE_EXISTS", 409)
@@ -186,7 +186,7 @@ def update_rule(user_id, rule_id):
         return api_error("Rule not found.", "RULE_NOT_FOUND", 404)
     fields = {}
     if "is_active" in data:
-        fields["is_active"] = data["is_active"] in (True, 1, "1", "true")
+        fields["is_active"] = truthy(data["is_active"])
     if "priority" in data:
         try:
             fields["priority"] = _priority(data["priority"])

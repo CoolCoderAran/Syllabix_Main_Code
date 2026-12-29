@@ -552,7 +552,7 @@ def apply_schedule(user_id):
     if len(ai.not_added_yet(conn, user_id, payload.get("message_id"), blocks)) < len(blocks):       # (the page sends all of them together)
         return api_error("That’s in your calendar already.", "ALREADY_ADDED", 409)
     recorder = RevisionRecorder(conn, user_id, "chat_apply", f"Syllabix AI added {count(len(sanitized), 'study block')}")
-    owned = planner.owned_ids(conn, user_id, {block["task_id"] for block in sanitized} - {None})
+    owned = planner.owned_ids(conn, user_id, {block["task_id"] for block in sanitized} - {None}, to_do=True)       # (what is done has no blocks ahead)
     created_ids = [row["id"] for row in db.each(
         conn,
         """INSERT INTO events (user_id, planner_task_id, title, category, start_time, end_time, source, is_sample)

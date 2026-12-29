@@ -118,13 +118,13 @@ def owned_task(conn, user_id, task_id):
                         (task_id, user_id)).fetchone()
 
 
-def owned_ids(conn, user_id, task_ids):
-    """Which of these tasks exist and belong to this student."""
+def owned_ids(conn, user_id, task_ids, to_do=False):
+    """Which of these tasks exist and belong to this student. ``to_do``: and aren't done yet."""
     if not task_ids:
         return set()
     return {r["id"] for r in conn.execute(
-        "SELECT id FROM planner_tasks WHERE user_id = %s AND is_deleted = 0 AND id = ANY(%s)",
-        (user_id, list(task_ids)),
+        "SELECT id FROM planner_tasks WHERE user_id = %s AND is_deleted = 0 AND id = ANY(%s) AND (completed = 0 OR NOT %s)",
+        (user_id, list(task_ids), to_do),
     ).fetchall()}
 
 
@@ -195,7 +195,7 @@ def _commit(conn, user_id, needs_push):
 def _undo(action, task_ids, created_ids=()):
     """What /planner/undo needs to take this back: exactly the tasks that it changed. A subtask that had been ticked or
     deleted before is not among them, so it stays that way."""
-    return {"action": action, "task_ids": sorted(task_ids), "created_ids": sorted(created_ids)}
+    return {"action": action, "task_ids": sorted(task_ids), "created_ids": sorted(created_ids)} if task_ids else None
 
 
 def change_tasks(conn, user_id, task_ids, changes):

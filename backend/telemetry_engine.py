@@ -319,9 +319,11 @@ def load_inputs(conn, user_id, tz=timezone.utc, now=None):
 
 
 def _persist(conn, user_id, profile, fingerprint):
-    """Upsert the profile. Serialized per student (advisory lock) because several requests can
-    recompute it at once (the Planner loads details, rule insights and risk in parallel)."""
-    conn.execute("SELECT pg_advisory_xact_lock(hashtextextended('syllabix-telemetry:' || %s::text, 0))", (user_id,))
+    """Upsert the profile. Several requests can recompute it at once (the Planner loads details, rule insights and
+    risk in parallel). Then one of them saves it. The others don't wait for that: it may be waiting for them."""
+    if not conn.execute("SELECT pg_try_advisory_xact_lock(hashtextextended('syllabix-telemetry:' || %s::text, 0)) AS ours",
+                        (user_id,)).fetchone()["ours"]:
+        return
     rows = [("global", "*", profile.global_)] + [("course", k, v) for k, v in profile.course.items()] \
         + [("size", k, v) for k, v in profile.size.items()]
     conn.execute(
