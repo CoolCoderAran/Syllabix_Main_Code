@@ -6,6 +6,7 @@ import gzip
 import itertools
 import random
 import threading
+import tracemalloc
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
@@ -380,6 +381,18 @@ def test_a_calendar_without_an_end_is_not_read_for_ever(monkeypatch, name):
     with pytest.raises(ProviderError) as info:
         calendar_providers.get_provider(name).pull(Connection("primary", access_token="x"), Window(now, now + timedelta(days=180)))
     assert (info.value.code, info.value.message) == ("too_many", "This calendar holds more than Syllabix can keep.") and next(pages) < 60
+
+
+def test_a_large_calendar_is_written_event_by_event():
+    """All events were objects at the same time before the first one became text: 30,000 of them took 220 MB, for a file of 7."""
+    events = [{**LAB, "id": n} for n in range(3000)]
+    tracemalloc.start()
+    try:
+        text = ics.build_ics(events)
+        most = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert text.count(b"BEGIN:VEVENT\r\n") == 3000 and text.endswith(b"END:VEVENT\r\nEND:VCALENDAR\r\n") and most < 3 * len(text), (most, len(text))
 
 
 def test_a_calendar_is_read_as_far_as_an_account_can_hold_it():
