@@ -28,6 +28,7 @@ from flask import (
     session,
     url_for,
 )
+from flask.sessions import SecureCookieSessionInterface
 from psycopg import errors as pg_errors
 from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -84,7 +85,7 @@ import weekly_reset
 from timezones import clock, day_bounds, duration, user_zone, zone
 
 from api import api_error, json_body, sent_fields, site_url, truthy, wants_json
-from auth import (get_authenticated_user_id, has_account, is_guest, outdated, pkce_pair, require_auth_page, same_secret,
+from auth import (SESSION_DAYS, get_authenticated_user_id, has_account, is_guest, outdated, pkce_pair, require_auth_page, same_secret,
                   sign_out)
 from validator import email_is_plausible
 
@@ -102,13 +103,23 @@ logging.getLogger("werkzeug").addFilter(password_reset.hide_links)      # the de
 
 app.debug = config.debug()          # Flask would take FLASK_DEBUG at its word
 app.secret_key = config.secret_key()
-app.permanent_session_lifetime = timedelta(days=30)
+app.permanent_session_lifetime = timedelta(days=SESSION_DAYS)
 
 app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=config.is_production(),
 )
+
+
+class _Sessions(SecureCookieSessionInterface):
+    """Every answer brings the cookie again, so that it lasts from the last visit on. Only a file doesn't: any proxy may keep that for everybody."""
+
+    def should_set_cookie(self, app, session):
+        return request.endpoint != "static" and super().should_set_cookie(app, session)
+
+
+app.session_interface = _Sessions()
 
 # Register request cleanup. Database schema setup is an explicit deployment
 # step (`flask --app app init-db`), not an import-time side effect.
@@ -337,6 +348,10 @@ def protect_state_changes():
     if request.endpoint in ("unsubscribe", "notifications.stop_mails", "notifications.renew_device"):
         return None
 
+    # The form of another website. It comes without our cookie (SameSite), and an answer with a new one would log the student out.
+    if request.headers.get("Sec-Fetch-Site") == "cross-site":
+        abort(403)
+
     expected = session.get("csrf_token") or csrf_token()
     
     # Extract supplied CSRF token from header, form, or JSON body
@@ -354,8 +369,9 @@ def protect_state_changes():
         flash("Your form expired. Please try again.")
         if request.endpoint == "start_demo":
             return redirect(url_for("login"))                       # says so next to a button that works
-        fallback = "dashboard" if get_authenticated_user_id() is not None else "login"
-        return redirect(request.referrer or url_for(fallback))
+        if re.match(rf"https?://{re.escape(request.host)}/", request.referrer or ""):
+            return redirect(request.referrer)
+        return redirect(url_for("dashboard" if get_authenticated_user_id() is not None else "login"))
     return None
 
 
@@ -531,10 +547,10 @@ def about():
 # ---------------------------------------------------------------------------
 
 # (max attempts, window in seconds)
-LOGIN_ID_FAILURES = (8, 15 * 60)       # failed logins per email/username
-LOGIN_IP_FAILURES = (25, 15 * 60)      # failed logins per client IP
-SIGNUP_ATTEMPTS = (15, 60 * 60)        # sign-up attempts per client IP
-NEWSLETTER_ATTEMPTS = (10, 60 * 60)    # newsletter sign-ups per client IP
+LOGIN_ID_FAILURES = (8, 15 * 60)       # failed logins per account
+LOGIN_IP_FAILURES = (25, 15 * 60)      # failed logins per visitor (throttle.visitor)
+SIGNUP_ATTEMPTS = (15, 60 * 60)        # sign-up attempts per visitor
+NEWSLETTER_ATTEMPTS = (10, 60 * 60)    # newsletter sign-ups per visitor
 
 # Burned on unknown accounts so response time doesn't reveal which emails exist.
 _DUMMY_PASSWORD_HASH = generate_password_hash("syllabix-dummy-password")
@@ -583,6 +599,7 @@ def _start_session(user_id, username, session_version=0):
     notifications.forget_this_device()
     sign_out()
     session.permanent = True
+    session["id"] = secrets.token_urlsafe(16)           # by this number it can be ended (auth.sign_out)
     session["user_id"] = user_id
     session["username"] = username
     session["sv"] = session_version or 0
@@ -649,7 +666,7 @@ def signup():
     ctx = {"email": email, "newsletter": newsletter,
            "google_signin_url": _google_signin_url(), "kept_plan": _kept_plan()}
 
-    wait = throttle.acquire(("signup_ip", throttle.client_ip(), *SIGNUP_ATTEMPTS))
+    wait = throttle.acquire(("signup_ip", throttle.visitor(), *SIGNUP_ATTEMPTS))
     if wait:
         return _auth_failure("signup.html", throttle.retry_message(wait),
                              "RATE_LIMITED", 429, retry_after=wait, **ctx)
@@ -742,30 +759,30 @@ def login():
     password = str(data.get("password", ""))
     ctx = {"email": identifier, "google_signin_url": _google_signin_url(), "kept_plan": _kept_plan(new=False)}
 
-    # Only failures count, but the account's slot is taken before the password is checked: guesses that arrive
-    # together must not all pass.
-    ip = throttle.client_ip()
-    wait = throttle.check("login_ip", ip, *LOGIN_IP_FAILURES)
-    if identifier and not wait:
-        wait = throttle.acquire(("login_id", identifier, *LOGIN_ID_FAILURES))
-    if wait:
-        return _auth_failure("login.html", throttle.retry_message(wait),
-                             "RATE_LIMITED", 429, retry_after=wait, **ctx)
-
     conn = db.get_db()
     row = None
     if identifier:
         if "@" in identifier:
             row = conn.execute(
-                """SELECT id, username, password_hash, session_version FROM users
+                """SELECT id, username, email, password_hash, session_version FROM users
                     WHERE lower(email) = %s AND NOT is_demo ORDER BY id LIMIT 1""",
                 (identifier.lower(),),
             ).fetchone()
         else:
             row = conn.execute(
-                "SELECT id, username, password_hash, session_version FROM users WHERE username = %s AND NOT is_demo",
+                "SELECT id, username, email, password_hash, session_version FROM users WHERE username = %s AND NOT is_demo",
                 (identifier,),
             ).fetchone()
+
+    # Only failures count, but the account's slot is taken before the password is checked: guesses that arrive
+    # together must not all pass.
+    ip, account = throttle.visitor(), row and row["email"] or identifier
+    wait = throttle.check("login_ip", ip, *LOGIN_IP_FAILURES)
+    if account and not wait:
+        wait = throttle.acquire(("login_id", account, *LOGIN_ID_FAILURES))
+    if wait:
+        return _auth_failure("login.html", throttle.retry_message(wait),
+                             "RATE_LIMITED", 429, retry_after=wait, **ctx)
 
     password_ok = check_password_hash(row["password_hash"] if row else _DUMMY_PASSWORD_HASH, password)
     if not identifier or not password or not row or not password_ok:
@@ -773,7 +790,7 @@ def login():
         return _auth_failure("login.html", "Invalid email or password.",
                              "INVALID_CREDENTIALS", 401, **ctx)
 
-    throttle.release("login_id", identifier)
+    throttle.release("login_id", account)
     ownership.password_was_right(conn, row["id"])           # before the new session forgets what this browser has shown
     back, kept = _page_that_asked(), try_plan.waiting(session)
     _start_session(row["id"], row["username"], row["session_version"])
@@ -797,7 +814,7 @@ def login():
 GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
 GOOGLE_ISSUERS = ("https://accounts.google.com", "accounts.google.com")
-GOOGLE_SIGNIN_ATTEMPTS = (20, 15 * 60)       # callbacks per client IP
+GOOGLE_SIGNIN_ATTEMPTS = (20, 15 * 60)       # callbacks per visitor
 GOOGLE_FLOW_MAX_AGE = 10 * 60                # seconds a started sign-in stays valid
 
 
@@ -940,7 +957,7 @@ def google_signin_callback():
     if not config.google_client().configured:
         return _google_fail("You can’t log in with Google right now. Please use your email and password.")
 
-    wait = throttle.acquire(("google_ip", throttle.client_ip(), *GOOGLE_SIGNIN_ATTEMPTS))
+    wait = throttle.acquire(("google_ip", throttle.visitor(), *GOOGLE_SIGNIN_ATTEMPTS))
     if wait:
         return _google_fail(throttle.retry_message(wait))
 
@@ -1168,9 +1185,9 @@ def restore_address(token):
 # Forgot / reset password (single-use links; their tokens: password_reset.py)
 # ---------------------------------------------------------------------------
 
-FORGOT_IP_ATTEMPTS = (10, 60 * 60)      # reset requests per client IP
+FORGOT_IP_ATTEMPTS = (10, 60 * 60)      # reset requests per visitor
 FORGOT_EMAIL_ATTEMPTS = (3, 60 * 60)    # reset requests per email address
-RESET_IP_ATTEMPTS = (10, 60 * 60)       # password submissions per client IP
+RESET_IP_ATTEMPTS = (10, 60 * 60)       # password submissions per visitor
 RESTORE_ATTEMPTS = (8, 15 * 60)         # passwords tried to undo a new address, per account
 RESET_EMAIL_ATTEMPTS = (10, 60 * 60)    # password submissions per account's email address
 
@@ -1187,7 +1204,7 @@ def forgot_password():
     email = str(data.get("email", "")).strip().lower()
     ctx = {"email": email}
 
-    limits = [("forgot_ip", throttle.client_ip(), *FORGOT_IP_ATTEMPTS)]
+    limits = [("forgot_ip", throttle.visitor(), *FORGOT_IP_ATTEMPTS)]
     if email:
         limits.append(("forgot_email", email, *FORGOT_EMAIL_ATTEMPTS))  # whether or not the account exists
     wait = throttle.acquire(*limits)
@@ -1232,7 +1249,7 @@ def reset_password(token):
         return _auth_failure("reset_password.html", message, code, status, state="form", **extra)
 
     if request.method == "POST":
-        wait = throttle.acquire(("reset_ip", throttle.client_ip(), *RESET_IP_ATTEMPTS))
+        wait = throttle.acquire(("reset_ip", throttle.visitor(), *RESET_IP_ATTEMPTS))
         if wait:
             return failure(throttle.retry_message(wait), "RATE_LIMITED", 429, retry_after=wait)
 
@@ -1293,7 +1310,7 @@ def unsubscribe(token):
 def logout():
     demo.leave()
     notifications.forget_this_device()
-    session.clear()
+    sign_out()
     if wants_json():
         return jsonify({"success": True, "redirect": url_for("login")})
     return redirect(url_for("login"))
@@ -1463,7 +1480,7 @@ def subscribe():
     email = str(request.form.get("email", "")).strip().lower()
     target = url_for("home") + "#updates"
 
-    wait = throttle.acquire(("newsletter_ip", throttle.client_ip(), *NEWSLETTER_ATTEMPTS))
+    wait = throttle.acquire(("newsletter_ip", throttle.visitor(), *NEWSLETTER_ATTEMPTS))
     if wait:
         flash(throttle.retry_message(wait), "error")
         return redirect(target)

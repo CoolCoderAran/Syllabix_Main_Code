@@ -109,6 +109,8 @@ def active_rules(conn, user_id):
 
 
 def _count(conn, user_id):
+    """How many rules there are. Whoever asks is about to add one, so the next one waits until that is there."""
+    db.lock(conn, "rules", user_id)
     return conn.execute("SELECT COUNT(*) AS n FROM symbolic_rules WHERE user_id = %s", (user_id,)).fetchone()["n"]
 
 

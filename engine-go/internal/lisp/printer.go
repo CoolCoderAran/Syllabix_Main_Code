@@ -45,6 +45,9 @@ func (p *printer) write(s string) {
 func (p *printer) print(x Value, depth int) {
 	l, ok := x.(*List)
 	if !ok {
+		if s, isText := x.(string); isText {
+			x = py.Head(s, max(p.room, 0)) // all of a long text would take long to quote
+		}
 		p.write(printAtom(x))
 		return
 	}

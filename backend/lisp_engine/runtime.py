@@ -2,9 +2,10 @@
 
 Budgets (per evaluation, enforced by :class:`Ctx`):
 
-* **steps**: one step per function application (builtin or user function), plus one per element a
-  builtin compares and one per 8 arguments of ``apply``. The dialect has no looping special
-  forms, so every unbounded computation goes through applications.
+* **steps**: one step per function application (builtin or user function), plus what a builtin does behind
+  it: one per element it compares, one per argument if there are many (:func:`call_steps`), and one per 8
+  elements or characters it only copies or reads. The dialect has no looping special forms, so every
+  unbounded computation goes through applications.
 * **time**: checked every ``CHECK_EVERY`` steps. It is this thread's CPU time: on a busy server the
   wall clock runs on while the rule waits, and harmless rules would be switched off.
 * **depth**: user-function nesting (also bounds Python recursion).
@@ -61,6 +62,11 @@ class Ctx:
         self.cells += n
         if self.cells > self.max_cells:
             raise MemoryLimitExceeded(f"rule allocated more than {self.max_cells} cells")
+
+
+def call_steps(n):
+    """What it costs to call a builtin with ``n`` arguments. It may have to add them all up."""
+    return 1 + n if n >= 8 else 1
 
 
 class Builtin:
@@ -147,7 +153,7 @@ def apply_fn(f, args, ctx):
         return apply_fn(target, args, ctx)
     if t is Builtin:
         n = len(args)
-        ctx.steps += 1 + (n >> 3)
+        ctx.steps += call_steps(n)
         if ctx.steps > ctx.check_at:
             ctx.checkpoint()
         if n < f.min or (f.max is not None and n > f.max):

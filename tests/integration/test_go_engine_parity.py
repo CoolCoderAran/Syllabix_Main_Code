@@ -4,10 +4,12 @@ error codes and messages, cost, rule verdicts and explanations, complete rebalan
 Then what happens around it: malformed requests, a sidecar that is down, slow, outdated or wrong.
 
 The random inputs are the same on every run (tests/support/lisp_programs.py, weeks.py)."""
+import contextlib
 import json
 import random
 import socket
 import threading
+import time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -306,7 +308,7 @@ def test_both_keep_to_the_hours_of_each_day(both, client, seed):
 # --------------------------------------------------------------------------- when things go wrong
 def small_week():
     tasks, events = crunch_week(MONDAY_8AM)
-    return lambda: plain(mcts_scheduler.optimize(tasks, events, scheduler_config(MONDAY_8AM, iterations=60, time_budget_ms=60_000)))
+    return lambda: plain(mcts_scheduler.optimize(tasks, events, scheduler_config(MONDAY_8AM, iterations=60, time_budget_ms=60_000, profiles=("recommended",))))
 
 
 class Impostor:
@@ -383,8 +385,13 @@ def test_a_missing_socket_or_nonsense_url_falls_back(fallback, tmp_path, monkeyp
     ((500, b'{"error": {"code": "INTERNAL", "message": "boom"}}'), "500 boom"),
     ((502, b"Bad gateway"), "using Python"),
     ((200, b'{"lisp_engine": "1", "plans": [{"profile": "recommended", "reward": 1}]}'), "invalid plan"),
-], ids=["html", "wrong-type", "other-version", "error", "proxy-error", "incomplete-plan"])
-def test_a_useless_answer_falls_back(fallback, reply, reason):
+    ((200, b'{"lisp_engine": "1", "plans": []}'), "invalid plan"),
+    ((200, b'{"lisp_engine": "1", "plans": [{"profile": "sprint", "reward": 1, "components": {}, "iterations": 1, "blocks": []}]}'), "invalid plan"),
+    ((200, b'{"lisp_engine": "1", "plans": [{"profile": "recommended", "reward": NaN, "components": {}, "iterations": 1, "blocks": []}]}'), "NaN"),
+    ((200, b'{"lisp_engine": "1", "plans": []' + b" " * 3000 + b"}"), "too long"),
+], ids=["html", "wrong-type", "other-version", "error", "proxy-error", "incomplete-plan", "no-plan", "another-plan", "not-a-number", "endless"])
+def test_a_useless_answer_falls_back(fallback, monkeypatch, reply, reason):
+    monkeypatch.setattr(engine_client, "MAX_REPLY_BYTES", 2000)
     server = Impostor(lambda _body: reply)
     try:
         (message,) = fallback(server.url)
@@ -438,6 +445,54 @@ def test_a_slow_sidecar_is_given_up_after_the_timeout(fallback):
         assert "timed out" in message
     finally:
         release.set()
+        server.stop()
+
+
+@pytest.mark.parametrize("start", [b"", b"HTTP/1.1 200 OK\r\nContent-Length: 9999\r\n\r\n"], ids=["head", "body"])
+def test_a_sidecar_that_answers_letter_by_letter_is_given_up_in_time_too(fallback, start):
+    """The timeout only counted from one byte to the next, so such an answer kept the request for as long as it liked."""
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        def drip():
+            conn, _address = server.accept()
+            with conn, contextlib.suppress(OSError):
+                conn.recv(65536)
+                conn.sendall(start)
+                for _ in range(400):
+                    conn.sendall(b"X")
+                    threading.Event().wait(0.01)
+        threading.Thread(target=drip, daemon=True).start()
+        began = time.monotonic()
+        (message,) = fallback(f"http://127.0.0.1:{server.getsockname()[1]}", GO_ENGINE_TIMEOUT_MS="100")
+        assert "timed out" in message and time.monotonic() - began < 3
+
+
+@pytest.mark.parametrize("spoil", [
+    lambda f: [dict(x, rule=99) for x in f], lambda f: [dict(x, task=0) for x in f], lambda f: f[:-1], lambda f: [], lambda f: None, lambda f: [None for _ in f],
+    lambda f: [dict(x, blocked="<b>") for x in f], lambda f: [dict(x, blocked=10**30) for x in f], lambda f: [dict(x, blocked=-1) for x in f], lambda f: [dict(x, min=None) for x in f],
+    lambda f: [dict(x, error="broken") for x in f], lambda f: [dict(x, error={"message": 5}) for x in f],
+], ids=["unknown-rule", "wrong-task", "one-too-few", "none", "null", "nulls", "text", "huge", "negative", "no-number", "no-message", "odd-message"])
+def test_findings_that_make_no_sense_are_never_shown(sidecar, patient, client, seed, monkeypatch, caplog, spoil):
+    """"Simply wrong" was a 500 there."""
+    for title in "Problem set", "Essay":
+        seed.task(client.user_id, title, subject="Math", estimated_minutes=60)
+    for name in "no_late_math", "morning_stem":
+        client.post("/api/rules", json={"lisp_code": SAMPLE_RULES[name], "is_active": True})
+    monkeypatch.setenv("USE_GO_ENGINE", "0")
+    want = client.get("/planner/insights/rules").get_json()
+
+    def wrong(body):
+        with contextlib.closing(engine_client._open(sidecar.url, 10)) as conn:
+            conn.request("POST", "/v1/lisp/evaluate", json.dumps(body), {"Content-Type": "application/json"})
+            reply = json.loads(conn.getresponse().read())
+        return 200, json.dumps(dict(reply, findings=spoil(reply["findings"]))).encode()
+    server = Impostor(wrong)
+    try:
+        monkeypatch.setenv("USE_GO_ENGINE", "1")
+        monkeypatch.setenv("GO_ENGINE_URL", server.url)
+        caplog.clear()
+        assert client.get("/planner/insights/rules").get_json() == want and want["tasks"] and server.requests == 1
+        assert [r.getMessage() for r in caplog.records if r.name == "syllabix.engine_client"] == ["Go engine client failed; using Python"]
+    finally:
         server.stop()
 
 

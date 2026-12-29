@@ -565,13 +565,30 @@ def ai_chat_stream(user_id):
     )
 
 
-def settle_proposals(conn, user_id, message_id, tasks=(), blocks=()):
+def _answer(conn, user_id, message_id):
+    """The answer that proposals came with, or None. Until the end of the transaction nobody else gets it."""
+    row = conn.execute("SELECT id, payload FROM chat_messages WHERE id = %s AND user_id = %s FOR UPDATE", (whole_number(message_id), user_id)).fetchone()
+    return row if row and isinstance(row["payload"], dict) else None
+
+
+def not_added_yet(conn, user_id, message_id, items):
+    """Without the tasks or blocks that got in before, unless somebody has taken that back. Another tab still shows them all, and a
+    second click that comes at the same moment has to wait here for the first."""
+    row = _answer(conn, user_id, message_id)
+    added = row["payload"].get("added", []) if row else []
+    applied = {r["id"] for r in conn.execute("SELECT id FROM ai_revisions WHERE id = ANY(%s) AND status = 'applied'",
+                                             ([x["revision_id"] for x in added],)).fetchall()}
+    return [item for item in items if not any(x["revision_id"] in applied and item in x["items"] for x in added)]
+
+
+def settle_proposals(conn, user_id, message_id, revision_id, tasks=(), blocks=()):
     """What was added is no longer proposed: the answer it came with forgets it. Otherwise the conversation would offer the same
     tasks again whenever it is opened, and they would get in twice."""
-    row = conn.execute("SELECT id, payload FROM chat_messages WHERE id = %s AND user_id = %s FOR UPDATE", (whole_number(message_id), user_id)).fetchone()
-    if row and isinstance(row["payload"], dict):
+    row = _answer(conn, user_id, message_id)
+    if row:
         left = {**row["payload"], "proposed_tasks": [t for t in _sanitize_proposed_tasks(row["payload"]) if t not in tasks],
-                "proposed_schedule": [b for b in row["payload"].get("proposed_schedule") or [] if b not in blocks]}
+                "proposed_schedule": [b for b in row["payload"].get("proposed_schedule") or [] if b not in blocks],
+                "added": [*row["payload"].get("added", []), {"revision_id": revision_id, "items": [*tasks, *blocks]}]}
         left.pop("proposed_task", None)
         conn.execute("UPDATE chat_messages SET payload = %s WHERE id = %s", (jsonb(left), row["id"]))
 
@@ -596,6 +613,10 @@ def accept_proposed_task(user_id):
     else:
         items = [data.get("proposed_task") or data]
 
+    conn = db.get_db()
+    items = not_added_yet(conn, user_id, data.get("message_id"), items)
+    if not items:
+        return api_error("That’s in your Planner already.", "ALREADY_ADDED", 409)
     validated_tasks = []
     for index, task_data in enumerate(items):
         if not isinstance(task_data, dict):
@@ -607,7 +628,6 @@ def accept_proposed_task(user_id):
             return api_error(error, "VALIDATION_ERROR", 400, index=index)
         validated_tasks.append(validated)
 
-    conn = db.get_db()
     label = (f"Syllabix AI added task: {validated_tasks[0]['title']}" if len(validated_tasks) == 1
              else f"Syllabix AI added {len(validated_tasks)} tasks")
     recorder = RevisionRecorder(conn, user_id, "chat_apply", label)
@@ -617,7 +637,7 @@ def accept_proposed_task(user_id):
         recorder.created("task", new_task_id)
         task_ids.append(new_task_id)
     revision_id = recorder.finish()
-    settle_proposals(conn, user_id, data.get("message_id"), tasks=items)
+    settle_proposals(conn, user_id, data.get("message_id"), revision_id, tasks=items)
     milestones.reach(conn, user_id, "first_task")
     conn.commit()
 

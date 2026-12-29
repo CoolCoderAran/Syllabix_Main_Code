@@ -113,6 +113,13 @@ def test_at_most_the_rule_limit_per_student(client):
     assert r.status_code == 400 and r.get_json()["code"] == "RULE_LIMIT"
 
 
+def test_two_rules_at_once_do_not_both_get_the_last_place(client, sql, monkeypatch, meet, at_once):
+    monkeypatch.setattr(rules_api, "MAX_RULES_PER_USER", 1)
+    meet(rules_api, "_count", patience=1)
+    answers = at_once(*[lambda n=n: create(client.other_device(), f"(defrule r{n} :soft (task) 0)") for n in range(2)])
+    assert sorted(r.status_code for r in answers) == [201, 400] and sql.scalar("SELECT count(*) FROM symbolic_rules WHERE user_id = %s", client.user_id) == 1
+
+
 def test_rebalance_honours_active_rules_and_carries_the_trace(student):
     plan = student.post("/api/intelligence/rebalance", json={"horizon_days": 7}).get_json()
     math_blocks = [b for o in plan["options"] for b in o["blocks"] if b["title"] == "Calc problem sets"]

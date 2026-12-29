@@ -131,6 +131,17 @@ def test_an_undo_that_dies_part_way_changes_nothing_and_can_be_retried(client, s
     assert sql.scalar(live, client.user_id) == 0
 
 
+@pytest.mark.parametrize("write", [lambda c, *row: c.execute("INSERT INTO users (username, email, password_hash, timezone, session_version) VALUES (%s, %s, %s, %s, NULL)", row),
+                                   lambda c, *row: c.cursor().executemany("INSERT INTO users (username, email, password_hash, timezone, session_version) VALUES (%s, %s, %s, %s, NULL)", [row]),
+                                   lambda c, *row: c.execute("SELECT %s::text::bigint, %s, %s, %s", row)], ids=["one", "many", "a value"])
+def test_an_error_does_not_repeat_the_row(app, write):
+    """PostgreSQL adds it to what a constraint says, and that goes to the log: addresses, password hashes, what a student has written."""
+    with app.app_context(), pytest.raises(psycopg.Error) as caught:
+        write(db.get_db(), "not a number", "ada@school.example", "scrypt:SECRET", "UTC")
+    assert "ada@school.example" not in str(caught.value) and "SECRET" not in str(caught.value) and str(caught.value)
+    assert caught.value.diag.message_primary in str(caught.value)                       # and what went wrong is still there
+
+
 # --------------------------------------------------------------------------- connection pool
 @pytest.mark.allows_500
 def test_more_failed_requests_than_the_pool_has_connections_never_exhaust_it(client, reject_rows):

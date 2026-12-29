@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import re
 from datetime import date, datetime, timedelta
+from time import thread_time
 from typing import List, Optional
 
 from flask import Blueprint, current_app, jsonify
@@ -47,6 +48,7 @@ BLOCK_WINDOW_DAYS = 14
 MAX_DETAIL_BLOCKS = 12
 MAX_ARCHIVED = 100
 MAX_RULE_EVALS = 60_000
+MAX_RULE_SECONDS = 1.0      # processor time for all rules of a request: each check may take 5 ms
 
 
 # ---------------------------------------------------------------------------
@@ -407,6 +409,7 @@ def reorder(user_id):
     conn = db.get_db()
     if len(planner.owned_ids(conn, user_id, ordered)) != len(ordered):
         return api_error("One or more tasks were not found.", "TASK_NOT_FOUND", 404)
+    db.lock_user_schedule(conn, user_id)
     before = {r["id"]: {"sort_order": r["sort_order"]} for r in conn.execute(
         "SELECT id, sort_order FROM planner_tasks WHERE user_id = %s AND id = ANY(%s) FOR UPDATE", (user_id, ordered)).fetchall()}
     conn.execute(
@@ -450,6 +453,8 @@ class _RuleContext:
         import mcts_scheduler
         import rules_api
         from symbolic_policy import by_day, rule_events
+
+        self.until = thread_time() + MAX_RULE_SECONDS
 
         self.bindings, self.warnings = rules_api.active_rules(conn, user_id)
         self.tasks = {}
@@ -497,6 +502,8 @@ class _RuleContext:
         """``(rule, points or whether it allows this)`` for a scheduled block of the planner row; without rules that fail on it."""
         values = self.values(self.task_of(row), self.to_abs(start), self.to_abs(end), own_block=True)
         for b in self.bindings:
+            if thread_time() > self.until:
+                return
             try:
                 yield b, b.rule.score(values) if b.kind == "soft" else b.rule.allows(values)
             except LispError:
@@ -515,7 +522,7 @@ class _RuleContext:
 
 def _rule_findings(rc, tasks):
     """What every rule makes of every task on a grid of candidate slots (hourly, study hours, next 7
-    days): ``(findings by task id, slots, whether MAX_RULE_EVALS cut it short)``. The Go sidecar does
+    days): ``(findings by task id, slots, whether a limit cut it short)``. The Go sidecar does
     the evaluating when there is one."""
     grid, out = rc.grid(), {}
     reply = engine_client.check_rules(rc.bindings, tasks, [rc.values(None, s, e) for s, e in grid], rc.events,
@@ -539,11 +546,13 @@ def _rule_findings(rc, tasks):
 
 def _task_rule_findings(rc, task, grid, budget):
     """[{rule, words, kind, blocked | delta_min/delta_max, checked}] for one task. ``budget`` caps the evaluations of
-    all tasks together."""
+    all tasks together, and ``rc.until`` the time for them."""
     findings = []
     for b in rc.bindings:
         blocked, deltas, error = 0, [], None
         for s, e in grid:
+            if thread_time() > rc.until:
+                budget[0] = 0
             if budget[0] <= 0:
                 break
             budget[0] -= 1
@@ -640,14 +649,14 @@ def task_details(user_id, task_id):
         rules = [dict(f, task_id=tid, task_title=rc.tasks[tid].title) for tid, found in findings.items() for f in found]
     prefs, use_24h = scheduling_data.get_prefs(conn, user_id), settings_store.uses_24h(conn, user_id)
     blocks = []
-    whys = trust.for_blocks(conn, user_id, tz, now, [((tid, s), tid, s, e) for tid, s, e in planned if tid in by_id][:MAX_DETAIL_BLOCKS])
-    for tid, s, e in planned:
-        if tid in by_id:
-            _short, full = _slot_label(s, e, now.date(), use_24h)
-            constraining = {f["rule"]: f for f in rules if f.get("blocked")}
-            blocks.append({"task_id": tid, "title": by_id[tid]["title"], "start": s.isoformat(), "end": e.isoformat(),
-                           "label": full, "why": whys.get((tid, s)),
-                           "reasons": _placement_reasons(rc, prefs, by_id[tid], s, e, tz, constraining)})
+    shown = [(tid, s, e) for tid, s, e in planned if tid in by_id][:MAX_DETAIL_BLOCKS]
+    whys = trust.for_blocks(conn, user_id, tz, now, [((tid, s), tid, s, e) for tid, s, e in shown])
+    constraining = {f["rule"]: f for f in rules if f.get("blocked")}
+    for tid, s, e in shown:
+        _short, full = _slot_label(s, e, now.date(), use_24h)
+        blocks.append({"task_id": tid, "title": by_id[tid]["title"], "start": s.isoformat(), "end": e.isoformat(),
+                       "label": full, "why": whys.get((tid, s)),
+                       "reasons": _placement_reasons(rc, prefs, by_id[tid], s, e, tz, constraining)})
     sessions = conn.execute(
         """SELECT COUNT(*) AS n FROM focus_sessions WHERE user_id = %s AND status = 'completed' AND task_id = ANY(%s)""",
         (user_id, list(by_id)),
@@ -658,7 +667,7 @@ def task_details(user_id, task_id):
         "row": rows[0],
         "calibration": cognitive["calibration"],
         "memory": cognitive["memory"],
-        "blocks": blocks[:MAX_DETAIL_BLOCKS],
+        "blocks": blocks,
         "rules": rules,
         "rule_warnings": rc.warnings if rc is not None else [],
         "focus_sessions": sessions,

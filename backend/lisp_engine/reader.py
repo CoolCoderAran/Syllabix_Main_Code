@@ -14,6 +14,7 @@ The reader is a sandbox boundary: it rejects read-time evaluation (``#.``), ever
 symbols (``sb-ext:run-program``), and it caps size, token count and nesting depth.
 """
 import re
+import sys
 import threading
 import weakref
 from fractions import Fraction
@@ -205,7 +206,7 @@ def to_str(x, limit=None):
     Lists can share their parts, so an unlimited print of a small runtime value may be endless:
     only print values that came straight from the reader without a limit."""
     out = []
-    _print(x, out, limit + 1 if limit is not None else float("inf"), 0)
+    _print(x, out, limit + 1 if limit is not None else sys.maxsize, 0)
     text = "".join(out)
     return text if limit is None or len(text) <= limit else text[:limit - 1] + "…"
 
@@ -218,7 +219,7 @@ def brief(x):
 def _print(x, out, room, depth):
     """Append the text of ``x`` to ``out`` until ``room`` characters are used; returns what is left."""
     if type(x) is not tuple:
-        out.append(_print_atom(x))
+        out.append(_print_atom(x[:max(room, 0)] if type(x) is str else x))      # (all of a long text would take long to quote)
         return room - len(out[-1])
     if depth >= MAX_PRINT_DEPTH:
         out.append("...")

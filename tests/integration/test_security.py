@@ -96,6 +96,24 @@ def test_every_state_changing_route_requires_the_csrf_token(client, method, url,
     assert wrong.status_code == 403
 
 
+def test_the_form_of_another_website_changes_nothing_not_even_the_session(client):
+    """It comes without the session cookie (SameSite), and the answer brought a new, empty one: any website could log a student out."""
+    stranger = client.app.test_client()
+    for path in "/planner/add", "/logout", "/login", "/no-such-page":
+        r = stranger.post(path, data={"title": "x", "csrf_token": "guess"}, headers={"Sec-Fetch-Site": "cross-site", "Referer": "https://evil.example/"})
+        assert r.status_code == 403 and "Set-Cookie" not in r.headers and "Location" not in r.headers, path
+    own = client.raw.post("/logout", data={"csrf_token": client.csrf}, headers={"Sec-Fetch-Site": "same-origin"})
+    assert own.headers["Location"] == "/login"
+
+
+@pytest.mark.parametrize("referer, leads_to", [("https://evil.example/login", "/login"), ("http://localhost/signup?a=1", "http://localhost/signup?a=1"),
+                                               ("https://localhost/signup", "https://localhost/signup"), ("http://localhost.evil.example/", "/login"),
+                                               ("https://localhost@evil.example/", "/login"), ("http://[", "/login"), ("javascript://localhost/%0aalert(1)", "/login"), ("", "/login")])
+def test_an_old_form_leads_back_to_a_page_of_ours_only(anon, referer, leads_to):
+    """(Behind a proxy we don't know whether the page came with https.)"""
+    assert anon.post("/login", data={"email": "a@example.com"}, headers={"Referer": referer}).headers["Location"] == leads_to
+
+
 def test_the_only_csrf_exempt_writes_have_a_credential_of_their_own(app, sql, make_user):
     """One-click unsubscribe has the signed token in its address. (A browser that renews itself: test_notifications_api.py.)"""
     import app as appmod

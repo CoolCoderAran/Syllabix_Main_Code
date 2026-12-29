@@ -3,14 +3,20 @@ validation, batch actions, quick-add (fields, recurrence, prerequisites), determ
 parsing (graceful without a key), drag-and-drop reorder, recurrence on completion, the inspector
 (edges, est vs actual, placement reasons, rule traces) and rule insights."""
 import re
+import threading
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
+import psycopg
 import pytest
 
+import config
+import db
 import planner
 import planner_view
 from support.clock import noon_zone
+from support.dbtools import ended_or_waiting
 from support.fakes import completion
 from support.samples import RULES
 
@@ -373,6 +379,37 @@ def test_reorder_saves_order_priority_and_dropped_day(client, sql, make_client):
     assert client.post("/planner/reorder", json={"ordered_ids": [t1["id"]], "moved_id": t1["id"], "priority": 7}).status_code == 400
 
 
+CHANGES = {                 # what a student does -> how: with two tasks, one that was archived, and what takes back a deletion, a tick and an edit
+    "tick": lambda c, x: c.post(f"/planner/toggle/{x.one}", json={"completed": True}), "edit": lambda c, x: c.post(f"/planner/update/{x.one}", json={"priority": 1}),
+    "delete": lambda c, x: c.post(f"/planner/delete/{x.one}"), "restore": lambda c, x: c.post(f"/planner/restore/{x.archived}"),
+    **{f"take back {n}": lambda c, x, n=n: c.post("/planner/undo", json=x.undo[n]) for n in ("delete", "tick", "edit")},
+    **{f"{action} both": lambda c, x, action=action: c.post("/planner/batch", json={"action": action, "task_ids": [x.two, x.one]}) for action in ("complete", "delete", "shift_today")},
+    "drag": lambda c, x: c.post("/planner/reorder", json={"ordered_ids": [x.two, x.one]}),
+    "drag to another day": lambda c, x: c.post("/planner/reorder", json={"ordered_ids": [x.two, x.one], "moved_id": x.one, "due_date": d(2)}),
+}
+
+
+@pytest.mark.parametrize("what", CHANGES)
+def test_whoever_changes_several_tasks_takes_turns(client, sql, what):
+    """Two tabs that lock the same tasks in another order wait for each other, until PostgreSQL ends one of them: a 500 after a second.
+    So each one takes the student's turn before it locks a single task."""
+    ids = SimpleNamespace(**{name: add(client, title=name, due_date=d(1))[1]["id"] for name in ("one", "two", "archived", "gone", "done", "edited")})
+    sql("UPDATE planner_tasks SET is_deleted = 1, archived_at = now() WHERE id = %s", ids.archived)
+    ids.undo = {"delete": client.post(f"/planner/delete/{ids.gone}").get_json()["undo"], "tick": client.post(f"/planner/toggle/{ids.done}", json={"completed": True}).get_json()["undo"],
+                "edit": client.post(f"/planner/update/{ids.edited}", json={"title": "Changed"}).get_json()["undo"]}
+    with psycopg.connect(config.database_url()) as other:
+        db.lock_user_schedule(other, client.user_id)
+        answers = []
+        request = threading.Thread(target=lambda: answers.append(CHANGES[what](client, ids)), daemon=True)
+        request.start()
+        ended_or_waiting(request, sql)
+        assert request.is_alive(), "it didn't wait"
+        other.execute("SELECT 1 FROM planner_tasks WHERE user_id = %s FOR UPDATE NOWAIT", (client.user_id,))
+        other.rollback()
+        request.join(20)
+        assert answers[0].status_code == 200
+
+
 def test_a_drop_that_is_refused_moves_nothing(client, sql, make_client):
     one, two = (add(client, title=t, due_date=d(1), priority=2)[1]["id"] for t in ("One", "Two"))
     client.post("/planner/reorder", json={"ordered_ids": [one, two]})
@@ -384,6 +421,17 @@ def test_a_drop_that_is_refused_moves_nothing(client, sql, make_client):
     assert sql("SELECT sort_order, priority, due_date FROM planner_tasks WHERE user_id = %s ORDER BY id", client.user_id) == before
     client.post("/planner/reorder", json={"ordered_ids": [two, one], "moved_id": two, "due_date": ""})                   # dropped on "No date"
     assert sql.scalar("SELECT due_date FROM planner_tasks WHERE id = %s", two) is None
+
+
+@pytest.mark.parametrize("recurrence", ["daily\n", "weekly:mon\n", "weekly:", "weekly:mon,", "Daily", "daily "])
+def test_how_a_task_repeats_is_checked_to_the_last_character(client, sql, recurrence):
+    """A line break at the end got through to the database, which refused it: a 500, and the whole row in the log."""
+    task_id = add(client, title="Reading")[1]["id"]
+    for path, body in (("/planner/add", {}), ("/planner/quick-add", {}), (f"/planner/update/{task_id}", {}), ("/planner/accept-proposal", None)):
+        task = {"title": "Reading", "recurrence": recurrence}
+        r = client.post(path, json={**body, **task} if body is not None else {"proposed_tasks": [task]})
+        assert (r.status_code, r.get_json()["error"]) == (400, "Recurrence must look like daily or weekly:mon,wed."), path
+    assert sql("SELECT title, recurrence FROM planner_tasks WHERE user_id = %s", client.user_id) == [{"title": "Reading", "recurrence": None}]
 
 
 def test_completing_a_recurring_task_adds_the_next_occurrence_once(client, sql):
@@ -532,6 +580,20 @@ def test_rules_are_checked_on_working_days_only_and_up_to_a_limit(inspected, mon
     limited = insights()
     assert limited["partial"] is True and sum(f["checked"] for found in limited["tasks"].values() for f in found) <= 3
     assert sum(f["checked"] for found in whole["tasks"].values() for f in found) > 3
+
+
+def test_checking_rules_takes_only_so_long_however_slow_they_are(inspected, monkeypatch):
+    """Each check may take 5 ms, and there can be 60,000 of them. One rule that uses half of its time made the Planner take five seconds,
+    and with 22 of them it never answered."""
+    details = f"/planner/task/{inspected.ids['main']}/details"
+    inspected.post("/api/rules", json={"lisp_code": "(defrule always :soft (task) 5)"})
+    assert inspected.get("/planner/insights/rules").get_json()["partial"] is False
+    assert any(f["rule"] == "always" for f in inspected.get(details).get_json()["rules"]) and "Fits your wish “always”." in inspected.get(details).get_json()["blocks"][0]["reasons"]
+    monkeypatch.setattr(planner_view, "MAX_RULE_SECONDS", 0)
+    late = inspected.get("/planner/insights/rules").get_json()
+    assert late["partial"] is True and not any(late["tasks"].values()) and late["rules"]
+    shown = inspected.get(details).get_json()
+    assert shown["rules"] == [] and shown["blocks"] and not any("wish" in reason for reason in shown["blocks"][0]["reasons"])
 
 
 def test_rule_insights_roll_subtask_findings_up_to_their_row(inspected):

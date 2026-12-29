@@ -18,6 +18,7 @@ def event(client):
     ({"start_time": "2030-01-05 10:00"}, "Invalid date/time"), ({"start_time": "2030-02-30T10:00"}, "Invalid date/time"), ({"end_time": ""}, "Invalid date/time"),
     ({"is_all_day": True, "start_time": "someday"}, "Invalid date/time"), ({"is_all_day": True, "end_time": "2030-13-01"}, "Invalid date/time"),
     ({"start_time": "1492-10-12T10:00"}, "Check the year"), ({"is_all_day": "1", "start_time": "2030-01-05", "end_time": "2300-01-01"}, "Check the year"),
+    ({"is_all_day": True, "start_time": "9999-12-31", "end_time": ""}, "Check the year"),               # there is no day after it
 ])
 def test_an_event_that_cannot_be_is_refused_and_nothing_changes(client, sql, event, change, message):
     for path in ("/api/calendar/events/add", f"/api/calendar/events/update/{event}"):

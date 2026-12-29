@@ -397,6 +397,32 @@ def test_what_was_added_is_not_proposed_again(make_client, use_ai):
     assert c.post("/planner/accept-proposal", json={"proposed_tasks": [draft], "message_id": "none"}).status_code == 201
 
 
+@pytest.mark.parametrize("what, url, name, table", [("proposed_tasks", "/planner/accept-proposal", "proposed_tasks", "planner_tasks"),
+                                                    ("proposed_schedule", "/api/calendar/apply-schedule", "blocks", "events")])
+def test_what_was_added_once_is_not_added_again_unless_it_was_undone(client, use_ai, sql, at_once, what, url, name, table):
+    """A second tab still shows the list, and a click there added everything once more."""
+    use_ai(completion(parsed=reply(tasks=[ai.ProposedTask(**task("Outline")), ai.ProposedTask(**task("Draft"))])))
+    body = client.post("/api/ai/chat", json={"query": "Break down my essay"}).get_json()
+    sent = {name: body[what], "message_id": body["message_id"]}
+    count = lambda: sql.scalar(f"SELECT count(*) FROM {table} WHERE user_id = %s AND is_deleted = 0", client.user_id)       # noqa: E731
+    answers = at_once(*[lambda: client.other_device().post(url, json=sent) for _ in range(3)])
+    assert sorted(r.status_code for r in answers) == [201, 409, 409] and count() == len(body[what])
+    late = client.post(url, json=sent)
+    assert (late.status_code, late.get_json()["code"]) == (409, "ALREADY_ADDED") and count() == len(body[what])
+    revision = next(r.get_json()["revision_id"] for r in answers if r.status_code == 201)
+    assert client.post(f"/api/intelligence/revisions/{revision}/undo", json={}).status_code == 200 and count() == 0
+    assert client.post(url, json=sent).status_code == 201 and count() == len(body[what])
+
+
+def test_a_tab_that_still_shows_everything_adds_what_is_missing(client, use_ai, sql):
+    use_ai(completion(parsed=reply(tasks=[ai.ProposedTask(**task("Outline")), ai.ProposedTask(**task("Draft"))])))
+    body = client.post("/api/ai/chat", json={"query": "Break down my essay"}).get_json()
+    for tasks in body["proposed_tasks"][:1], body["proposed_tasks"]:
+        r = client.post("/planner/accept-proposal", json={"proposed_tasks": tasks, "message_id": body["message_id"]})
+        assert r.status_code == 201 and len(r.get_json()["task_ids"]) == 1
+    assert [t["title"] for t in sql("SELECT title FROM planner_tasks WHERE user_id = %s ORDER BY id", client.user_id)] == ["Outline", "Draft"]
+
+
 def test_accepting_proposals_is_all_or_nothing_and_bounded(client, sql):
     r = client.post("/planner/accept-proposal", json={"proposed_tasks": [task("Solo")]})
     assert r.status_code == 201 and len(r.get_json()["task_ids"]) == 1

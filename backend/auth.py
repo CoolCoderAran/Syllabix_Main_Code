@@ -10,6 +10,7 @@ from api import api_error, wants_json
 
 _UNSET = object()
 DEMO_HOURS = 24                 # after that a guest of the demo (demo.py) is signed out, and the account may be deleted
+SESSION_DAYS = 30               # after the last visit
 
 
 def same_secret(a, b):
@@ -28,7 +29,8 @@ def get_authenticated_user_id():
 
     The session cookie is only trusted while the account still exists and its
     ``session_version`` matches; bumping the version (password change, "sign out
-    other devices") invalidates every other browser at once. A guest's ends with the demo.
+    other devices") invalidates every other browser at once. Logging out ends this one
+    (:func:`sign_out`), and a guest's ends with the demo.
     """
     cached = g.get("_auth_user_id", _UNSET)
     if cached is not _UNSET:
@@ -38,18 +40,20 @@ def get_authenticated_user_id():
     if user_id is not None:
         row = db.get_db().execute(
             """SELECT session_version, is_demo,
-                      is_demo AND created_at < (now() AT TIME ZONE 'UTC') - %s * interval '1 hour' AS over
-                 FROM users WHERE id = %s""", (DEMO_HOURS, user_id)
+                      is_demo AND created_at < (now() AT TIME ZONE 'UTC') - %s * interval '1 hour' AS over,
+                      EXISTS (SELECT 1 FROM ended_sessions WHERE id = %s) AS ended
+                 FROM users WHERE id = %s""", (DEMO_HOURS, session.get("id"), user_id)
         ).fetchone()
         # A cookie of the demo never opens a student's account, not even if a restored backup gives out its number once more.
         was_demo = session.get("demo", False)
-        if row is None or row["over"] or row["is_demo"] != was_demo or (row["session_version"] or 0) != session.get("sv", 0):
+        if row is None or row["over"] or row["ended"] or row["is_demo"] != was_demo or (row["session_version"] or 0) != session.get("sv", 0):
             session.clear()
             if was_demo:
                 flash("The demo has ended. Start it again, or create a free account.", "demo")
             user_id = None
         else:
             g._auth_is_guest = row["is_demo"]
+            session.setdefault("id", secrets.token_urlsafe(16))         # (one from before there was such a number)
 
     g._auth_user_id = user_id
     return user_id
@@ -76,7 +80,13 @@ def has_account():
 
 
 def sign_out():
-    """Nobody is signed in in this browser any more, and in this request neither."""
+    """Nobody is signed in in this browser any more, and in this request neither. Not even if the cookie comes back: somebody may have
+    a copy, and an answer that was still on its way brings it once more."""
+    if session.get("id"):
+        conn = db.get_db()
+        conn.execute("INSERT INTO ended_sessions (id) VALUES (%s) ON CONFLICT DO NOTHING", (session["id"],))
+        conn.execute("DELETE FROM ended_sessions WHERE ended_at < now() - %s * interval '1 day'", (SESSION_DAYS + 1,))
+        conn.commit()
     session.clear()
     g.pop("_auth_user_id", None)
 

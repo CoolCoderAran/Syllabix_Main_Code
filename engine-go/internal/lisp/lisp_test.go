@@ -53,7 +53,7 @@ func TestPrograms(t *testing.T) {
 		{`'(1 "two" :three 4.0 1/2 nil t)`, `(1 "two" :three 4.0 1/2 nil t)`, 0, 0},
 		{`(list 1 (list 2))`, `(1 (2))`, 2, 3},
 		{`"say \"hi\""`, `"say \"hi\""`, 0, 0},
-		{`(string-equal "Straße" "STRASSE")`, `nil`, 1, 0},
+		{`(string-equal "Straße" "STRASSE")`, `nil`, 2, 0},
 		{`(string-equal "ΣΑΣ" "σας")`, `t`, 1, 0},
 		{`(string-upcase "straße")`, `"STRASSE"`, 7, 0},
 		{`(search "ü" "Prüfung")`, `2`, 8, 0},
@@ -74,8 +74,8 @@ func TestPrograms(t *testing.T) {
 		{`(funcall (let ((n 0)) (lambda () (setq n (+ n 1)) n)))`, `1`, 3, 1},
 		{`(let* ((a 1) (b (+ a 1))) (setq a 5) (list a b))`, `(5 2)`, 2, 2},
 		{`(cond ((= 1 2) 'no) ((= 1 1) 'yes) (t 'never))`, `yes`, 2, 0},
-		{`(case 2 ((1 2) 'low) (t 'high))`, `low`, 0, 0},
-		{`(case "a" ("a" 1))`, `1`, 0, 0},
+		{`(case 2 ((1 2) 'low) (t 'high))`, `low`, 2, 0},
+		{`(case "a" ("a" 1))`, `1`, 1, 0},
 		{`(when nil 1)`, `nil`, 0, 0},
 		{`(unless nil 1 2)`, `2`, 0, 0},
 		{`(and 1 nil 2)`, `nil`, 0, 0},
@@ -261,6 +261,46 @@ func TestRunawayProgramsAreStopped(t *testing.T) {
 			_, err = m.Evaluate(ones(limit + 1))
 			wantError(t, fmt.Sprintf("one step more than %d", limit), err, StepLimit, "evaluation steps")
 		}
+	}
+}
+
+// The clock is only read every 256 steps, so whatever a builtin copies, compares or adds up behind one of them has to cost.
+func TestWorkBehindAStepIsChargedToo(t *testing.T) {
+	var numbers []string
+	for i := range 300 {
+		numbers = append(numbers, fmt.Sprint(i))
+	}
+	xs, text := strings.Join(numbers, " "), strings.Repeat("aB", 200)
+	for call, steps := range map[string]int{
+		"(string-equal big other)": 200, "(equalp big other)": 200, "(length big)": 100, "(subseq big 0 1)": 100, "(cdr xs)": 37, "(rest xs)": 37,
+		"(nthcdr 1 xs)": 37, "(butlast xs)": 37, "(member 1 xs)": 37, "(+ " + xs + ")": 300, "(< " + xs + ")": 300, "(apply #'max xs)": 300, "(case 299 ((" + xs + ") t))": 300,
+	} {
+		program := "(let* ((xs '(" + xs + ")) (s \"" + text + "\") (big (concatenate 'string s s)) (other (concatenate 'string s s \"x\"))) " + call + ")"
+		var m Machine
+		if _, err := m.Evaluate(program); err != nil || m.Steps <= steps {
+			t.Errorf("%s: %v after %d steps, want more than %d", call[:min(30, len(call))], err, m.Steps, steps)
+		}
+	}
+}
+
+// An explanation quotes 40 characters of each value. It used to put a backslash before every quotation mark of the whole text first.
+func TestExplainingTakesAboutAsLongAsChecking(t *testing.T) {
+	ones, all := strings.Repeat("1 ", 700), "(every (lambda (x) (eq big other)) xs) "
+	texts := strings.Repeat("s ", 50)
+	rule, err := Compile("(defrule quoted :hard (task) (let* ((xs '(" + ones + ")) (s \"" + strings.Repeat(`\"`, 450) + "\") (big (concatenate 'string " + texts +
+		")) (other (concatenate 'string " + texts + "))) (progn " + all + all + all + "nil)))")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m Machine
+	began := time.Now()
+	said, err := m.Explain(rule, inputs("Math", 12))
+	quoted := `"` + strings.Repeat(`\"`, 19) + "…"
+	if want := "Blocked by rule `quoted`: big " + quoted + " = other " + quoted; err != nil || said.Message != want {
+		t.Errorf("%q (%v), want %q", said.Message, err, want)
+	}
+	if took := time.Since(began); took > 300*time.Millisecond {
+		t.Errorf("took %v", took)
 	}
 }
 

@@ -366,6 +366,41 @@ def test_logout_ends_the_session(app):
     assert c.get("/dashboard").status_code == 302
 
 
+def cookie(c):
+    return c.get_cookie("session").value
+
+
+def test_logging_out_ends_the_session_and_not_only_the_cookie(app, sql):
+    """The session is in the cookie, and every answer brings it again. So one that was still on its way ("Plan my week" takes seconds)
+    logged a student in again who had just logged out, on the computer of a school. And a copy went on working for a month."""
+    email = unique("shared")
+    c, phone = signup(app, email), fresh(app)
+    post(phone, "/login", {"email": email, "password": PW})
+    before = cookie(c)
+    assert post(c, "/logout").status_code == 200
+    c.set_cookie("session", before)                                                      # the late answer
+    assert c.get("/planner/view", headers={"X-Requested-With": "XMLHttpRequest"}).status_code == 401
+    c.set_cookie("session", before)
+    assert c.get("/dashboard").headers["Location"] == "/login"
+    assert phone.get("/dashboard").status_code == 200                                    # nobody has logged out there
+    sql("UPDATE ended_sessions SET ended_at = now() - interval '40 days'")               # by now no cookie from before is valid any more
+    post(phone, "/logout")
+    assert sql.scalar("SELECT count(*) FROM ended_sessions WHERE ended_at < now() - interval '31 days'") == 0
+
+
+def test_a_session_from_before_that_can_be_ended_too(app, make_user):
+    """Those who were logged in when this came don't log in again for months."""
+    c = app.test_client()
+    with c.session_transaction() as s:
+        s.update(user_id=make_user(), sv=0, csrf_token="t" * 32)
+        s.permanent = True
+    assert c.get("/dashboard").status_code == 200
+    before = cookie(c)
+    post(c, "/logout")
+    c.set_cookie("session", before)
+    assert c.get("/dashboard").status_code == 302
+
+
 def test_changing_the_password_signs_out_every_other_browser(app, sql):
     email = unique("mia")
     first = signup(app, email)
@@ -407,6 +442,33 @@ def test_the_per_ip_cap_cannot_be_dodged_with_a_spoofed_forwarded_for(app, sql):
     assert r.status_code == 429
     rows = sql("SELECT key FROM auth_throttle LIMIT 5")
     assert rows and all(re.fullmatch(r"[0-9a-f]{64}", r["key"]) for r in rows)        # hashed, no raw emails or IPs
+
+
+def test_an_account_has_one_number_of_guesses_whatever_it_is_called(app, sql):
+    """The username follows from the address, and it had eight guesses of its own."""
+    email = unique("guessed")
+    signup(app, email)
+    c, name = fresh(app), sql.scalar("SELECT username FROM users WHERE email = %s", email)
+    guesses = [post(c, "/login", {"email": who, "password": "bad"}, ip=f"10.2.0.{i}").status_code for i, who in enumerate([email, name] * 6)]
+    assert guesses == [401] * 8 + [429] * 4
+
+
+@pytest.mark.parametrize("path, fields, allowed", [
+    ("/signup", {"password": "weak"}, appmod.SIGNUP_ATTEMPTS[0]), ("/login", {"password": "bad"}, appmod.LOGIN_IP_FAILURES[0]),
+    ("/forgot-password", {}, appmod.FORGOT_IP_ATTEMPTS[0]), ("/reset-password/x", {"password": PW}, appmod.RESET_IP_ATTEMPTS[0])])
+def test_a_new_address_of_the_same_ipv6_connection_is_no_new_visitor(app, path, fields, allowed):
+    """Every home and every phone has 2**64 of them, so a limit for each of them was none."""
+    c = fresh(app)
+    codes = [post(c, path, {"email": unique(f"v{i}"), **fields}, ip=f"2001:db8:7:{len(path):x}::{i + 1:x}").status_code for i in range(allowed + 1)]
+    assert codes[-1] == 429 and 429 not in codes[:-1]
+    assert post(c, path, {"email": unique("next"), **fields}, ip="2001:db8:8::1").status_code != 429             # the neighbours
+
+
+def test_nor_for_the_newsletter(app, mail_configured):
+    c, most = fresh(app), appmod.NEWSLETTER_ATTEMPTS[0]
+    for i in range(most + 3):
+        post(c, "/subscribe", {"email": unique(f"n{i}")}, ip=f"2001:db8:9:1::{i + 1:x}")
+    assert len(mail_configured.contacts) == most
 
 
 def test_successful_logins_are_never_throttled(app):

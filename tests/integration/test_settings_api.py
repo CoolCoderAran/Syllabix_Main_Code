@@ -245,6 +245,8 @@ def test_hours_that_do_not_fit_together_are_refused_with_what_is_there_already(u
     assert save(user, rest_end="").get_json()["fields"] == {"rest_end": "Enter both times, or neither."}
     assert save(user, rest_start="", rest_end="").status_code == 200
     assert save(user, day_hours={"5": ["18:00", "10:00"]}).get_json()["fields"] == {"day_hours": "Saturday: Finish time must be after the start time."}
+    for odd in ("18:00\n", "18:0٠", "24:00"):
+        assert save(user, day_hours={"5": ["10:00", odd]}).get_json()["fields"] == {"day_hours": "Saturday: Enter a time like 09:30."}
 
 
 def test_old_hours_that_would_be_refused_today_do_not_stop_other_changes(user, sql):

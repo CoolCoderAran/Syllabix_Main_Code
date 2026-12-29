@@ -13,7 +13,7 @@ import revisions
 import settings_store
 from api import api_error, json_body, truthy, wants_json, whole_number
 from auth import require_auth
-from db import get_db
+from db import get_db, lock_user_schedule
 from timezones import parse_day, user_zone, utc_text
 
 planner_bp = Blueprint("planner", __name__, url_prefix="/planner")
@@ -23,7 +23,7 @@ MAX_SUBTASK_LEVELS = 20
 STEP_MINUTES = 15               # what a new step takes, until the student says something else
 MAX_TITLE_LENGTH = 255
 MAX_NOTES_LENGTH = 20_000       # every check-in after a focus session may add a line
-RECURRENCE_RE = re.compile(r"^(daily|weekly:(mon|tue|wed|thu|fri|sat|sun)(,(mon|tue|wed|thu|fri|sat|sun)){0,6})$")
+RECURRENCE_RE = re.compile(r"^(daily|weekly:(mon|tue|wed|thu|fri|sat|sun)(,(mon|tue|wed|thu|fri|sat|sun)){0,6})\Z")
 EDITABLE = ("title", "subject", "priority", "estimated_minutes", "due_date", "due_time", "notes", "recurrence", "remind")
 # What a step has in common with its task, until the student gives it something of its own.
 TOGETHER = (("due_date", "due_time"), ("priority",), ("subject",), ("remind",))
@@ -159,6 +159,7 @@ def _subtasks(conn, user_id, condition="TRUE", params=()):
 def _tick(conn, user_id, task_ids, done):
     """Tick (or untick) exactly these tasks. Returns the ids of those that changed, and whether a connected calendar has to hear of
     it (see _commit): what is done needs no study time any more."""
+    lock_user_schedule(conn, user_id)
     changed = {r["id"]: r["completed_at"] for r in conn.execute(
         """WITH was AS (SELECT id, completed_at FROM planner_tasks
                          WHERE user_id = %s AND id = ANY(%s) AND is_deleted = 0 AND completed IS DISTINCT FROM %s FOR NO KEY UPDATE)
@@ -175,6 +176,7 @@ def set_completed(conn, user_id, task_ids, done=True):
 
 def _delete(conn, user_id, task_ids):
     """Delete tasks and everything below them. Returns their ids, and whether a connected calendar has to hear of it."""
+    lock_user_schedule(conn, user_id)
     family = _family(conn, user_id, task_ids)
     conn.execute(           # (when it was says to undo_action which study blocks went with them)
         "UPDATE planner_tasks SET is_deleted = 1, updated_at = %s WHERE user_id = %s AND id = ANY(%s)",
@@ -199,6 +201,7 @@ def _undo(action, task_ids, created_ids=()):
 def change_tasks(conn, user_id, task_ids, changes):
     """Set these columns of these tasks. The steps below them that are due at the same time, have the same priority or belong to
     the same course as their task go along with it. Returns ``{task id: {column: what it was}}`` of all that have changed."""
+    lock_user_schedule(conn, user_id)
     before = {}
     for columns in (*TOGETHER, tuple(name for name in changes if name not in GO_ALONG)):
         new = {name: changes[name] for name in columns if name in changes}
@@ -426,6 +429,7 @@ def archived_tasks(conn, user_id):
 def restore_archived(user_id, task_id):
     """Bring an archived task back, with the steps and the study time that were archived together with it."""
     conn = get_db()
+    lock_user_schedule(conn, user_id)
     restored = {r["id"]: r["gone"] for r in conn.execute(
         """WITH RECURSIVE family AS (
                SELECT id, archived_at FROM planner_tasks WHERE user_id = %s AND id = %s AND archived_at IS NOT NULL
@@ -454,6 +458,7 @@ def undo_action(user_id):
     task_ids, created_ids = ([whole_number(i) for i in ids] for ids in lists)
 
     conn = get_db()
+    lock_user_schedule(conn, user_id)
     known = conn.execute("SELECT COUNT(*) AS n FROM planner_tasks WHERE user_id = %s AND id = ANY(%s)",
                          (user_id, task_ids)).fetchone()["n"]
     if known != len(set(task_ids)):
@@ -481,6 +486,7 @@ def _undo_edit(user_id, before):
     if whose != user_id:
         return api_error("There is nothing to undo.", "INVALID_UNDO", 400)
     conn, restored = get_db(), 0
+    lock_user_schedule(conn, user_id)
     renamed = [task_id for task_id, columns in tasks if "title" in columns]
     former = {row["id"]: row["title"] for row in conn.execute(
         "SELECT id, title FROM planner_tasks WHERE user_id = %s AND id = ANY(%s) FOR NO KEY UPDATE", (user_id, renamed)).fetchall()}

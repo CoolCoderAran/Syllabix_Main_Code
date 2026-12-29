@@ -271,10 +271,15 @@ def equalp(ctx, a, b, depth=0):
     if type(a) in _NUM and type(b) in _NUM:
         return a == b
     if type(a) is str and type(b) is str:
-        return a.lower() == b.lower()
+        return _same_letters(ctx, a, b)
     if type(a) is tuple and type(b) is tuple:
         return a is b or _same_elements(ctx, equalp, a, b, depth)
     return eql(a, b)
+
+
+def _same_letters(ctx, a, b):
+    ctx.charge((len(a) + len(b)) >> 3)
+    return a.lower() == b.lower()
 
 
 def _same_elements(ctx, same, a, b, depth):
@@ -302,9 +307,9 @@ def _string_eq(a, b):
     return lisp_bool(_designator(a, "string=") == _designator(b, "string="))
 
 
-@builtin("string-equal", 2, trace=True)
-def _string_equal(a, b):
-    return lisp_bool(_designator(a, "string-equal").lower() == _designator(b, "string-equal").lower())
+@builtin("string-equal", 2, ctx=True, trace=True)
+def _string_equal(ctx, a, b):
+    return lisp_bool(_same_letters(ctx, _designator(a, "string-equal"), _designator(b, "string-equal")))
 
 
 def _designator(x, who):
@@ -337,15 +342,17 @@ def _car(x, who="car"):
     return as_list(x, who)[0] if x is not None else None
 
 
-def _cdr(x, who="cdr"):
-    rest = as_list(x, who)[1:]
-    return rest if rest else None
+def _sublist(ctx, items, start, end=None):
+    """A part of a list, which is a copy."""
+    part = items[start:end]
+    ctx.charge(len(part) >> 3)
+    return part or None
 
 
 builtin("car", 1)(_car)
 builtin("first", 1)(lambda x: _car(x, "first"))
-builtin("cdr", 1)(_cdr)
-builtin("rest", 1)(lambda x: _cdr(x, "rest"))
+builtin("cdr", 1, ctx=True)(lambda ctx, x: _sublist(ctx, as_list(x, "cdr"), 1))
+builtin("rest", 1, ctx=True)(lambda ctx, x: _sublist(ctx, as_list(x, "rest"), 1))
 
 
 def _nth_of(i, x, who):
@@ -365,11 +372,11 @@ def _nth(i, x):
     return _nth_of(i, x, "nth")
 
 
-@builtin("nthcdr", 2)
-def _nthcdr(i, x):
+@builtin("nthcdr", 2, ctx=True)
+def _nthcdr(ctx, i, x):
     if type(i) is not int or i < 0:
         raise LispRuntimeError(f"nthcdr: {brief(i)} is not a valid index")
-    return as_list(x, "nthcdr")[i:] or None
+    return _sublist(ctx, as_list(x, "nthcdr"), i)
 
 
 @builtin("last", 1)
@@ -378,14 +385,15 @@ def _last(x):
     return lst[-1:] or None
 
 
-@builtin("butlast", 1)
-def _butlast(x):
-    return as_list(x, "butlast")[:-1] or None
+@builtin("butlast", 1, ctx=True)
+def _butlast(ctx, x):
+    return _sublist(ctx, as_list(x, "butlast"), 0, -1)
 
 
-@builtin("length", 1)
-def _length(x):
+@builtin("length", 1, ctx=True)
+def _length(ctx, x):
     if type(x) is str:
+        ctx.charge(len(x) >> 3)             # Go has to count the characters
         return len(x)
     return len(as_list(x, "length"))
 
@@ -439,7 +447,7 @@ def _member(ctx, *args):
     match = _tester(ctx, opts)
     for i, x in enumerate(lst):
         if match(item, x):
-            return lst[i:]
+            return _sublist(ctx, lst, i)
     return None
 
 
@@ -696,8 +704,9 @@ def _subseq(ctx, seq, start, end=None):
         raise LispRuntimeError("subseq: index out of range")
     ctx.charge((whole if end is None else end) - start)         # pay for the slice that is copied out
     if type(seq) is str:
+        ctx.charge(whole >> 3)              # Go has to count the characters
         return seq[start:end]
-    return as_list(seq, "subseq")[start:end] or None
+    return _sublist(ctx, as_list(seq, "subseq"), start, end)
 
 
 @builtin("string-trim", 2, ctx=True)

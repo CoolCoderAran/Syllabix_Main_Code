@@ -13,7 +13,7 @@ from fractions import Fraction
 
 from .errors import ForbiddenSymbolError, LispCompileError, LispTypeError
 from .reader import FUNCTION, QUOTE, Symbol, brief, intern, to_str
-from .runtime import BUILTINS, Closure
+from .runtime import BUILTINS, Closure, call_steps
 from . import builtins as _builtins  # noqa: F401  (registers the standard library)
 from . import domain as _domain      # noqa: F401  (registers Syllabix primitives)
 
@@ -190,7 +190,7 @@ class Compiler:
         if b.argtypes and scope is not None:
             self._typecheck(b, args, scope, form)
         nodes = [self.compile(a, scope) for a in args]
-        f = b.fn
+        f, steps = b.fn, call_steps(n)
         if b.trace:
             return _traced(f, b.ctx, nodes, form)
         if b.ctx:
@@ -214,7 +214,7 @@ class Compiler:
                 return node
 
             def node(env, ctx):
-                ctx.steps += 1
+                ctx.steps += steps
                 if ctx.steps > ctx.check_at:
                     ctx.checkpoint()
                 return f(ctx, *[x(env, ctx) for x in nodes])
@@ -246,7 +246,7 @@ class Compiler:
             return node
 
         def node(env, ctx):
-            ctx.steps += 1
+            ctx.steps += steps
             if ctx.steps > ctx.check_at:
                 ctx.checkpoint()
             return f(*[x(env, ctx) for x in nodes])
@@ -335,6 +335,7 @@ class Compiler:
             k = key(env, ctx)
             for keys, body in clauses:
                 for candidate in keys:
+                    ctx.charge(1)
                     if eql(candidate, k):
                         return body(env, ctx)
             return default(env, ctx) if default is not None else None
@@ -532,8 +533,10 @@ def _traced(f, wants_ctx, nodes, form):
             return r
         return node
 
+    steps = call_steps(len(nodes))
+
     def node(env, ctx):
-        ctx.steps += 1
+        ctx.steps += steps
         if ctx.steps > ctx.check_at:
             ctx.checkpoint()
         vals = [x(env, ctx) for x in nodes]

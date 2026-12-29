@@ -39,6 +39,7 @@ focus_cockpit_bp = Blueprint("focus_cockpit", __name__, url_prefix="/focus")
 QUEUE_SIZE = 5
 QUEUE_DAYS = 2              # study blocks of today and tomorrow
 MAX_EXTEND = 60
+MAX_SESSION = 600
 REFLECTION_MAX = 280
 REVIEW_WORDS = ("review", "revise", "revision")
 OUTCOMES = ("done", "progress", "followup")
@@ -343,16 +344,14 @@ def extend(user_id):
         return err
     if not row["planned_minutes"]:
         return api_error("Flowtime sessions have no end to extend.", "NOT_TIMED", 409)
-    if row["planned_minutes"] + minutes > 600:
-        return api_error("A session can’t run longer than 10 hours.", "VALIDATION_ERROR", 400)
     updated = conn.execute(
         f"""UPDATE focus_sessions SET planned_minutes = planned_minutes + %s, extended_minutes = extended_minutes + %s
-             WHERE id = %s AND user_id = %s AND status = 'active' RETURNING {_SESSION_COLS}""",
-        (minutes, minutes, row["id"], user_id),
+             WHERE id = %s AND user_id = %s AND status = 'active' AND planned_minutes + %s <= %s RETURNING {_SESSION_COLS}""",
+        (minutes, minutes, row["id"], user_id, minutes, MAX_SESSION),
     ).fetchone()
     conn.commit()
-    if updated is None:                 # it ended in another tab since the check above
-        return api_error("This focus session has already ended.", "SESSION_NOT_ACTIVE", 409)
+    if updated is None:                 # too long, or it ended in another tab since the check above
+        return _active_row(conn, user_id, data)[1] or api_error("A session can’t run longer than 10 hours.", "VALIDATION_ERROR", 400)
     try:
         drift = drift_for(conn, user_id, updated, extended=minutes >= 15)
     except Exception:  # noqa: BLE001

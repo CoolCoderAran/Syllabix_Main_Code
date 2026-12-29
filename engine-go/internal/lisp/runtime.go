@@ -161,9 +161,17 @@ func (m *Machine) apply(f Value, args ...Value) Value {
 	return nil
 }
 
+// callSteps is what it costs to call a builtin with n arguments. It may have to add them all up.
+func callSteps(n int) int {
+	if n >= 8 {
+		return 1 + n
+	}
+	return 1
+}
+
 func (m *Machine) applyBuiltin(b *Builtin, args []Value) Value {
 	n := len(args)
-	m.charge(1 + n>>3)
+	m.charge(callSteps(n))
 	if n < b.min || b.max >= 0 && n > b.max {
 		fail(RuntimeError, "%s: wrong number of arguments (%d)", b.name, n)
 	}

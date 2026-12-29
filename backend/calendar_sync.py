@@ -85,7 +85,7 @@ def validate_event_input(data, *, user_tz=timezone.utc):
                 "%Y-%m-%d",
             )
 
-            if end_dt <= start_dt:
+            if end_dt <= start_dt and plausible(start_dt):
                 end_dt = start_dt + timedelta(days=1)
 
         else:
@@ -549,6 +549,8 @@ def apply_schedule(user_id):
         if block["end"] <= block["start"]:
             return api_error(CLOCKS_CHANGE, "VALIDATION_ERROR", 400)
     db.lock_user_schedule(conn, user_id)
+    if len(ai.not_added_yet(conn, user_id, payload.get("message_id"), blocks)) < len(blocks):       # (the page sends all of them together)
+        return api_error("That’s in your calendar already.", "ALREADY_ADDED", 409)
     recorder = RevisionRecorder(conn, user_id, "chat_apply", f"Syllabix AI added {count(len(sanitized), 'study block')}")
     owned = planner.owned_ids(conn, user_id, {block["task_id"] for block in sanitized} - {None})
     created_ids = [row["id"] for row in db.each(
@@ -562,7 +564,7 @@ def apply_schedule(user_id):
         recorder.created("event", new_id)
     queued = calendar_engine.after_local_change(conn, user_id, created_ids, "create")
     revision_id = recorder.finish()
-    ai.settle_proposals(conn, user_id, payload.get("message_id"), blocks=blocks)
+    ai.settle_proposals(conn, user_id, payload.get("message_id"), revision_id, blocks=blocks)
     conn.commit()
     if queued:
         calendar_engine.schedule_push(user_id)

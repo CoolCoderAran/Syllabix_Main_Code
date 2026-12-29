@@ -19,6 +19,7 @@ import symbolic_policy
 from lisp_engine import (DepthLimitExceeded, EvalTimeout, LispCompileError, LispError, LispRuntimeError, LispSyntaxError,
                          Now, Prefs, RuleBinding, Slot, State, StepLimitExceeded, Task, compile_program, evaluate, intern,
                          UserProfile, read_all, read_one, reader, rules, runtime, to_str, validate_program)
+from support.rule_answers import all_the_time_it_needs
 from support.samples import MONDAY_8AM as NOW, NEW_YORK as TZ, binding, scheduler_config
 
 BUDGETS = (DepthLimitExceeded, StepLimitExceeded, EvalTimeout)
@@ -259,6 +260,43 @@ def test_string_builtins_pay_for_the_characters_they_touch(call):
         evaluate(program, max_steps=400, timeout=5.0)                                     # but the characters are charged
 
 
+@pytest.mark.parametrize("call, steps", [
+    ("(string-equal big other)", 200), ("(equalp big other)", 200), ("(equalp (list 1 big) (list 1 other))", 200), ("(length big)", 100), ("(subseq big 0 1)", 100),
+    ("(cdr xs)", 37), ("(rest xs)", 37), ("(nthcdr 1 xs)", 37), ("(butlast xs)", 37), ("(member 1 xs)", 37),
+    (f"(+ {NUMBERS})", 300), (f"(< {NUMBERS})", 300), ("(apply #'max xs)", 300), (f"(case 299 (({NUMBERS}) t))", 300),
+])
+def test_whatever_a_builtin_copies_compares_or_adds_up_costs_steps(call, steps):
+    """The clock is only read every 256 steps. Without a charge for what is behind one of them, a rule had up to 56 ms of its 5: two
+    long texts in small letters, a long list without its first element, a `case` with a thousand keys, a sum of a thousand ratios."""
+    text = "aB" * 200
+    program = f"(let* ((xs '({NUMBERS})) (s \"{text}\") (big (concatenate 'string s s)) (other (concatenate 'string s s))) {call})"
+    assert to_str(evaluate(program, max_steps=10**6, timeout=5.0))
+    with pytest.raises(StepLimitExceeded):
+        evaluate(program, max_steps=steps, timeout=5.0)
+
+
+def test_small_calls_cost_what_they_always_did():
+    """So that no rule that is saved already gets over its limit."""
+    everyday = """(and (string-equal "Math" "math") (equal '(1 2) '(1 2)) (< 1 2 3) (cdr '(1 2 3)) (member 2 '(1 2)) (eql (length "Essay") 5)
+                       (eql 3 (reduce #'+ '(1 2))))"""
+    assert evaluate(everyday, max_steps=16) is True
+
+
+def test_an_explanation_only_works_on_what_it_quotes(monkeypatch):
+    """That is 40 characters of each value. It used to put a backslash before every quotation mark of the whole text first, 20,000
+    characters and two thousand times: a second for a rule that is checked in 4 ms."""
+    texts, real = [], reader._print_atom
+    monkeypatch.setattr(reader, "_print_atom", lambda x: texts.append(len(x) if type(x) is str else 0) or real(x))
+    ones, text = " ".join(["1"] * 700), '\\"' * 450
+    rule = compile_program(f"""(defrule quoted :hard (task) (let* ((xs '({ones})) (s "{text}") (big (concatenate 'string {"s " * 50})) (other (concatenate 'string {"s " * 50})))
+                                 (progn (every (lambda (x) (eq big other)) xs) (every (lambda (x) (eq big other)) xs) (every (lambda (x) (eq big other)) xs) nil)))""")
+    with all_the_time_it_needs():
+        said = rule.explain(ANY_TASK)
+    assert max(texts) == 41 and len(texts) > 4000
+    quoted = '"' + '\\"' * 19 + "…"
+    assert said["message"] == f"Blocked by rule `quoted`: big {quoted} = other {quoted}"
+
+
 def test_lists_too_deep_to_compare_or_print_are_refused_not_a_python_recursion_error():
     deep = "(reduce (lambda (acc i) (list acc)) '(" + NUMBERS + "))"
     with pytest.raises(DepthLimitExceeded, match="deeper than 100 levels"):
@@ -437,6 +475,23 @@ def test_a_rule_that_breaks_mid_search_is_switched_off_and_the_others_still_hold
     blocks = out.options[0]["blocks"]
     assert {b["task_id"] for b in blocks} == {1, 2} and out.options[0]["unscheduled"] == []
     assert all(int(b["start"][11:13]) >= 10 for b in blocks)
+
+
+def test_the_reasons_for_a_plan_take_only_so_long(week, monkeypatch):
+    """Every soft rule is asked about every block, and that had no limit: one rule of a guest kept the server busy for minutes. When
+    the time is over the plan is the same, and only says less about itself."""
+    tasks, events = week
+    rules_ = [binding("(defrule wish :soft (slot) (if (> (slot-hour slot) 1.0) 5 0))", rid=1), binding("(defrule not-at-ten :hard (slot) (/= (slot-hour slot) 11.0))", rid=2)]
+
+    def plan():
+        out = m.optimize(tasks, events, scheduler_config(NOW, TZ, profiles=("recommended",)), rules=rules_)
+        return out, {x["message"] for b in out.options[0]["blocks"] for x in b["rules"]}, {x["message"] for x in out.symbolic["trace"]}
+    whole, wishes, blocked = plan()
+    assert all("slot-hour" in x for x in wishes | blocked) and wishes and blocked
+    monkeypatch.setattr(symbolic_policy, "EXPLAIN_SECONDS", -1)
+    brief, wishes, blocked = plan()
+    assert wishes == {"Rule `wish` +5"} and blocked == {"Blocked by rule `not-at-ten`"}
+    assert [(b["task_id"], b["start"]) for b in brief.options[0]["blocks"]] == [(b["task_id"], b["start"]) for b in whole.options[0]["blocks"]]
 
 
 def test_events_with_unusable_times_are_left_out_of_the_rule_view_not_fatal():

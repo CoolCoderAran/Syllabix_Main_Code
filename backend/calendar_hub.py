@@ -78,9 +78,9 @@ def update_connection(user_id, connection_id):
     data, conn = json_body(), db.get_db()
     ok = True
     if "visible" in data:
-        ok = engine.set_visibility(conn, user_id, connection_id, bool(data["visible"])) and ok
+        ok = engine.set_visibility(conn, user_id, connection_id, truthy(data["visible"])) and ok
     if "is_default_target" in data:
-        target = connection_id if data["is_default_target"] else None
+        target = connection_id if truthy(data["is_default_target"]) else None
         if not engine.set_default_target(conn, user_id, target):
             return api_error("That calendar is read-only, so new events can’t be sent to it.", "NOT_WRITABLE", 400)
     if not ok:
@@ -412,7 +412,7 @@ def _ics_response(body: bytes, *, filename, disposition="inline", etag=None):
 @calendar_feed_bp.route("/calendar/feed/<token>.ics", methods=["GET"])
 def private_feed(token):
     """Read-only, tokenised, no login: the unguessable token IS the credential."""
-    ip = throttle.client_ip()
+    ip = throttle.visitor()
     if throttle.check("feed_bad_ip", ip, 60, 3600):
         return Response("Too many invalid requests.", status=429, headers={"Retry-After": "3600"})
     conn = db.get_db()
