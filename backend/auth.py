@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import secrets
+import time
 from functools import wraps
 
 from flask import abort, flash, g, make_response, redirect, request, session, url_for
@@ -54,6 +55,8 @@ def get_authenticated_user_id():
         else:
             g._auth_is_guest = row["is_demo"]
             session.setdefault("id", secrets.token_urlsafe(16))         # (one from before there was such a number)
+            if session.get("day") != (today := int(time.time() // 86400)):
+                session["day"] = today              # something new in it, so the answer brings the cookie: it lasts from the last visit on
 
     g._auth_user_id = user_id
     return user_id
@@ -81,7 +84,7 @@ def has_account():
 
 def sign_out():
     """Nobody is signed in in this browser any more, and in this request neither. Not even if the cookie comes back: somebody may have
-    a copy, and an answer that was still on its way brings it once more."""
+    a copy, and an answer that was still on its way may bring it once more."""
     if session.get("id"):
         conn = db.get_db()
         conn.execute("INSERT INTO ended_sessions (id) VALUES (%s) ON CONFLICT DO NOTHING", (session["id"],))
@@ -111,6 +114,7 @@ def outdated(message, code, status):
 
 
 def _refuse():
+    session.modified = False            # leave the cookie alone: this may have been sent before another answer brought a new one
     return outdated("You’re logged out. Log in, then try again.", "AUTH_REQUIRED", 401)
 
 

@@ -123,6 +123,8 @@ def test_the_key_is_kept_nowhere(ada, sql):
 
 def test_the_long_request_sets_no_cookie(ada):
     """It takes seconds. Somebody who logs out in another tab meanwhile would be logged in again by the cookie of a late answer."""
+    with ada.client.raw.session_transaction() as session:
+        session.permanent = True                                                            # as after every login
     came = ada.arrive(ada.todo.login(ada.leave()))
     assert "Set-Cookie" not in ada.finish(came).headers
 

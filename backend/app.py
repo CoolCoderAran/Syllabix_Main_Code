@@ -29,7 +29,6 @@ from flask import (
     session,
     url_for,
 )
-from flask.sessions import SecureCookieSessionInterface
 from psycopg import errors as pg_errors
 from werkzeug.exceptions import BadHost, HTTPException
 from werkzeug.serving import is_running_from_reloader
@@ -111,17 +110,10 @@ app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=config.is_production(),
+    # The session is in the cookie. If every answer brought it, one that took longer than the next would put the old one back, and what that had
+    # just put into it was gone: after setting a new password, a student was logged out. So auth.py renews it once a day.
+    SESSION_REFRESH_EACH_REQUEST=False,
 )
-
-
-class _Sessions(SecureCookieSessionInterface):
-    """Every answer brings the cookie again, so that it lasts from the last visit on. Only a file doesn't: any proxy may keep that for everybody."""
-
-    def should_set_cookie(self, app, session):
-        return request.endpoint != "static" and super().should_set_cookie(app, session)
-
-
-app.session_interface = _Sessions()
 
 # Register request cleanup. Database schema setup is an explicit deployment
 # step (`flask --app app init-db`), not an import-time side effect.
