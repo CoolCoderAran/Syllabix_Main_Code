@@ -225,6 +225,13 @@ def test_every_file_is_a_calendar_of_its_own(upload):
     assert [c["events"] for c in upload.calendars()] == [2, 1]
 
 
+def test_a_file_that_is_sent_twice_at_once_is_one_calendar(upload, meet, at_once):
+    meet(eng, "_uploaded_calendar")                 # both have looked, and neither has found it
+    text = _calendar("Timetable", *[vevent(f"a{n}", "Chemistry", f"{SOON}T1{n}0000Z", f"{SOON}T1{n}3000Z") for n in range(5)])
+    at_once(lambda: upload(text), lambda: upload(text))
+    assert upload.calendars() == [{"name": "Timetable", "status": "connected", "events": 5}]
+
+
 def test_a_file_without_events_makes_no_calendar(upload):
     result = upload(vcal())
     assert (result["total"], result["connection_id"]) == (0, None) and upload.calendars() == []

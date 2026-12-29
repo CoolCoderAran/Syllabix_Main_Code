@@ -825,19 +825,21 @@ def _ics_connection(conn, user_id, key, name, source_url=None):
 
 def _uploaded_calendar(conn, user_id, events):
     """The key of the calendar that this file belongs to: the one that most of its events are in already (it is the same file
-    again, or a newer export of it), else a new one. So a timetable and the shifts at work stay two calendars."""
+    again, or a newer export of it), else a new one. So a timetable and the shifts at work stay two calendars. The new key follows
+    from the events, because the same file may be on its way twice."""
+    ids = sorted(event.external_id for event in events)
     known = conn.execute(
         """SELECT c.external_calendar_id AS key FROM events e JOIN calendar_connections c ON c.id = e.connection_id
             WHERE c.user_id = %s AND c.provider = 'ics' AND c.source_url_enc IS NULL AND e.external_id = ANY(%s)
             GROUP BY c.id ORDER BY COUNT(*) DESC, c.id LIMIT 1""",
-        (user_id, [event.external_id for event in events])).fetchone()
+        (user_id, ids)).fetchone()
     if known:
         return known["key"]
     uploads = conn.execute("SELECT COUNT(*) AS n FROM calendar_connections WHERE user_id = %s AND provider = 'ics' "
                            "AND source_url_enc IS NULL", (user_id,)).fetchone()["n"]
     if uploads >= MAX_UPLOADS:
         raise ProviderError(f"You can keep up to {MAX_UPLOADS} imported calendars. Remove one first.", "too_many")
-    return "upload-" + secrets.token_hex(8)
+    return "upload-" + hashlib.sha256("\n".join(ids).encode()).hexdigest()[:16]
 
 
 def import_ics_text(conn, user_id, text, name="Imported calendar"):

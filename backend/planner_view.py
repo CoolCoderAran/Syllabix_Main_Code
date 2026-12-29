@@ -409,6 +409,7 @@ def reorder(user_id):
     conn = db.get_db()
     if len(planner.owned_ids(conn, user_id, ordered)) != len(ordered):
         return api_error("One or more tasks were not found.", "TASK_NOT_FOUND", 404)
+    db.lock_user_schedule(conn, user_id)
     before = {r["id"]: {"sort_order": r["sort_order"]} for r in conn.execute(
         "SELECT id, sort_order FROM planner_tasks WHERE user_id = %s AND id = ANY(%s) FOR UPDATE", (user_id, ordered)).fetchall()}
     conn.execute(

@@ -203,6 +203,13 @@ def test_a_session_is_never_longer_than_ten_hours(client):
     assert client.post("/focus/extend", json={"session_id": sid, "minutes": 10}).get_json()["planned_minutes"] == 600
 
 
+def test_nor_if_two_tabs_make_it_longer_at_once(client, sql, meet, at_once):
+    sid = client.post("/focus/start", json={"planned_minutes": 580}).get_json()["session_id"]
+    meet(focus_cockpit, "_active_row")
+    answers = at_once(*[lambda: client.other_device().post("/focus/extend", json={"session_id": sid, "minutes": 15}) for _ in range(2)])
+    assert sorted(r.status_code for r in answers) == [200, 400] and sql.scalar("SELECT planned_minutes FROM focus_sessions WHERE id = %s", sid) == 595
+
+
 def test_a_student_who_trusts_their_own_estimate_gets_exactly_that(client, seed, sql):
     for n in range(4):                                              # Calc takes this student twice as long as planned
         old = seed.task(client.user_id, f"Calc {n}", subject="Calc", estimated_minutes=30, completed=1, completed_at=utc(NOW - timedelta(days=1)))

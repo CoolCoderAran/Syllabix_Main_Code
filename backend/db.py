@@ -122,9 +122,10 @@ def lock_for_long(what, key, patience):
 
 
 def lock_user_schedule(connection, user_id) -> None:
-    """Serialize writers of one student's AI-managed schedule (rebalance apply, syllabus import,
+    """Serialize writers of one student's tasks and AI-managed schedule (rebalance apply, syllabus import,
     undo/restore) for the rest of the transaction. Two tabs applying two plans at once would
-    otherwise both read the same blocks and both create replacements."""
+    otherwise both read the same blocks and both create replacements, and two that change the same
+    tasks in another order would wait for each other (a deadlock): take it before the first of them."""
     lock(connection, "syllabix-schedule", user_id)
 
 

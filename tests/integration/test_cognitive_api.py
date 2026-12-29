@@ -132,6 +132,21 @@ def test_memory_units_reviews_and_review_blocks(bio, sql):
     assert units[0]["task_id"] == bio.bio and units[0]["retrievability"] is not None
 
 
+def test_a_double_click_is_one_review(bio, sql, at_once):
+    """The buttons stay active while a rating is saved. "Again" twice counted as forgotten twice."""
+    sql("UPDATE fsrs_states SET last_reviewed_at = NULL WHERE user_id = %s", bio.user_id)
+    rate = lambda rating: bio.other_device().post("/api/fsrs/review", json={"task_id": bio.bio, "rating": rating})          # noqa: E731
+    state = lambda: sql.one("SELECT reps, lapses, last_rating, stability, next_review_at FROM fsrs_states WHERE task_id = %s", bio.bio)     # noqa: E731
+    answers = at_once(*[lambda: rate("good") for _ in range(4)])
+    assert state()["reps"] == 1 and len({r.get_json()["message"] for r in answers}) == 1 and {r.status_code for r in answers} == {200}
+    once = rate("again").get_json()
+    known = state()
+    assert (known["reps"], known["lapses"]) == (2, 1)                                   # another button is another answer
+    assert rate("again").get_json()["message"] == once["message"] and state() == known
+    sql("UPDATE fsrs_states SET last_reviewed_at = last_reviewed_at - interval '1 minute' WHERE task_id = %s", bio.bio)
+    assert rate("again").status_code == 200 and state()["lapses"] == 2
+
+
 @pytest.mark.parametrize("rating", ["meh", "", None, 5, 0, "goodd"])
 def test_bad_ratings_are_400(bio, rating):
     bio.post("/api/fsrs/units", json={"task_id": bio.bio, "enabled": True})

@@ -3,12 +3,17 @@ validation, batch actions, quick-add (fields, recurrence, prerequisites), determ
 parsing (graceful without a key), drag-and-drop reorder, recurrence on completion, the inspector
 (edges, est vs actual, placement reasons, rule traces) and rule insights."""
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
-from time import thread_time
+from time import monotonic, sleep, thread_time
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
+import psycopg
 import pytest
 
+import config
+import db
 import planner
 import planner_view
 from support.clock import noon_zone
@@ -372,6 +377,37 @@ def test_reorder_saves_order_priority_and_dropped_day(client, sql, make_client):
     _, foreign = add(make_client(), title="Not yours")
     assert client.post("/planner/reorder", json={"ordered_ids": [foreign["id"]]}).status_code == 404
     assert client.post("/planner/reorder", json={"ordered_ids": [t1["id"]], "moved_id": t1["id"], "priority": 7}).status_code == 400
+
+
+CHANGES = {                 # what a student does -> how: with two tasks, one that was archived, and what takes back a deletion, a tick and an edit
+    "tick": lambda c, x: c.post(f"/planner/toggle/{x.one}", json={"completed": True}), "edit": lambda c, x: c.post(f"/planner/update/{x.one}", json={"priority": 1}),
+    "delete": lambda c, x: c.post(f"/planner/delete/{x.one}"), "restore": lambda c, x: c.post(f"/planner/restore/{x.archived}"),
+    **{f"take back {n}": lambda c, x, n=n: c.post("/planner/undo", json=x.undo[n]) for n in ("delete", "tick", "edit")},
+    **{f"{action} both": lambda c, x, action=action: c.post("/planner/batch", json={"action": action, "task_ids": [x.two, x.one]}) for action in ("complete", "delete", "shift_today")},
+    "drag": lambda c, x: c.post("/planner/reorder", json={"ordered_ids": [x.two, x.one]}),
+    "drag to another day": lambda c, x: c.post("/planner/reorder", json={"ordered_ids": [x.two, x.one], "moved_id": x.one, "due_date": d(2)}),
+}
+
+
+@pytest.mark.parametrize("what", CHANGES)
+def test_whoever_changes_several_tasks_takes_turns(client, sql, what):
+    """Two tabs that lock the same tasks in another order wait for each other, until PostgreSQL ends one of them: a 500 after a second.
+    So each one takes the student's turn before it locks a single task."""
+    ids = SimpleNamespace(**{name: add(client, title=name, due_date=d(1))[1]["id"] for name in ("one", "two", "archived", "gone", "done", "edited")})
+    sql("UPDATE planner_tasks SET is_deleted = 1, archived_at = now() WHERE id = %s", ids.archived)
+    ids.undo = {"delete": client.post(f"/planner/delete/{ids.gone}").get_json()["undo"], "tick": client.post(f"/planner/toggle/{ids.done}", json={"completed": True}).get_json()["undo"],
+                "edit": client.post(f"/planner/update/{ids.edited}", json={"title": "Changed"}).get_json()["undo"]}
+    waits = "SELECT count(*) FROM pg_locks l JOIN pg_database b ON b.oid = l.database WHERE b.datname = current_database() AND l.locktype = 'advisory' AND NOT l.granted"
+    with psycopg.connect(config.database_url()) as other, ThreadPoolExecutor(1) as pool:
+        db.lock_user_schedule(other, client.user_id)
+        answer = pool.submit(CHANGES[what], client, ids)
+        until = monotonic() + 10
+        while not sql.scalar(waits) and not answer.done() and monotonic() < until:
+            sleep(0.01)
+        assert not answer.done(), "it didn't wait"
+        other.execute("SELECT 1 FROM planner_tasks WHERE user_id = %s FOR UPDATE NOWAIT", (client.user_id,))
+        other.rollback()
+        assert answer.result(20).status_code == 200
 
 
 def test_a_drop_that_is_refused_moves_nothing(client, sql, make_client):

@@ -41,6 +41,7 @@ RATING_NAMES = {v: k for k, v in RATINGS.items()}
 MIN_STABILITY = 0.1
 MAX_INTERVAL_DAYS = 365.0
 DEFAULT_RETENTION = 0.9
+DOUBLE_CLICK = timedelta(seconds=5)
 REVIEW_ID_BASE = -1_000_000          # synthetic MCTS ids: REVIEW_ID_BASE - fsrs_states.id
 MEMORY_HINT = ("exam", "quiz", "midterm", "final", "test", "memorize", "memorise", "flashcard", "vocab")
 
@@ -177,10 +178,10 @@ _COLS = """s.id, s.task_id, s.stability, s.difficulty, s.retrievability, s.last_
            t.due_time, t.completed"""
 
 
-def get_state(conn, user_id, task_id):
+def get_state(conn, user_id, task_id, lock=False):
     return conn.execute(
         f"SELECT {_COLS} FROM fsrs_states s JOIN planner_tasks t ON t.id = s.task_id "
-        "WHERE s.user_id = %s AND s.task_id = %s AND t.is_deleted = 0",
+        "WHERE s.user_id = %s AND s.task_id = %s AND t.is_deleted = 0" + (" FOR UPDATE OF s" if lock else ""),
         (user_id, task_id),
     ).fetchone()
 
@@ -225,9 +226,13 @@ def disable_unit(conn, user_id, task_id):
 
 
 def record_review(conn, user_id, task_id, rating, now=None):
-    """Apply a rating (creating the unit if needed). Returns the updated row dict."""
+    """Apply a rating (creating the unit if needed). Returns the updated row dict. A double click is one review."""
     now = now or datetime.now(timezone.utc)
-    row = get_state(conn, user_id, task_id) or enable_unit(conn, user_id, task_id, now=now)
+    row = get_state(conn, user_id, task_id, lock=True) or enable_unit(conn, user_id, task_id, now=now)
+    last = parse_utc(row["last_reviewed_at"])
+    if last and row["last_rating"] == parse_rating(rating) and abs(now - last) < DOUBLE_CLICK:
+        days = (parse_utc(row["next_review_at"]) - last).total_seconds() / 86400.0
+        return {**state_to_dict(row, now), "interval_days": round(days, 4), "retrievability_at_review": row["retrievability"]}
     new, r_before, days, next_at = review(_state(row), rating, now, row["desired_retention"])
     conn.execute(
         """UPDATE fsrs_states SET stability = %s, difficulty = %s, retrievability = %s, last_reviewed_at = %s,
