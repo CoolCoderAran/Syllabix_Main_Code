@@ -43,6 +43,8 @@ was taken back. So the first rule is about looking.
 
 14. **Calm.** Late tasks aren't red, and nobody is counted down or shamed. Red is for errors, and for “no” in the comparison on the landing page.
 15. **At once, and back again.** A change shows immediately. Whatever deletes, completes or plans something can be undone.
+    Two things at the same time are possible, because a dentist doesn't care about Biology, but never by accident: whoever drags is refused, whoever
+    types is asked once, and Syllabix itself never does it. A study block that collides says so instead of why it is there.
 16. **For everyone.** All four themes, with colors only from the tokens in `static/hub.css`. Text has a contrast of at least 4.5:1.
     What is chosen or switched on says so with `aria-pressed`, `aria-selected`, `aria-checked` or `aria-current`: in the high contrast
     mode of Windows, which takes every background away, that is what gets a line around it.
@@ -91,6 +93,7 @@ was taken back. So the first rule is about looking.
     | How long is the streak? | `backend/streaks.py` (one missed day a week is forgiven) |
     | What comes next? | `focus_cockpit.next_up` |
     | How full does a day get? | `backend/pace.py` (the usual pace; the daily limit only if a deadline needs it) |
+    | What else is at this time? | `scheduling_data.busy_between`, and `inTheWayOf` in `static/calendar.js` while something is dragged |
     | When may study be planned? | `backend/study_hours.py` (days off, days with hours of their own, free time) |
     | What has the student set? | `backend/settings_store.py` |
     | What are they reminded of, when, in which words? | `backend/reminders.py` |

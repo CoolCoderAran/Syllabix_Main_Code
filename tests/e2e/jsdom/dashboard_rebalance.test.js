@@ -81,6 +81,24 @@ const studyTitles = (w) => [...w.document.querySelectorAll(".tl-event strong")].
     ok("no script errors", w.__errors.length === 0, w.__errors);
   }
 
+  /* ===== an account from before the welcome steps asked when school is over ===== */
+  {
+    const ANSWER = "POST /api/onboarding/complete", page = strip(fs.readFileSync(OUT + "rebal_ask.html", "utf8"));
+    let answers = 0;
+    const w = load({ ...happy, [ANSWER]: (j) => ++answers === 1 ? j({ error: "Not now." }, 503) : j({ success: true }) }, { page }), d = w.document, btn = d.getElementById("rebalanceBtn");
+    const ask = () => d.getElementById("askHours"), urls = () => w.__calls.map(c => c.url.split("/").pop());
+    ok("asked: the question isn't there before somebody wants a plan", ask() && ask().hidden);
+    btn.click();
+    ok("asked: the first press asks and plans nothing", !ask().hidden && d.activeElement === ask().querySelector("select") && ask().querySelector("select").value === "15:00" && !w.__calls.length && !btn.disabled, w.__calls);
+    ok("asked: it says why, and what to do next", /during school/.test(status(w).textContent) && /press “Plan my week” again/.test(status(w).textContent), status(w).textContent);
+    ask().querySelector("select").value = "14:30"; btn.click(); await until(() => status(w).classList.contains("is-error"));
+    ok("asked: without the answer there is no plan", urls().join() === "complete" && !ask().hidden && status(w).textContent === "Not now.", urls());
+    btn.click(); await until(() => !btn.disabled);
+    ok("asked: the next one saves the answer and plans", urls().join() === "complete,complete,rebalance,apply,dashboard" && w.__calls[1].body.free_from === "14:30" && w.__calls[1].body.skip === true, urls());
+    ok("asked: ...and that was the only time", !ask() && status(w).classList.contains("is-success"));
+    ok("asked: no script errors", w.__errors.length === 0, w.__errors);
+  }
+
   /* ===== server error: message shown, nothing applied, button usable again ===== */
   {
     const w = load({ ...happy, "POST /api/intelligence/rebalance": (j) => j({ error: "Too many rebalances in a short period. Please wait a moment and try again.", code: "RATE_LIMITED" }, 429) });

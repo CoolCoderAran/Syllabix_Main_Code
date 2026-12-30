@@ -224,11 +224,17 @@
             ", " + (PROVIDER_NAMES[ev.provider] || "") + (ev.why ? ". Why here: " + ev.why.text : "");
     }
     function classes(ev) { return providerClass(ev) + (ev.kind === "task" ? " is-task" : "") + (ev.sample ? " is-sample" : "") + (ev.done ? " is-done" : ""); }
+    var SIGNS = { Study: "book-open-check", Review: "brain" };
+    /** The name of an event in the week and the month. On a phone there is only room for a sign instead of "Study: " (calendar.css). */
+    function nameOf(ev) {
+        var kind = /^(Study|Review): (?=\S)/.exec(ev.title);
+        return kind ? '<svg class="ic ev-sign" aria-hidden="true"><use href="#i-' + SIGNS[kind[1]] + '"/></svg><span class="ev-word">' + kind[0] + "</span>" + esc(ev.title.slice(kind[0].length)) : esc(ev.title);
+    }
     function identity(ev) { return ' data-id="' + ev.id + '" data-kind="' + ev.kind + '" aria-label="' + esc(evLabel(ev)) + '"'; }
     function chip(ev, key) {
         var time = ev.allDay || ev.startKey < key ? "" : timeLabel(ev.due || ev.start);
         if (!H24) time = time.replace(":00", "").replace(" ", "").toLowerCase();            // 5pm
-        return '<button type="button" class="mo-chip ' + classes(ev) + '"' + identity(ev) + ">" + (time ? '<span class="t">' + esc(time) + "</span>" : "") + '<span class="n">' + esc(ev.title) + "</span></button>";
+        return '<button type="button" class="mo-chip ' + classes(ev) + '"' + identity(ev) + ">" + (time ? '<span class="t">' + esc(time) + "</span>" : "") + '<span class="n">' + nameOf(ev) + "</span></button>";
     }
 
     function rangeKeys() {
@@ -256,7 +262,7 @@
 
     function renderTimeGrid(days) {
         var today = todayKey(), n = days.length;
-        var head = '<div class="wk-head"><div class="wk-cols" style="--days:' + n + '"><div></div>' + days.map(function (k) {
+        var head = '<div class="wk-head"><div class="wk-cols" style="--days:' + n + '"><div class="wk-corner"></div>' + days.map(function (k) {
             var tag = n > 1 ? "button" : "div";
             return "<" + tag + ' class="wk-dayhead' + (k === today ? " is-today" : "") + '"' + (n > 1 ? ' type="button" data-goto="' + k + '" aria-label="' + esc(utcDateLabel(k, { weekday: "long", month: "long", day: "numeric" })) + '"' : "") + '><span class="dow">' + utcDateLabel(k, { weekday: "short" }) + '</span><span class="num">' + keyParts(k)[2] + "</span></" + tag + ">";
         }).join("") + "</div>";
@@ -265,7 +271,7 @@
             var items = eventsOn(k).filter(function (x) { return x.seg.allDay; });
             if (items.length) allDayAny = true;
             return '<div class="wk-allday-cell">' + items.map(function (x) {
-                return '<button type="button" class="ev ' + classes(x.ev) + '"' + identity(x.ev) + '><span class="ev-title">' + esc(x.ev.title) + "</span>" + badgesFor(x.ev, true) + "</button>";
+                return '<button type="button" class="ev ' + classes(x.ev) + '"' + identity(x.ev) + '><span class="ev-title">' + nameOf(x.ev) + "</span>" + badgesFor(x.ev, true) + "</button>";
             }).join("") + "</div>";
         }).join("") + "</div>";
         head += (allDayAny ? allday : "") + "</div>";
@@ -282,7 +288,7 @@
                 var height = Math.max((it.end - it.start) * HOUR_PX - 2, MIN_PX);
                 var ev = it.ev, time = whenLabel(ev);
                 return '<button type="button" class="ev ' + classes(ev) + (height > 5 * HOUR_PX ? " is-long" : "") + '"' + identity(ev) + ' style="top:' + top.toFixed(1) + "px;height:" + height.toFixed(1) + "px;left:calc(" + (it.lane / it.lanes * 100).toFixed(2) + "% + 2px);width:calc(" + (100 / it.lanes).toFixed(2) + '% - 4px)">' +
-                    '<span class="ev-title">' + esc(ev.title) + "</span>" + (height >= 34 ? '<span class="ev-time">' + esc(time) + badgesFor(ev, n > 1 || height < 52, n === 1) + (n === 1 ? whyLine(ev) : "") + "</span>"
+                    '<span class="ev-title">' + nameOf(ev) + "</span>" + (height >= 34 ? '<span class="ev-time">' + esc(time) + badgesFor(ev, n > 1 || height < 52, n === 1) + (n === 1 ? whyLine(ev) : "") + "</span>"
                         : n === 1 ? whyLine(ev) : "") + "</button>";
             }).join("");
             var now = (k === today) ? '<div class="wk-now" style="top:' + (hourOf(nowMs, k) * HOUR_PX).toFixed(1) + 'px" aria-hidden="true"></div>' : "";
@@ -347,7 +353,7 @@
         if (keepScroll) { view.scrollTop = scroll; view.scrollLeft = left; }
         else if (state.view === "week" || state.view === "day") {
             view.scrollTop = Math.max(0, (parts(Date.now()).h - 1.5) * HOUR_PX);
-            view.scrollLeft = today && view.scrollWidth > view.clientWidth ? today.offsetLeft - $(".wk-gutter", view).offsetWidth - 8 : 0;      // on a phone only some days have room
+            view.scrollLeft = today && view.scrollWidth > view.clientWidth ? today.offsetLeft - $(".wk-gutter", view).offsetWidth : 0;      // on a phone only some days have room
         }
         else view.scrollTop = 0;
         if (focus) {                                             // a refresh in the background must not throw anybody back to the top of the page
@@ -573,6 +579,8 @@
         syncAllDay();
     }
     function syncAllDay() { var all = $("#evAllDay").checked && editor.kind === "event"; $$("[data-timed]", evModal).forEach(function (n) { n.hidden = all; }); }
+    /* Something else is at that time: the server says what, and saving it all the same takes a second press. For another time it asks again. */
+    function askAnyway(times) { editor.anyway = times; $("#evSave").textContent = times ? "Save anyway" : "Save"; $("#evError").classList.toggle("is-question", !!times); }
     function evError(msg) { var n = $("#evError"); n.textContent = msg || ""; n.hidden = !msg; }
     /* The end goes along when the start is moved. An end before the start on the same day is one after midnight. */
     function endMinutes() { return dayMinutes($("#evEndDate").value, $("#evEnd").value) - dayMinutes($("#evDate").value, $("#evStart").value); }
@@ -596,7 +604,7 @@
     function roundedNow() { var ms = Date.now(); return Math.ceil(ms / (MIN_SNAP * 60000)) * MIN_SNAP * 60000; }
 
     function openEditor(opts) {
-        var item = opts.item || null; editor.item = item; editor.times = {}; editor.overnight = false; evError("");
+        var item = opts.item || null; editor.item = item; editor.times = {}; editor.overnight = false; evError(""); askAnyway("");
         var isTask = opts.kind === "task" || (item && item.kind === "task");
         $("#evKind").hidden = !!item;                                        // the type is fixed once saved
         setKind(isTask ? "task" : "event");
@@ -713,10 +721,12 @@
             if (!last) { btn.disabled = false; return evError("Pick the day it ends."); }
             if (last < date || (!allDay && last === date && end <= start)) { btn.disabled = false; return evError("The end has to be after the start."); }
             var payload = { title: title, location: $("#evLocation").value.trim(), description: $("#evDesc").value.trim(), is_all_day: allDay,
-                start_time: allDay ? date : date + "T" + start, end_time: allDay ? addDays(last, 1) : last + "T" + end };
+                start_time: allDay ? date : date + "T" + start, end_time: allDay ? addDays(last, 1) : last + "T" + end }, times = payload.start_time + payload.end_time;
+            if (editor.anyway === times) payload.anyway = true;
             res = await api("POST", editor.item ? "/api/calendar/events/update/" + editor.item.id : "/api/calendar/events/add", payload);
         }
         btn.disabled = false;
+        askAnyway(res.data.code === "TIME_TAKEN" ? times : "");
         if (!res.ok) return evError(res.data.error || "Couldn’t save that. Please try again.");
         hideModal(evModal);
         await Promise.all([loadEvents(true), loadStats()]); setTimeout(loadConnections, 1500);
@@ -730,6 +740,7 @@
     $("#evForm").addEventListener("submit", saveEditor);
     $("#evDelete").addEventListener("click", deleteEditor);
     $("#evAllDay").addEventListener("change", function () { syncAllDay(); editor.length = endMinutes(); });
+    $("#evForm").addEventListener("change", function (e) { if (editor.anyway && e.target.matches("[type=date], [type=time], #evAllDay")) { askAnyway(""); evError(""); } });
     ["evDate", "evStart"].forEach(function (id) { $("#" + id).addEventListener("change", startMoved); });
     ["evEndDate", "evEnd"].forEach(function (id) { $("#" + id).addEventListener("change", endMoved); });
     $$("#evKind [data-kind]").forEach(function (b) { b.addEventListener("click", function () { if (!editor.item) setKind(b.getAttribute("data-kind")); }); });
@@ -877,10 +888,11 @@
         var start = zonedToMs(k[0], k[1], k[2], Math.floor(m / 60), m % 60);
         return Object.assign({}, ev, { start: start, end: start + ev.end - ev.start, startKey: keyOf(start), why: null });
     }
-    /** What an event would overlap with, counted as in the statistics: not whole days, not hidden calendars. */
+    /** What an event would overlap with. The server has the same rule (busy_between): not whole days, not hidden calendars, not what is marked as free
+     *  or takes no time. */
     function inTheWayOf(ev) {
         return state.events.filter(function (other) {
-            return other.kind === "event" && !other.allDay && !same(ev)(other) && (!other.connectionId || isVisible(other)) && other.start < ev.end && other.end > ev.start;
+            return other.kind === "event" && !other.allDay && !other.raw.is_free && other.end > other.start && !same(ev)(other) && (!other.connectionId || isVisible(other)) && other.start < ev.end && other.end > ev.start;
         })[0];
     }
     function pickUp() {

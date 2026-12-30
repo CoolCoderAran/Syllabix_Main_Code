@@ -59,7 +59,7 @@ def test_an_edit_leaves_alone_what_the_form_does_not_show(client, sql):
 def test_an_event_can_belong_to_a_task_of_ones_own(client, seed, sql):
     task = seed.task(client.user_id, "Lab report")
     for name, value, status in (("task_id", task, 201), ("planner_task_id", str(task), 201), ("task_id", "", 201), ("task_id", "abc", 400), ("task_id", 999_999_999, 404)):
-        assert client.post("/api/calendar/events/add", json={**FINE, name: value}).status_code == status, value
+        assert client.post("/api/calendar/events/add", json={**FINE, name: value, "anyway": True}).status_code == status, value
     linked = [r["planner_task_id"] for r in sql("SELECT planner_task_id FROM events WHERE user_id = %s ORDER BY id", client.user_id)]
     assert linked == [task, task, None]
 

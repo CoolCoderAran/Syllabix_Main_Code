@@ -39,6 +39,7 @@ import threading
 from email import policy
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid, parseaddr
+from time import monotonic
 from typing import Callable, Optional, Tuple
 
 from flask import current_app, has_request_context, request
@@ -63,7 +64,10 @@ NOWHERE = ".invalid"                    # no mail can reach such an address (RFC
 SEND_TIMEOUT_SECONDS = 5
 SMTP_TIMEOUT_SECONDS = 15               # for each step; many mail servers let new clients wait a few seconds
 
+TRY_AGAIN = 10 * 60                     # after a mail that didn't get through, no page promises another one for so many seconds
+
 _warned_unconfigured = False
+_failed_at = None                       # when that was
 
 
 # ---------------------------------------------------------------------------
@@ -74,6 +78,16 @@ _warned_unconfigured = False
 def is_configured() -> bool:
     """True only when there is a sender address and a way to send."""
     return bool(config.mail_sender() and (config.smtp_server().host or config.resend_api_key()))
+
+
+def arrives() -> bool:
+    """May a page say that a mail is on its way? If not, the log says why. (While developing, the link is there instead.)"""
+    if not config.is_production():
+        return True
+    if is_configured() and config.base_url():
+        return _failed_at is None or monotonic() - _failed_at > TRY_AGAIN
+    _log_unconfigured()
+    return False
 
 
 def _base_url() -> str:
@@ -145,10 +159,11 @@ def wait_for_pending(timeout: float = 10.0) -> None:
 # Sending
 # ---------------------------------------------------------------------------
 
-def _log_unconfigured(kind: str, to: str, link: Optional[str]) -> None:
+def _log_unconfigured(kind: str = "", to: str = "", link: Optional[str] = None) -> None:
     global _warned_unconfigured
     missing = [n for n, v in (("RESEND_API_KEY or SMTP_HOST", config.resend_api_key() or config.smtp_server().host),
-                              ("RESEND_FROM_EMAIL or EMAIL_FROM", config.mail_sender())) if not v]
+                              ("RESEND_FROM_EMAIL or EMAIL_FROM", config.mail_sender()),
+                              ("APP_BASE_URL", config.base_url() or not config.is_production())) if not v]
     if missing and not _warned_unconfigured:
         logger.warning("Email is not configured (missing %s); messages are not sent.",
                        ", ".join(missing))
@@ -189,11 +204,18 @@ def _send_by_smtp(server: config.SmtpServer, payload: dict) -> None:
 
 
 def _post_email(payload: dict) -> None:
+    global _failed_at
     server = config.smtp_server()
-    if server.host:
-        _send_by_smtp(server, payload)
-        return
-    _resend().Emails.send(payload)
+    try:
+        if server.host:
+            _send_by_smtp(server, payload)
+        else:
+            _resend().Emails.send(payload)
+    except Exception as exc:
+        if refused(exc) is None:        # a free server at Render, for example, has no way out for SMTP
+            _failed_at = monotonic()
+        raise
+    _failed_at = None
 
 
 def refused(exc: Exception) -> Optional[str]:

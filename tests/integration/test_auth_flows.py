@@ -481,7 +481,7 @@ def test_an_account_has_one_number_of_guesses_whatever_it_is_called(app, sql):
 
 
 @pytest.mark.parametrize("path, fields, allowed", [
-    ("/signup", {"password": "weak"}, appmod.SIGNUP_ATTEMPTS[0]), ("/login", {"password": "bad"}, appmod.LOGIN_IP_FAILURES[0]),
+    ("/signup", {"password": "weak"}, appmod.SIGNUPS[0][0]), ("/login", {"password": "bad"}, appmod.LOGIN_IP_FAILURES[0]),
     ("/forgot-password", {}, appmod.FORGOT_IP_ATTEMPTS[0]), ("/reset-password/x", {"password": PW}, appmod.RESET_IP_ATTEMPTS[0])])
 def test_a_new_address_of_the_same_ipv6_connection_is_no_new_visitor(app, path, fields, allowed):
     """Every home and every phone has 2**64 of them, so a limit for each of them was none."""
@@ -514,10 +514,29 @@ def test_guesses_sent_together_do_not_all_pass_the_last_free_slot(app, sql, meet
     assert sorted(codes) == [401, 429]
 
 
-def test_signups_are_capped_per_ip_per_hour(app):
+def test_a_class_signs_up_together(app, monkeypatch, return_from_google):
+    """Everybody in the Wi-Fi of a school has the same address. The sixteenth was told to come back in an hour, and with Google the twenty-first
+    in fifteen minutes."""
+    monkeypatch.setattr(appmod, "generate_password_hash", lambda password: "x")          # (30 real ones take seconds)
+    monkeypatch.setattr(appmod.requests, "post", lambda *_args, **_kw: FakeResp(503, text="busy"))          # (what Google answers doesn't matter)
+    codes = [post(fresh(app), "/signup", {"email": unique(f"class{i}"), "password": PW}, ip="198.51.100.7").status_code for i in range(35)]
+    assert codes == [200] * 35
+    assert not [page for _c, page in (return_from_google() for _ in range(35)) if "Too many attempts" in page]
+
+
+def test_signups_from_one_place_have_a_limit_for_the_hour_and_for_the_day(app, monkeypatch, sql):
+    """The day has room for no more than when it was fifteen an hour: a program that makes accounts gains nothing."""
+    hour, day = appmod.SIGNUPS
+    assert day[0] <= 15 * 24 and (hour[1], day[1]) == (3600, 86400)
+    monkeypatch.setattr(appmod, "SIGNUPS", ((3, 3600), (5, 86400)))
     c = fresh(app)
-    codes = [post(c, "/signup", {"email": unique(f"bulk{i}"), "password": "weak"}, ip="11.11.11.11").status_code for i in range(16)]
-    assert codes[-1] == 429
+
+    def attempts(n):
+        return [post(c, "/signup", {"email": unique("bulk"), "password": "weak"}, ip="11.11.11.11") for _ in range(n)]
+    assert [r.status_code for r in attempts(4)] == [400, 400, 400, 429]
+    sql("UPDATE auth_throttle SET created_at = created_at - interval '61 minutes'")
+    *_ok, last = attempts(3)
+    assert [r.status_code for r in _ok] == [400, 400] and last.status_code == 429 and int(last.headers["Retry-After"]) > 3600
 
 
 # --------------------------------------------------------------------------- password reset
@@ -577,6 +596,7 @@ def test_links_in_mails_never_point_to_the_host_the_request_names(app, monkeypat
     email = unique("target")
     signup(app, email)
     mail_configured.clear()
+    monkeypatch.setattr(email_service, "_warned_unconfigured", False)
     for name, value in deployment.items():
         monkeypatch.setenv(name, value)
     c, evil = app.test_client(), "http://evil.example"
@@ -584,11 +604,13 @@ def test_links_in_mails_never_point_to_the_host_the_request_names(app, monkeypat
     with c.session_transaction(base_url=evil) as s:
         headers = {"X-CSRF-Token": s["csrf_token"], "X-Forwarded-Host": "evil.example"}
     r = c.post("/forgot-password", base_url=evil, data={"email": email}, headers=headers)
-    assert r.status_code == 200
     if link:
-        assert f"{link}/reset-password/" in mail_configured.emails[0]["text"] and "evil" not in str(mail_configured.emails)
-    else:
-        assert mail_configured.emails == [] and "Set APP_BASE_URL" in caplog.text
+        assert r.status_code == 200 and f"{link}/reset-password/" in mail_configured.emails[0]["text"] and "evil" not in str(mail_configured.emails)
+    else:                                                                               # and then nobody is told that a mail is on its way
+        assert r.status_code == 503 and mail_configured.emails == [] and "Email is not configured (missing APP_BASE_URL)" in caplog.text
+        with app.test_request_context("/", base_url=evil):
+            assert email_service.send_password_reset_email(email, "t0ken") is False and mail_configured.emails == []
+        assert "Set APP_BASE_URL" in caplog.text and "t0ken" not in caplog.text
 
 
 def test_a_new_address_has_to_be_proven_again(app, sql, mail_configured):

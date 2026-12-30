@@ -79,6 +79,9 @@ setTimeout(() => { console.log("FAIL watchdog: the day hung"); process.exit(2); 
     await page.locator('[data-level="low"]').focus();
     await pick(page.keyboard.press("Enter"));
     check("the keyboard can do it, too, and stays there", (await study()) === LIGHT && await page.evaluate(() => document.activeElement.dataset.level === "low" && document.activeElement.getAttribute("aria-pressed") === "true"));
+    await page.click("#rebalanceBtn");                                  // an account from before the welcome steps asked when school is over
+    check("“Plan my week” asks when school is over, once", await page.locator("#askHours select").inputValue() === "15:00" && /during school/.test(await page.innerText("#rebalanceStatus")));
+    await page.selectOption("#askHours select", "");
     await page.click("#rebalanceBtn");
     await page.waitForFunction(() => document.querySelector("#rebalanceStatus.is-success, #rebalanceStatus.is-error"));
     check("“Plan my week” plans the big task, but not into a low day", (await study()) === LIGHT && /is-success/.test(await page.getAttribute("#rebalanceStatus", "class")), await study());

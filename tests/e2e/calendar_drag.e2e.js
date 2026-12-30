@@ -46,6 +46,9 @@ async function calendar(viewport, options) {
     const drag = async (from, to) => { await page.mouse.move(...Object.values(await c.spot(...from))); await page.mouse.down(); await step(...to); };
     await c.scrollTo(8);
 
+    const words = await c.block("Study: Essay").locator(".ev-title").innerText();
+    check("where there is room, the word stands there", words === "Study: Essay", words);
+
     /* ---- onto free time ---- */
     let answer; const held = new Promise(r => { answer = r; });
     await page.route(/events\/update\//, async route => { await held; await route.continue(); }, { times: 1 });
@@ -126,12 +129,54 @@ async function calendar(viewport, options) {
     await page.waitForSelector(".toast.error");
     check("refused: it is back, with the reason", (await c.at("Study: Essay")) === "2 10:00" && (await c.toast()) === "Couldn’t move “Study: Essay”: Not now.", await c.toast());
     drain(problems);                                                            // the browser logs that 409
+
+    /* ---- a new event where another one is ---- */
+    await c.nextWeek(); await c.scrollTo(8);
+    await page.click("#newEventBtn");
+    for (const [field, value] of [["#evTitle", "Dentist"], ["#evDate", days[WED]], ["#evStart", "10:30"], ["#evEnd", "11:30"]]) await page.fill(field, value);
+    await page.click("#evSave");
+    await page.locator("#evError").waitFor();
+    const said = await page.innerText("#evError");
+    check("a taken time isn't saved, and it says what is there", /^“Biology” is at that time: .* 10:00 AM–11:00 AM\.$/.test(said) && await page.isVisible("#eventModal") && (await page.innerText("#evSave")) === "Save anyway", said);
+    await page.click("#evSave");
+    await c.block("Dentist").waitFor();
+    check("...but it is if that is meant", (await c.at("Dentist")) === "3 10:30" && !(await page.isVisible("#eventModal")), await c.at("Dentist"));
+    drain(problems);                                                            // (and the 409 of this one)
     await close("calendar_drag");
 
     /* ---- with a finger ---- */
     name = "calendar_drag_phone";
     const m = await calendar({ width: 390, height: 760 }, { isMobile: true });
     close = m.close;
+
+    /* It said "Study: …" on every block, and the hours were off the screen: neither what nor when. */
+    const seen = left => m.page.evaluate(left => {
+      const view = document.querySelector("#calView");
+      view.scrollLeft = left;
+      const onTop = e => { const r = e.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === e; };
+      const wide = [...document.querySelectorAll(".wk-col")].filter(c => { const r = c.getBoundingClientRect(); return r.left >= document.querySelector(".wk-gutter").getBoundingClientRect().right - 1 && r.right <= innerWidth + 1; });
+      return { hours: [...document.querySelectorAll(".wk-gutter span")].filter(onTop).length, days: wide.length, width: Math.round(wide[0].getBoundingClientRect().width), scrolled: view.scrollLeft };
+    }, left);
+    await m.page.goto(base + "/calendar");
+    await m.page.waitForSelector(".wk-col.is-today");
+    const edge = await m.page.evaluate(() => Math.round(document.querySelector(".wk-col.is-today").getBoundingClientRect().left - document.querySelector(".wk-gutter").getBoundingClientRect().right));
+    check("phone: it begins with today, right beside the hours, or shows the end of the week", edge === 0 || edge > 0 && await m.page.evaluate(() => { const v = document.querySelector("#calView"); return v.scrollLeft + v.clientWidth >= v.scrollWidth - 1; }), edge);
+    await m.nextWeek();
+    await m.scrollTo(8);
+    const atFirst = await seen(0), later = await seen(230);
+    check("phone: three days beside each other, with room for a name", atFirst.days === 3 && atFirst.width >= 100, JSON.stringify(atFirst));
+    check("phone: the hours stay in sight when the days move", later.scrolled > 200 && later.hours >= 6 && later.hours === atFirst.hours, JSON.stringify([atFirst, later]));
+    const title = m.block("Study: Essay").locator(".ev-title");
+    check("phone: a study block says what it is for, and a sign that it is one", (await title.innerText()) === "Essay" && await title.locator(".ev-sign").isVisible() &&
+          await title.evaluate(e => e.scrollWidth <= e.clientWidth), await title.innerText());
+    check("phone: whoever listens still hears the whole of it", /^Study: Essay, /.test(await m.block("Study: Essay").getAttribute("aria-label")));
+    await m.page.keyboard.press("m");
+    await m.page.waitForSelector(".mo-chip .n");
+    check("phone: so does the month", (await m.page.locator(".mo-chip", { hasText: "Study: Essay" }).locator(".n").innerText()) === "Essay");
+    await m.page.keyboard.press("d");
+    await m.page.waitForSelector(".wk.is-day");
+    await m.page.keyboard.press("w");
+    await m.nextWeek();
     const cdp = await m.page.context().newCDPSession(m.page);
     const touch = (type, p) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: p ? [p] : [] });
     await m.scrollTo(8); await m.block("Study: Essay").scrollIntoViewIfNeeded(); await m.scrollTo(8);

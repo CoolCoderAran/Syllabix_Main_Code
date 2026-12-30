@@ -252,7 +252,7 @@ def test_deleting_the_old_ones_makes_room(nearly_full, sql):
 
 def test_events_need_room(nearly_full, sql):
     c, long = nearly_full, "x" * 2000
-    at = {"start_time": days_ahead(2)[:10] + "T10:00", "end_time": days_ahead(2)[:10] + "T11:00"}
+    at = {"start_time": days_ahead(2)[:10] + "T10:00", "end_time": days_ahead(2)[:10] + "T11:00", "anyway": True}
     assert refused(c.post("/api/calendar/events/add", json={"title": "Seminar", "description": long, **at}))
     assert refused(c.post(f"/api/calendar/events/update/{c.event}", json={"title": "Practice", "description": long, **at}))
     assert c.post("/api/calendar/events/add", json={"title": "Seminar", "description": "Room 4", **at}).status_code == 201

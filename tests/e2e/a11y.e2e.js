@@ -17,6 +17,7 @@ const planner = async (p, name = "active") => { await view("active")(p); await p
 const SETTINGS = ["profile", "general", "appearance", "notifications", "dashboard", "scheduling", "planner", "calendar", "focus", "ai", "security", "data"];
 const unfold = p => p.evaluate(() => document.querySelectorAll("details").forEach(fold => { fold.open = true; }));
 const ALL_KINDS = ["appearance", "notifications", "dashboard", "scheduling", "focus", "ai"];               // the sections of the settings that have every kind of control between them
+let plans = Promise.resolve();
 /* page -> [who, address, what to do there, where Tab starts if not at the top ("": not at all, the controls are the same as elsewhere)] */
 const PAGES = {
   "login": ["", "/login"], "forgot password": ["", "/forgot-password"], "sign up": ["", "/signup"],
@@ -35,11 +36,21 @@ const PAGES = {
   "planner, two ticked": [student, "/planner", async p => { await planner(p); await p.evaluate(() => document.querySelectorAll(".pl-select").forEach((box, i) => i < 2 && box.click())); }],
   "planner, rescue plans and messages": [student, "/planner", async p => {
     await planner(p);
-    await p.click(".pl-rescue-btn");
-    await p.waitForSelector(".pl-plan .why");
+    const rescue = async () => { await p.click(".pl-rescue-btn"); await p.waitForSelector(".pl-plan .why"); };
+    await (plans = plans.then(rescue, rescue));             // one after the other: a student can have three plans made at a time, and here are four windows
     await p.evaluate(() => { SPToast.show("Deleted “Essay”.", { undo() {}, seconds: 999 }); SPToast.error("Couldn’t add “Lab report”: Not now.", { label: "Try again", run() {}, seconds: 999 }); });
   }],
   "planner, from earlier": [student, "/planner", async p => { await planner(p, "today"); await p.click(".pl-look"); await p.click("#plRisk summary"); await p.waitForSelector('.pl-group[data-group="waiting"] .pl-row'); }],
+  "calendar, a time that isn't free": [student, "/calendar", async p => {
+    await p.click("#newEventBtn");
+    await p.evaluate(() => {
+      const says = document.querySelector("#evError");
+      says.hidden = false;
+      says.classList.add("is-question");
+      says.textContent = "“Study: Essay” is at that time: Tomorrow 10:00 AM–11:00 AM. If you save anyway, “Plan my week” finds another time for it.";
+      document.querySelector("#evSave").textContent = "Save anyway";
+    });
+  }],
   "weekly reset": [student, "/weekly-reset", p => p.waitForSelector(".rs-open li")],
   "feedback": [student, "/weekly-reset", p => p.evaluate(() => { document.querySelector("[data-feedback-open]").click(); document.querySelector("#feedbackForm").requestSubmit(); })],
   "planner, import and export": [student, "/planner", async p => {            // after "Migrate from To Do" was closed. On all other pictures of the Planner it stands out

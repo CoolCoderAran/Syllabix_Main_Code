@@ -306,11 +306,22 @@
 
     async function runRebalance() {
         if (rebalance.disabled) return;
+        var ask = $("#askHours");                                   // only there for whoever has never said when school is over
+        if (ask && ask.hidden) {
+            ask.hidden = false;
+            setRebalanceStatus("Nothing is planned during school. Choose a time, then press “Plan my week” again.", "");
+            $("select", ask).focus();
+            return;
+        }
         rebalance.disabled = true;
         rebalance.setAttribute("aria-busy", "true");
         $("#schedule").setAttribute("aria-busy", "true");
         setRebalanceStatus("Planning your week…", "");
         try {
+            if (ask) {
+                await postJSON("/api/onboarding/complete", { skip: true, free_from: $("select", ask).value });
+                ask.remove();
+            }
             var plan = await postJSON("/api/intelligence/rebalance", { horizon_days: REBALANCE_HORIZON_DAYS });
             if (plan.empty) {
                 setRebalanceStatus(plan.message || "No open tasks need study time right now.", "");

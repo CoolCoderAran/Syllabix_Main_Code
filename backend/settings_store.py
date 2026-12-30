@@ -413,6 +413,7 @@ def _check_spans(values, changed, wrong):
 # Persistence
 # ---------------------------------------------------------------------------
 
+HOURS = ["work_start", "work_end", "day_hours"]         # who has none of these in their preferences has never said when they can study
 _COLUMNS = {key: spec["stored"] for key, spec in SETTINGS.items() if spec["stored"] != "preferences"}
 _READ = "SELECT u.username, u.created_at, u.preferences, u.new_email, {} FROM users u LEFT JOIN user_schedule_prefs p ON p.user_id = u.id WHERE u.id = %s".format(
     ", ".join(f"{'u' if table == 'users' else 'p'}.{key}" for key, table in _COLUMNS.items()))

@@ -101,7 +101,7 @@ module.exports = () => {
         if (!inView || y < 0 || y > innerHeight) continue;                                // scrolled away, not covered
         if (x < 0 || x > wide) { out.add(`outside the screen: ${name(el)} ${says(el)}`); continue; }
         const top = document.elementFromPoint(x, y);
-        if (covers(top, el) && !top.closest(".ws-topbar, .pl-bar, .pl-batch, .wk-head")) out.add(`${name(el)} ${says(el)} lies under ${name(top)}`);     // (sticky: scroll)
+        if (covers(top, el) && !top.closest(".ws-topbar, .pl-bar, .pl-batch, .wk-head, .wk-gutter")) out.add(`${name(el)} ${says(el)} lies under ${name(top)}`);     // (sticky: scroll)
       }
       return [...out];
     },

@@ -4,6 +4,7 @@ Host headers and Resend: test_auth_flows.py and test_email_flows.py."""
 import hashlib
 import logging
 import re
+import smtplib
 import threading
 import uuid
 
@@ -23,8 +24,75 @@ OLD_HASH = generate_password_hash(OLD)
 SITE = "https://planner.example.com"
 
 
+def promised(app, uid):
+    """Does the top of a page say that a link is on its way?"""
+    student = app.test_client()
+    with student.session_transaction() as session:
+        session.update(user_id=uid, sv=0, csrf_token="t")
+    return "We’ve sent a link to" in student.get("/planner").get_data(as_text=True)
+
+
+def test_a_live_site_without_a_mail_service_does_not_promise_a_mail(app, make_user, monkeypatch, sql):
+    """It said "We've sent a link", at the top of every page and to whoever had forgotten their password, and nothing ever came."""
+    uid, browser = make_user(email="nomail@example.com", email_verified=False), app.test_client()
+    monkeypatch.setenv("APP_BASE_URL", SITE)
+
+    def ask(**headers):
+        browser.get("/login")
+        with browser.session_transaction() as session:
+            token = session["csrf_token"]
+        return browser.post("/forgot-password", data={"email": "nomail@example.com", "csrf_token": token}, headers=headers)
+
+    assert ask().status_code == 200 and promised(app, uid)                                # while developing, the link is in the log
+    monkeypatch.setenv("FLASK_ENV", "production")
+    for answer in ask(), browser.get("/forgot-password"):
+        assert answer.status_code == 503 and "Syllabix can’t send mail at the moment" in answer.get_data(as_text=True)
+        assert "sent a link" not in answer.get_data(as_text=True)
+    answer = ask(**{"X-Requested-With": "XMLHttpRequest"})
+    assert (answer.status_code, answer.get_json()["code"]) == (503, "EMAIL_UNAVAILABLE") and not promised(app, uid)
+    monkeypatch.setenv("RESEND_API_KEY", "re_test")
+    monkeypatch.setenv("EMAIL_FROM", "Syllabix <hi@example.com>")
+    monkeypatch.setenv("APP_BASE_URL", "")                                      # then no mail can have a link in it
+    assert ask().status_code == 503 and not promised(app, uid)
+    monkeypatch.setenv("APP_BASE_URL", SITE)
+    monkeypatch.setattr(email_service, "run_in_background", lambda *a: None)
+    sql("DELETE FROM auth_throttle")
+    assert ask().status_code == 200 and promised(app, uid)
+
+
+def test_nor_does_one_whose_mail_does_not_get_through(app, make_user, monkeypatch, sql):
+    """A free server at Render has no way out for SMTP, and Resend only writes to its owner before a domain is verified. All that was in
+    the log, and every page went on saying "We've sent a link"."""
+    uid = make_user(email="stuck@example.com", email_verified=False)
+    for name, value in {"FLASK_ENV": "production", "APP_BASE_URL": SITE, "EMAIL_FROM": "Syllabix <hi@example.com>", "SMTP_HOST": "smtp.example.com",
+                        "SMTP_PORT": "587", "EMAIL_SEND_SYNC": "1"}.items():
+        monkeypatch.setenv(name, value)
+    now, answer = [1000.0], [TimeoutError()]
+    monkeypatch.setattr(email_service, "monotonic", lambda: now[0])
+
+    def server(*_args):
+        if answer[0]:
+            raise answer[0]
+    monkeypatch.setattr(email_service, "_send_by_smtp", server)
+
+    def ask():
+        sql("DELETE FROM auth_throttle")
+        return post(browser(app), "/forgot-password", {"email": "stuck@example.com"}).status_code
+
+    assert promised(app, uid) and ask() == 200                                  # the first one finds out
+    assert ask() == 503 and not promised(app, uid)
+    now[0] += email_service.TRY_AGAIN + 1                                       # then another one may try
+    assert promised(app, uid) and ask() == 200 and ask() == 503
+    now[0] += email_service.TRY_AGAIN + 1
+    answer[0] = None
+    assert [ask(), ask()] == [200, 200] and promised(app, uid)
+    answer[0] = smtplib.SMTPRecipientsRefused({"stuck@example.com": (550, b"no such mailbox")})           # only this one doesn't exist
+    assert [ask(), ask()] == [200, 200]
+
+
 @pytest.fixture(autouse=True)
-def limits_start_fresh(sql):
+def limits_start_fresh(sql, monkeypatch):
+    monkeypatch.setattr(email_service, "_failed_at", None)
     sql("DELETE FROM auth_throttle")
 
 
@@ -188,17 +256,17 @@ def test_the_database_has_only_the_hash(app, account, outbox, sql):
 
 def test_no_log_line_has_a_token_or_the_mail_password(app, account, outbox, sql, monkeypatch, caplog):
     caplog.set_level(logging.DEBUG)
-    monkeypatch.setattr(email_service, "_warned_unconfigured", False)
     tokens = []
     monkeypatch.setattr(password_reset.secrets, "token_urlsafe", lambda n, real=password_reset.secrets.token_urlsafe: tokens.append(real(n)) or tokens[-1])
     _uid, address = account()
     for i, change in enumerate(({}, {"SMTP_PASS": "wr0ng-s3cret"}, {"SMTP_HOST": ""}, {"FLASK_ENV": "production", "APP_BASE_URL": ""})):
+        monkeypatch.setattr(email_service, "_warned_unconfigured", False)
         for name, value in change.items():
             monkeypatch.setenv(name, value)
         post(browser(app), "/forgot-password", {"email": address}, ip=f"10.4.0.{i}")
         sql("DELETE FROM auth_throttle")
     post(browser(app), "/reset-password/" + token_in(outbox[0]), {"password": NEW})
-    assert len(outbox) == 1 and "535" in caplog.text and "Email is not configured" in caplog.text and "Set APP_BASE_URL" in caplog.text
+    assert len(outbox) == 1 and "535" in caplog.text and re.search(r"Email is not configured \(missing .*, APP_BASE_URL\)", caplog.text)
     everything = "\n".join(logging.Formatter("%(name)s %(message)s").format(r) for r in caplog.records)
     assert not re.search(r"/reset-password/[\w-]", everything) and "s3cret" not in everything
     assert [t for t in tokens if t in everything] == []

@@ -37,6 +37,7 @@ function load(opts = {}) {
       if (p === "/api/calendar/stats") return json(API.stats);
       if (p === "/api/calendar/subscription") return json(API.subscription);
     }
+    if (p === "/api/calendar/events/add" && w.__flags.taken && !JSON.parse(o.body).anyway) return json({ error: w.__flags.taken, code: "TIME_TAKEN" }, 409);
     if (p === "/api/calendar/sync") return json({ results: [{ status: "ok", pulled: 3, pushed: 1, deleted: 0, conflicts: 0 }], ...API.connections });
     if (p.startsWith("/api/calendar/connections/") && method === "PATCH") return json(API.connections);
     if (p.startsWith("/api/calendar/connections/") && method === "DELETE") return json(w.__flags.removed = w.__flags.remaining);
@@ -185,6 +186,19 @@ const titleOf = (el) => (el.querySelector(".ev-title, .ag-title") || el).textCon
   click(w, $(w, "#newEventBtn")); await settle(w); setVal(w, "#evTitle", "Holiday"); setVal(w, "#evDate", plus(w, 3)); $(w, "#evAllDay").checked = true; $(w, "#evAllDay").dispatchEvent(new w.Event("change", { bubbles: true }));
   ok("all-day hides the time fields", $$(w, "[data-timed]").every(n => n.hidden)); submit(w, "#evForm"); await settle(w);
   const ad = JSON.parse(calls(w, "POST", "/api/calendar/events/add")[1].body); ok("all-day payload uses plain dates; the end is the day after the last one", ad.is_all_day === true && ad.start_time === plus(w, 3) && ad.end_time === plus(w, 4), JSON.stringify(ad));
+  /* where something else is */
+  {
+    const p = load({ flags: { taken: "“Biology” is at that time: Fri 10:00 AM–11:00 AM." } }), adds = () => calls(p, "POST", "/api/calendar/events/add").map(c => JSON.parse(c.body)), save = () => $(p, "#evSave").textContent;
+    const press = async () => { submit(p, "#evForm"); await settle(p); };
+    await settle(p); click(p, $(p, "#newEventBtn")); await settle(p); setVal(p, "#evTitle", "Dentist"); setVal(p, "#evDate", plus(p, 2)); setVal(p, "#evStart", "10:30"); await press();
+    ok("taken: it isn't saved, says what is there, and offers to save it anyway", !$(p, "#eventModal").hidden && $(p, "#evError").textContent === p.__flags.taken && save() === "Save anyway" && !adds()[0].anyway, [save(), $(p, "#evError").textContent]);
+    ok("taken: that is a question and no error", $(p, "#evError").classList.contains("is-question"));
+    setVal(p, "#evStart", "14:00"); ok("taken: with another time it begins afresh", save() === "Save" && $(p, "#evError").hidden, save());
+    await press(); ok("taken: ...and asks again", adds().length === 2 && !adds()[1].anyway && save() === "Save anyway", adds());
+    setVal(p, "#evTitle", "Dr. Lee"); await press();
+    ok("taken: a second press means it, also with another name", adds().length === 3 && adds()[2].anyway === true && adds()[2].title === "Dr. Lee" && $(p, "#eventModal").hidden, adds());
+    click(p, $(p, "#newEventBtn")); await settle(p); ok("taken: the next event knows nothing of that", save() === "Save" && $(p, "#evError").hidden && !p.__errors.length, [save(), p.__errors]);
+  }
   /* task */
   click(w, $(w, "#newEventBtn")); await settle(w); click(w, $(w, '#evKind [data-kind="task"]'));
   ok("Task type shows task fields and hides event-only fields", !$(w, "[data-task-only]").hidden && $$(w, "[data-event-only]").every(n => n.hidden));

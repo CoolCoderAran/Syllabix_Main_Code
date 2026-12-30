@@ -76,7 +76,7 @@ def test_rules_are_named_when_they_have_something_to_do_with_the_block(student, 
     student.post("/api/rules", json={"lisp_code": RULES["no_late_math"]})
     math, other = seed.task(student.user_id, "Proof", subject="Math"), seed.task(student.user_id, "Poem", subject="English")
     block(math, days, hour)
-    block(other, days, hour)
+    block(other, days, hour + 1)
     assert on_row(student, math)["facts"] == facts
     assert not any("rule" in fact for fact in on_row(student, other)["facts"])
 
@@ -128,7 +128,7 @@ def test_all_requests_of_a_student_share_the_time_for_their_rules(student, make_
 def test_a_review_an_overdue_task_and_what_has_no_reason(student, seed, block):
     exam, late = seed.task(student.user_id, "Exam"), seed.task(student.user_id, "Library book", due_date=due(-1))
     review = block(exam, 1, 9, title="Review: Exam")
-    catch_up = block(late, 1, 9)
+    catch_up = block(late, 1, 10)
     lecture = block(None, 1, 11, title="Lecture", source="calendar")
     day = seed.event(student.user_id, "Holiday", due(2), due(3), is_all_day=1, source="ai", planner_task_id=exam)
     over = block(exam, 0, 9)                                                    # (it is noon for this student)

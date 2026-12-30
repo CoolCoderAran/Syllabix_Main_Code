@@ -77,6 +77,7 @@ import terra_context
 import settings_store
 import static_files
 import streaks
+import study_hours
 import throttle
 import todo_import
 import try_plan
@@ -515,7 +516,7 @@ def _page_that_asked():
 def home():
     if has_account():
         return redirect(_first_page(get_authenticated_user_id()))
-    return render_template("home.html", homework=try_plan.example(), assignments=try_plan.example_rows(), example=try_plan.EXAMPLE, free_from=try_plan.FREE_FROM,
+    return render_template("home.html", homework=try_plan.example(), assignments=try_plan.example_rows(), example=try_plan.EXAMPLE, free_from=study_hours.FREE_FROM,
                            ai_configured=openai_client.is_configured(),
                            calendars=[p["id"] for p in calendar_engine.provider_availability() if p["configured"]],
                            google_signin=_google_signin_url() is not None)
@@ -553,7 +554,7 @@ def about():
 # (max attempts, window in seconds)
 LOGIN_ID_FAILURES = (8, 15 * 60)       # failed logins per account
 LOGIN_IP_FAILURES = (25, 15 * 60)      # failed logins per visitor (throttle.visitor)
-SIGNUP_ATTEMPTS = (15, 60 * 60)        # sign-up attempts per visitor
+SIGNUPS = ((100, 60 * 60), (300, 24 * 60 * 60))         # attempts per visitor, which may be a school with a class that does it together
 NEWSLETTER_ATTEMPTS = (10, 60 * 60)    # newsletter sign-ups per visitor
 
 # Burned on unknown accounts so response time doesn't reveal which emails exist.
@@ -670,7 +671,7 @@ def signup():
     ctx = {"email": email, "newsletter": newsletter,
            "google_signin_url": _google_signin_url(), "kept_plan": _kept_plan()}
 
-    wait = throttle.acquire(("signup_ip", throttle.visitor(), *SIGNUP_ATTEMPTS))
+    wait = throttle.acquire(*((f"signup/{seconds}", throttle.visitor(), most, seconds) for most, seconds in SIGNUPS))
     if wait:
         return _auth_failure("signup.html", throttle.retry_message(wait),
                              "RATE_LIMITED", 429, retry_after=wait, **ctx)
@@ -818,7 +819,7 @@ def login():
 GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
 GOOGLE_ISSUERS = ("https://accounts.google.com", "accounts.google.com")
-GOOGLE_SIGNIN_ATTEMPTS = (20, 15 * 60)       # callbacks per visitor
+GOOGLE_SIGNIN_ATTEMPTS = (100, 15 * 60)      # callbacks per visitor
 GOOGLE_FLOW_MAX_AGE = 10 * 60                # seconds a started sign-in stays valid
 
 
@@ -1125,13 +1126,13 @@ def resend_verification():
 @app.context_processor
 def inject_email_state():
     """Lets any template (e.g. the dashboard) call ``address_to_confirm()``: the ``address`` that waits to be confirmed and, if it is a
-    new one, the address that counts ``until_then``. None if there is nothing to confirm.
+    new one, the address that counts ``until_then``. None if there is nothing to confirm, or no mail to do it with.
 
     Lazy on purpose: the query only runs where a template actually calls it.
     """
     def address_to_confirm():
         user_id = get_authenticated_user_id()
-        if user_id is None or is_guest():
+        if user_id is None or is_guest() or not email_service.arrives():
             return None
         try:
             row = db.get_db().execute(
@@ -1201,6 +1202,9 @@ _FORGOT_MESSAGE = ("If an account exists for that email, we’ve sent a link to 
 
 @app.route("/forgot-password", methods=["GET", "POST"])
 def forgot_password():
+    if not email_service.arrives():
+        return _auth_failure("forgot_password.html", "Syllabix can’t send mail at the moment, so there is no link for a new password. "
+                             "Please try again later.", "EMAIL_UNAVAILABLE", 503)
     if request.method == "GET":
         return render_template("forgot_password.html")
 
@@ -1409,12 +1413,14 @@ def dashboard(user_id):
 
     # Cycle 4: welcome steps, sample-data banner, live Terra pacing advice.
     # Each piece degrades on its own: a failure here must never take the dashboard down.
-    show_onboarding, has_sample, study_mode, terra = False, False, None, None
+    show_onboarding, ask_hours, has_sample, study_mode, terra = False, False, False, None, None
     try:
         onb = conn.execute(
-            "SELECT onboarding_completed, study_mode FROM users WHERE id = %s", (user_id,)
+            "SELECT onboarding_completed, study_mode, COALESCE(preferences, '{}') ?| %s AS said_hours FROM users WHERE id = %s",
+            (settings_store.HOURS, user_id)
         ).fetchone()
         show_onboarding = bool(onb) and not onb["onboarding_completed"]
+        ask_hours = bool(onb) and not onb["said_hours"] and not show_onboarding and not is_guest()
         study_mode = onb["study_mode"] if onb else None
         has_sample = sample_seeder.has_sample_data(conn, user_id)
         if workspace.get("pressure"):
@@ -1441,6 +1447,9 @@ def dashboard(user_id):
         today=today_str,
         first_name=first_name,
         show_onboarding=show_onboarding,
+        ask_hours=ask_hours,
+        free_from=study_hours.FREE_FROM,
+        after_school=study_hours.AFTER_SCHOOL,
         first_rule=guide.RULES[0],
         ai_configured=openai_client.is_configured(),
         has_sample_data=has_sample,

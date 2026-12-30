@@ -92,6 +92,7 @@
 .ev:hover { box-shadow: 0 0 0 1px var(--ev-color, var(--cal-local)); z-index: 3; }
 .ev:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; z-index: 3; }
 .ev-title { font-size: 12.5px; font-weight: 600; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ev-sign { display: none; }
 .ev-time { font-size: 11px; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ev.is-sample, .mo-chip.is-sample { border-left-style: dashed; }
 .ev.is-task { --ev-color: var(--text-muted); border-left-style: solid; background: var(--bg-surface); box-shadow: inset 0 0 0 1px var(--border-hairline); }
@@ -225,6 +226,7 @@ textarea.f-input { resize: vertical; min-height: 64px; }
 .f-check { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 13.5px; color: var(--text-primary); }
 .ev-remind:not(:empty) { margin-top: 16px; }
 .f-error { margin-top: 12px; padding: 8px 12px; border-radius: 9px; background: var(--danger-soft); color: var(--danger); font-size: 13px; }
+.f-error.is-question { background: var(--warning-soft); color: var(--text-primary); }          /* DESIGN_RULES 14: red is for errors */
 .cal-note { margin: 12px 0; padding: 10px 12px; border-radius: 10px; background: var(--bg-surface); box-shadow: inset 0 0 0 1px var(--border-hairline); font-size: 13px; line-height: 1.55; color: var(--text-secondary); }
 .cal-note strong { color: var(--text-primary); }
 .cal-note.is-warn { background: var(--warning-soft); box-shadow: none; } .cal-note.is-ok { background: var(--success-soft); box-shadow: none; }
@@ -248,11 +250,18 @@ textarea.f-input { resize: vertical; min-height: 64px; }
     .cal-nav { order: 2; flex-basis: 100%; }
     .cal-views { order: 3; }
     .wk:not(.is-day) { min-width: 640px; }             /* the whole of it, or the row with the days ends at the edge of the screen */
+    .cal-view { scroll-padding-left: calc(var(--gutter) + 4px); }
+    .wk-corner, .wk-allday-label, .wk-gutter { position: sticky; left: 0; z-index: 1; background: var(--bg-canvas); box-shadow: 1px 0 0 var(--border-hairline); }
+    .wk-gutter { z-index: 5; }                         /* the days pass under the hours */
+    .wk:not(.is-day) .wk-now::before { left: 0; }
+    .wk:not(.is-day) .ev-word, .mo-chip .ev-word { display: none; }
+    .wk:not(.is-day) .ev-sign, .mo-chip .ev-sign { display: inline-block; width: 12px; height: 12px; margin-right: 4px; vertical-align: -1.5px; }
     .ag-day { grid-template-columns: 72px minmax(0, 1fr); gap: 12px; }
     .ag-time { width: 84px; }
 }
 @media (max-width: 360px) { .cal-topbar { column-gap: 8px; } }        /* or "Calendar" loses its last letter */
 @media (max-width: 640px) {
+    .wk:not(.is-day) { min-width: calc(var(--gutter) + (var(--vw100) - var(--gutter)) / 3 * 7); }          /* three days at a time: in more, no name has room */
     .mo-cell { padding: 4px 2px; } .mo-chip { padding: 2px 3px; } .mo-chip .t, .mo-more span { display: none; }        /* what it is says more than when, and there is no room for both */
     .ag-item { flex-wrap: wrap; gap: 2px 10px; }        /* the time above the title, which then has room for more than two letters */
     .ag-time { width: 100%; }

@@ -11,8 +11,9 @@ import room
 import trust
 from revisions import RevisionRecorder, revive_events
 import db
-from scheduling_data import STUDY_BLOCK_SOURCES, task_deadline
-from timezones import count, parse_utc, plausible, user_zone, utc_iso, utc_text
+import settings_store
+from scheduling_data import STUDY_BLOCK_SOURCES, busy_between, task_deadline
+from timezones import clock, count, moment_label, parse_utc, plausible, to_local, user_zone, utc_iso, utc_text
 
 
 calendar_bp = Blueprint("calendar", __name__, url_prefix="/api/calendar")
@@ -179,6 +180,7 @@ def get_feed(user_id):
             e.is_sample,
             e.source = ANY(%s) AS is_study_block,
             e.source = 'google' AS from_google,
+            e.transparency = 'transparent' AS is_free,
             t.remind,
             COALESCE(t.subject, NULLIF(e.category, 'General')) AS course,
             (c.id IS NOT NULL AND (c.provider = 'ics' OR NOT c.can_write)) AS read_only,
@@ -279,6 +281,30 @@ def get_feed(user_id):
 # CRUD for Calendar Events
 # ---------------------------------------------------------------------------
 
+def _taken(conn, user_id, tz, spans, event_id=None):
+    """What else is at one of these times (start, end), and the words for it, or None. Dragging has the same rule (inTheWayOf in calendar.js)."""
+    busy = busy_between(conn, user_id, min(start for start, _end in spans), max(end for _start, end in spans))
+    for start, end in spans:
+        for there in busy:
+            begins, ends = to_local(there["start_time"], tz), to_local(there["end_time"], tz)
+            if there["id"] != event_id and there["start_time"] < end and there["end_time"] > start and begins and ends:      # (a time may be unreadable)
+                use_24h = settings_store.uses_24h(conn, user_id)
+                return there, f"“{there['title']}” is at that time: {moment_label(begins, datetime.now(tz).date(), use_24h)}–{clock(ends, use_24h)}."
+    return None
+
+
+def _ask_first(conn, user_id, payload, data, event_id=None):
+    """The answer to an event at a time that isn't free, or None. The page asks and sends it once more with ``anyway``: a dentist doesn't care
+    about Biology."""
+    if data["is_all_day"] or truthy(payload.get("anyway")):
+        return None
+    taken = _taken(conn, user_id, user_zone(conn, user_id), [(data["start_time"], data["end_time"])], event_id)
+    if taken is None:
+        return None
+    there, words = taken
+    return api_error(words + (" If you save anyway, “Plan my week” finds another time for it." if there["is_study_block"] else ""), "TIME_TAKEN", 409)
+
+
 @calendar_bp.route("/events/add", methods=["POST"])
 @require_auth
 def add_calendar_event(user_id):
@@ -321,6 +347,10 @@ def add_calendar_event(user_id):
                 "TASK_NOT_FOUND",
                 404,
             )
+
+    question = _ask_first(conn, user_id, payload, data)
+    if question:
+        return question
 
     cursor = conn.cursor()
 
@@ -391,7 +421,7 @@ def update_calendar_event(user_id, event_id):
 
     cursor.execute(
         """
-        SELECT e.id, e.description, e.location, e.category, (c.id IS NOT NULL AND (c.provider = 'ics' OR NOT c.can_write)) AS read_only
+        SELECT e.id, e.description, e.location, e.category, e.start_time, e.end_time, e.is_all_day, (c.id IS NOT NULL AND (c.provider = 'ics' OR NOT c.can_write)) AS read_only
         FROM events e
         LEFT JOIN calendar_connections c ON c.id = e.connection_id
         WHERE e.id = %s
@@ -415,6 +445,11 @@ def update_calendar_event(user_id, event_id):
             "EVENT_READ_ONLY",
             403,
         )
+
+    if any(data[key] != existing[key] for key in ("start_time", "end_time", "is_all_day")):         # (other words need no other time)
+        question = _ask_first(conn, user_id, payload, data, event_id)
+        if question:
+            return question
 
     for kept in ("description", "location", "category"):          # what the form doesn't have stays as it is
         if kept not in payload:
@@ -557,6 +592,9 @@ def apply_schedule(user_id):
     db.lock_user_schedule(conn, user_id)
     if len(ai.not_added_yet(conn, user_id, payload.get("message_id"), blocks)) < len(blocks):       # (the page sends all of them together)
         return api_error("That’s in your calendar already.", "ALREADY_ADDED", 409)
+    taken = _taken(conn, user_id, user_tz, [(block["start"], block["end"]) for block in sanitized])
+    if taken:
+        return api_error(taken[1] + " Nothing was added. Ask Syllabix AI for another time.", "TIME_TAKEN", 409)
     recorder = RevisionRecorder(conn, user_id, "chat_apply", f"Syllabix AI added {count(len(sanitized), 'study block')}")
     owned = planner.owned_ids(conn, user_id, {block["task_id"] for block in sanitized} - {None}, to_do=True)       # (what is done has no blocks ahead)
     created_ids = [row["id"] for row in db.each(
