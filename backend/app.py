@@ -553,7 +553,7 @@ def about():
 # (max attempts, window in seconds)
 LOGIN_ID_FAILURES = (8, 15 * 60)       # failed logins per account
 LOGIN_IP_FAILURES = (25, 15 * 60)      # failed logins per visitor (throttle.visitor)
-SIGNUP_ATTEMPTS = (15, 60 * 60)        # sign-up attempts per visitor
+SIGNUPS = ((100, 60 * 60), (300, 24 * 60 * 60))         # attempts per visitor, which may be a school with a class that does it together
 NEWSLETTER_ATTEMPTS = (10, 60 * 60)    # newsletter sign-ups per visitor
 
 # Burned on unknown accounts so response time doesn't reveal which emails exist.
@@ -670,7 +670,7 @@ def signup():
     ctx = {"email": email, "newsletter": newsletter,
            "google_signin_url": _google_signin_url(), "kept_plan": _kept_plan()}
 
-    wait = throttle.acquire(("signup_ip", throttle.visitor(), *SIGNUP_ATTEMPTS))
+    wait = throttle.acquire(*((f"signup/{seconds}", throttle.visitor(), most, seconds) for most, seconds in SIGNUPS))
     if wait:
         return _auth_failure("signup.html", throttle.retry_message(wait),
                              "RATE_LIMITED", 429, retry_after=wait, **ctx)
@@ -818,7 +818,7 @@ def login():
 GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
 GOOGLE_ISSUERS = ("https://accounts.google.com", "accounts.google.com")
-GOOGLE_SIGNIN_ATTEMPTS = (20, 15 * 60)       # callbacks per visitor
+GOOGLE_SIGNIN_ATTEMPTS = (100, 15 * 60)      # callbacks per visitor
 GOOGLE_FLOW_MAX_AGE = 10 * 60                # seconds a started sign-in stays valid
 
 
