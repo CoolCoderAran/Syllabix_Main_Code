@@ -12,7 +12,9 @@ is also right for a block that the student has moved by hand.
 The first three return or add ``{"kind", "icon", "text", "facts"}``: what it is mostly about, the line and everything that holds. The most telling fact comes first; a deadline that is met is always mentioned.
 """
 import logging
+from bisect import bisect_left
 from datetime import datetime, timezone
+from itertools import accumulate
 
 import scheduling_data
 from lisp_engine import LispError
@@ -21,7 +23,7 @@ from timezones import minutes_of_day, moment_label, utc_text
 BEST_ENERGY = 0.7           # of the way from the student's weakest to their strongest hour, as in mcts_scheduler._peak_window
 RULE_WORDS = 60             # what a rule says may be long; the inspector has all of it
 HIGHLIGHTS = 3
-ICONS = {"catchup": "sunrise", "late": "triangle-alert", "rule": "shield-check", "memory": "brain", "peak": "flame", "unlocks": "arrow-right",
+ICONS = {"taken": "triangle-alert", "catchup": "sunrise", "late": "triangle-alert", "rule": "shield-check", "memory": "brain", "peak": "flame", "unlocks": "arrow-right",
          "deadline": "calendar-check", "free": "clock"}
 
 
@@ -47,9 +49,13 @@ def _in_best_hours(start, end, energy, peak):
     return 2 * (min(begins + minutes, peak[1]) - max(begins, peak[0])) >= minutes
 
 
-def reason(start, end, now, *, deadline=None, best_hours=False, review=False, rule=None, unlocks=()):
+def reason(start, end, now, *, deadline=None, best_hours=False, review=False, rule=None, unlocks=(), taken=None):
     """``rule``: (what the block has to do with it, the rule): "breaks", "wish" (a soft rule that gives points for it),
-    "keeps" (a hard rule about such tasks) or "day" (a hard rule about this day)."""
+    "keeps" (a hard rule about such tasks) or "day" (a hard rule about this day). ``taken``: what else is at this time. Then nothing
+    speaks for it."""
+    if taken:
+        text = f"At the same time as “{taken}”"
+        return {"kind": "taken", "icon": ICONS["taken"], "text": text, "facts": [text, "“Plan my week” finds another time"]}
     about, words = (rule[0], rule_words(rule[1])) if rule else (None, "")
     facts = []
     if deadline is not None and deadline <= now:
@@ -130,6 +136,22 @@ def for_blocks(conn, user_id, tz, now, blocks):
         return {}
 
 
+def _collisions(conn, user_id, blocks):
+    """``{key: title}``: what else is at the time of these study blocks. The calendar asks before it saves that, but not what comes from Google."""
+    spans = [(key, (task_id, utc_text(start), utc_text(end))) for key, task_id, start, end in blocks]
+    busy = scheduling_data.busy_between(conn, user_id, min(s for _k, (_t, s, _e) in spans), max(e for _k, (_t, _s, e) in spans))
+    starts, latest = [row["start_time"] for row in busy], list(accumulate((row["end_time"] for row in busy), max))
+    found = {}
+    for key, own in spans:
+        n = bisect_left(starts, own[2]) - 1             # the last one that begins before this one ends
+        while n >= 0 and latest[n] > own[1] and key not in found:
+            row = busy[n]
+            if row["end_time"] > own[1] and (row["planner_task_id"], row["start_time"], row["end_time"]) != own:
+                found[key] = row["title"]
+            n -= 1
+    return found
+
+
 def _for_blocks(conn, user_id, tz, now, blocks):
     import planner_view
     import telemetry_engine
@@ -157,14 +179,14 @@ def _for_blocks(conn, user_id, tz, now, blocks):
         prefs = scheduling_data.get_prefs(conn, user_id)
         energy = telemetry_engine.get_profile(conn, user_id, tz=tz).relative_energy()
         peak = minutes_of_day(prefs["peak_start"]), minutes_of_day(prefs["peak_end"])
-    out = {}
+    out, taken = {}, _collisions(conn, user_id, blocks)
     for key, task_id, start, end in [b for b in blocks if b[1] in tasks]:           # (one may have been deleted this second)
         task, start, end = tasks[task_id], start.astimezone(tz), end.astimezone(tz)
         out[key] = reason(
             start, end, now, deadline=scheduling_data.task_deadline(task["due_date"], task["due_time"], tz),
             best_hours=_in_best_hours(start, end, energy, peak), review=(task_id, utc_text(start)) in reviews,
             rule=telling_rule(rc, task, start, end) if rc.bindings else None,
-            unlocks=waiting.get(task_id) or waiting.get(task["parent_id"]) or ())
+            unlocks=waiting.get(task_id) or waiting.get(task["parent_id"]) or (), taken=taken.get(key))
     return out
 
 

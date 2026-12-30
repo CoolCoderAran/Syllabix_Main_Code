@@ -118,6 +118,17 @@ VISIBLE_EVENT_SQL = """
 """
 
 
+def busy_between(conn, user_id, start, end):
+    """The events and study blocks that take time between two moments (as they are stored, in UTC). As everywhere, whole days, calendars that are
+    switched off and what is marked as free take none, and neither does a deadline from another calendar: it ends when it starts."""
+    return conn.execute(
+        """SELECT e.id, e.title, e.start_time, e.end_time, e.planner_task_id, e.source = ANY(%s) AS is_study_block
+             FROM events e LEFT JOIN calendar_connections c ON c.id = e.connection_id
+            WHERE e.user_id = %s AND e.is_deleted = 0 AND e.is_all_day = 0 AND e.transparency <> 'transparent' AND (c.id IS NULL OR c.is_visible)
+              AND e.start_time < %s AND e.end_time > %s AND e.end_time > e.start_time
+            ORDER BY e.start_time, e.id""", (list(STUDY_BLOCK_SOURCES), user_id, end, start)).fetchall()
+
+
 def study_blocks_since(conn, user_id, since_utc):
     """The movable study blocks rebalance may touch: Syllabix-owned, linked to a task, starting
     at/after ``since_utc`` ('YYYY-MM-DD HH:MM:SS', UTC)."""

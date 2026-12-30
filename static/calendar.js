@@ -579,6 +579,8 @@
         syncAllDay();
     }
     function syncAllDay() { var all = $("#evAllDay").checked && editor.kind === "event"; $$("[data-timed]", evModal).forEach(function (n) { n.hidden = all; }); }
+    /* Something else is at that time: the server says what, and saving it all the same takes a second press. For another time it asks again. */
+    function askAnyway(times) { editor.anyway = times; $("#evSave").textContent = times ? "Save anyway" : "Save"; $("#evError").classList.toggle("is-question", !!times); }
     function evError(msg) { var n = $("#evError"); n.textContent = msg || ""; n.hidden = !msg; }
     /* The end goes along when the start is moved. An end before the start on the same day is one after midnight. */
     function endMinutes() { return dayMinutes($("#evEndDate").value, $("#evEnd").value) - dayMinutes($("#evDate").value, $("#evStart").value); }
@@ -602,7 +604,7 @@
     function roundedNow() { var ms = Date.now(); return Math.ceil(ms / (MIN_SNAP * 60000)) * MIN_SNAP * 60000; }
 
     function openEditor(opts) {
-        var item = opts.item || null; editor.item = item; editor.times = {}; editor.overnight = false; evError("");
+        var item = opts.item || null; editor.item = item; editor.times = {}; editor.overnight = false; evError(""); askAnyway("");
         var isTask = opts.kind === "task" || (item && item.kind === "task");
         $("#evKind").hidden = !!item;                                        // the type is fixed once saved
         setKind(isTask ? "task" : "event");
@@ -719,10 +721,12 @@
             if (!last) { btn.disabled = false; return evError("Pick the day it ends."); }
             if (last < date || (!allDay && last === date && end <= start)) { btn.disabled = false; return evError("The end has to be after the start."); }
             var payload = { title: title, location: $("#evLocation").value.trim(), description: $("#evDesc").value.trim(), is_all_day: allDay,
-                start_time: allDay ? date : date + "T" + start, end_time: allDay ? addDays(last, 1) : last + "T" + end };
+                start_time: allDay ? date : date + "T" + start, end_time: allDay ? addDays(last, 1) : last + "T" + end }, times = payload.start_time + payload.end_time;
+            if (editor.anyway === times) payload.anyway = true;
             res = await api("POST", editor.item ? "/api/calendar/events/update/" + editor.item.id : "/api/calendar/events/add", payload);
         }
         btn.disabled = false;
+        askAnyway(res.data.code === "TIME_TAKEN" ? times : "");
         if (!res.ok) return evError(res.data.error || "Couldn’t save that. Please try again.");
         hideModal(evModal);
         await Promise.all([loadEvents(true), loadStats()]); setTimeout(loadConnections, 1500);
@@ -736,6 +740,7 @@
     $("#evForm").addEventListener("submit", saveEditor);
     $("#evDelete").addEventListener("click", deleteEditor);
     $("#evAllDay").addEventListener("change", function () { syncAllDay(); editor.length = endMinutes(); });
+    $("#evForm").addEventListener("change", function (e) { if (editor.anyway && e.target.matches("[type=date], [type=time], #evAllDay")) { askAnyway(""); evError(""); } });
     ["evDate", "evStart"].forEach(function (id) { $("#" + id).addEventListener("change", startMoved); });
     ["evEndDate", "evEnd"].forEach(function (id) { $("#" + id).addEventListener("change", endMoved); });
     $$("#evKind [data-kind]").forEach(function (b) { b.addEventListener("click", function () { if (!editor.item) setKind(b.getAttribute("data-kind")); }); });
@@ -883,10 +888,11 @@
         var start = zonedToMs(k[0], k[1], k[2], Math.floor(m / 60), m % 60);
         return Object.assign({}, ev, { start: start, end: start + ev.end - ev.start, startKey: keyOf(start), why: null });
     }
-    /** What an event would overlap with, counted as in the statistics: not whole days, not hidden calendars. */
+    /** What an event would overlap with. The server has the same rule (busy_between): not whole days, not hidden calendars, not what is marked as free
+     *  or takes no time. */
     function inTheWayOf(ev) {
         return state.events.filter(function (other) {
-            return other.kind === "event" && !other.allDay && !same(ev)(other) && (!other.connectionId || isVisible(other)) && other.start < ev.end && other.end > ev.start;
+            return other.kind === "event" && !other.allDay && !other.raw.is_free && other.end > other.start && !same(ev)(other) && (!other.connectionId || isVisible(other)) && other.start < ev.end && other.end > ev.start;
         })[0];
     }
     function pickUp() {

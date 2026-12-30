@@ -12,7 +12,7 @@ RENAMED = {"Asia/Calcutta": "Asia/Kolkata", "Asia/Katmandu": "Asia/Kathmandu", "
 
 
 def add(client, start, end, **more):
-    return client.post("/api/calendar/events/add", json={"title": "Lab", "start_time": start, "end_time": end, **more})
+    return client.post("/api/calendar/events/add", json={"title": "Lab", "start_time": start, "end_time": end, "anyway": True, **more})
 
 
 @pytest.fixture

@@ -43,7 +43,7 @@ def test_an_ai_schedule_takes_the_same_few_queries_for_any_size_and_links_own_ta
     for size in (1, 12):
         tasks = [seed.task(client.user_id, f"Task {n}") for n in range(size)]
         statements.clear()
-        blocks = [{"task_id": task, "title": "Read", "date": "2031-05-01", "start_time": f"{hour:02d}:00", "end_time": f"{hour:02d}:45"}
+        blocks = [{"task_id": task, "title": "Read", "date": f"2031-05-{size:02d}", "start_time": f"{hour:02d}:00", "end_time": f"{hour:02d}:45"}
                   for hour, task in enumerate([*tasks, foreign, "essay"])]
         ids, _rev = apply_blocks(client, *blocks)
         queries.append(len(statements))

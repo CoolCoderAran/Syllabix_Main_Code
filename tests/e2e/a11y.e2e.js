@@ -41,6 +41,16 @@ const PAGES = {
     await p.evaluate(() => { SPToast.show("Deleted “Essay”.", { undo() {}, seconds: 999 }); SPToast.error("Couldn’t add “Lab report”: Not now.", { label: "Try again", run() {}, seconds: 999 }); });
   }],
   "planner, from earlier": [student, "/planner", async p => { await planner(p, "today"); await p.click(".pl-look"); await p.click("#plRisk summary"); await p.waitForSelector('.pl-group[data-group="waiting"] .pl-row'); }],
+  "calendar, a time that isn't free": [student, "/calendar", async p => {
+    await p.click("#newEventBtn");
+    await p.evaluate(() => {
+      const says = document.querySelector("#evError");
+      says.hidden = false;
+      says.classList.add("is-question");
+      says.textContent = "“Study: Essay” is at that time: Tomorrow 10:00 AM–11:00 AM. If you save anyway, “Plan my week” finds another time for it.";
+      document.querySelector("#evSave").textContent = "Save anyway";
+    });
+  }],
   "weekly reset": [student, "/weekly-reset", p => p.waitForSelector(".rs-open li")],
   "feedback": [student, "/weekly-reset", p => p.evaluate(() => { document.querySelector("[data-feedback-open]").click(); document.querySelector("#feedbackForm").requestSubmit(); })],
   "planner, import and export": [student, "/planner", async p => {            // after "Migrate from To Do" was closed. On all other pictures of the Planner it stands out

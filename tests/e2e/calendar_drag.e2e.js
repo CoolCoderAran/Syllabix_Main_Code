@@ -129,6 +129,19 @@ async function calendar(viewport, options) {
     await page.waitForSelector(".toast.error");
     check("refused: it is back, with the reason", (await c.at("Study: Essay")) === "2 10:00" && (await c.toast()) === "Couldn’t move “Study: Essay”: Not now.", await c.toast());
     drain(problems);                                                            // the browser logs that 409
+
+    /* ---- a new event where another one is ---- */
+    await c.nextWeek(); await c.scrollTo(8);
+    await page.click("#newEventBtn");
+    for (const [field, value] of [["#evTitle", "Dentist"], ["#evDate", days[WED]], ["#evStart", "10:30"], ["#evEnd", "11:30"]]) await page.fill(field, value);
+    await page.click("#evSave");
+    await page.locator("#evError").waitFor();
+    const said = await page.innerText("#evError");
+    check("a taken time isn't saved, and it says what is there", /^“Biology” is at that time: .* 10:00 AM–11:00 AM\.$/.test(said) && await page.isVisible("#eventModal") && (await page.innerText("#evSave")) === "Save anyway", said);
+    await page.click("#evSave");
+    await c.block("Dentist").waitFor();
+    check("...but it is if that is meant", (await c.at("Dentist")) === "3 10:30" && !(await page.isVisible("#eventModal")), await c.at("Dentist"));
+    drain(problems);                                                            // (and the 409 of this one)
     await close("calendar_drag");
 
     /* ---- with a finger ---- */

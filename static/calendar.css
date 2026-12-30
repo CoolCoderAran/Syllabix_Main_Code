@@ -226,6 +226,7 @@ textarea.f-input { resize: vertical; min-height: 64px; }
 .f-check { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 13.5px; color: var(--text-primary); }
 .ev-remind:not(:empty) { margin-top: 16px; }
 .f-error { margin-top: 12px; padding: 8px 12px; border-radius: 9px; background: var(--danger-soft); color: var(--danger); font-size: 13px; }
+.f-error.is-question { background: var(--warning-soft); color: var(--text-primary); }          /* DESIGN_RULES 14: red is for errors */
 .cal-note { margin: 12px 0; padding: 10px 12px; border-radius: 10px; background: var(--bg-surface); box-shadow: inset 0 0 0 1px var(--border-hairline); font-size: 13px; line-height: 1.55; color: var(--text-secondary); }
 .cal-note strong { color: var(--text-primary); }
 .cal-note.is-warn { background: var(--warning-soft); box-shadow: none; } .cal-note.is-ok { background: var(--success-soft); box-shadow: none; }
