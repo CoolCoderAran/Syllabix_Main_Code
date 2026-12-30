@@ -13,8 +13,9 @@ The commands are for Docker Compose; for Render see the notes in [README.md](REA
       that by itself, Caddy with `request_buffers 11MB` in its `reverse_proxy`.
       Log in once and look into the log: if the number is wrong, it says so, and which one is right.
 - [ ] **3. Mail.** Set `EMAIL_FROM` and `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` (or `RESEND_API_KEY`), and publish the SPF and
-      DKIM records your mail provider gives you. Then use "Forgot password?" with your own address: the mail has to arrive, and
-      not in the spam folder.
+      DKIM records your mail provider gives you. Then use "Forgot password?" for an account with an address that has nothing to do with
+      your mail provider: the mail has to arrive, and not in the spam folder. (Resend writes to nobody but you before your domain is
+      verified, and a free server at Render can't use SMTP, only `RESEND_API_KEY`.) While no mail gets through, pages say so.
 - [ ] **4. Login with Google, calendars and AI**, as far as you offer them. Register `/auth/google/callback`, `/api/calendar/google/callback` and
       `/api/calendar/microsoft/callback` with Google and Microsoft. Connect one real calendar of each kind, then create, move
       and delete an event on both sides. For the import from Microsoft To Do, add the permission `Tasks.Read` at Microsoft and import a list

@@ -1125,13 +1125,13 @@ def resend_verification():
 @app.context_processor
 def inject_email_state():
     """Lets any template (e.g. the dashboard) call ``address_to_confirm()``: the ``address`` that waits to be confirmed and, if it is a
-    new one, the address that counts ``until_then``. None if there is nothing to confirm.
+    new one, the address that counts ``until_then``. None if there is nothing to confirm, or no mail to do it with.
 
     Lazy on purpose: the query only runs where a template actually calls it.
     """
     def address_to_confirm():
         user_id = get_authenticated_user_id()
-        if user_id is None or is_guest():
+        if user_id is None or is_guest() or not email_service.arrives():
             return None
         try:
             row = db.get_db().execute(
@@ -1201,6 +1201,9 @@ _FORGOT_MESSAGE = ("If an account exists for that email, we’ve sent a link to 
 
 @app.route("/forgot-password", methods=["GET", "POST"])
 def forgot_password():
+    if not email_service.arrives():
+        return _auth_failure("forgot_password.html", "Syllabix can’t send mail at the moment, so there is no link for a new password. "
+                             "Please try again later.", "EMAIL_UNAVAILABLE", 503)
     if request.method == "GET":
         return render_template("forgot_password.html")
 

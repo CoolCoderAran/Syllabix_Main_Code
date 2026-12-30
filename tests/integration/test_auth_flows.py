@@ -596,6 +596,7 @@ def test_links_in_mails_never_point_to_the_host_the_request_names(app, monkeypat
     email = unique("target")
     signup(app, email)
     mail_configured.clear()
+    monkeypatch.setattr(email_service, "_warned_unconfigured", False)
     for name, value in deployment.items():
         monkeypatch.setenv(name, value)
     c, evil = app.test_client(), "http://evil.example"
@@ -603,11 +604,13 @@ def test_links_in_mails_never_point_to_the_host_the_request_names(app, monkeypat
     with c.session_transaction(base_url=evil) as s:
         headers = {"X-CSRF-Token": s["csrf_token"], "X-Forwarded-Host": "evil.example"}
     r = c.post("/forgot-password", base_url=evil, data={"email": email}, headers=headers)
-    assert r.status_code == 200
     if link:
-        assert f"{link}/reset-password/" in mail_configured.emails[0]["text"] and "evil" not in str(mail_configured.emails)
-    else:
-        assert mail_configured.emails == [] and "Set APP_BASE_URL" in caplog.text
+        assert r.status_code == 200 and f"{link}/reset-password/" in mail_configured.emails[0]["text"] and "evil" not in str(mail_configured.emails)
+    else:                                                                               # and then nobody is told that a mail is on its way
+        assert r.status_code == 503 and mail_configured.emails == [] and "Email is not configured (missing APP_BASE_URL)" in caplog.text
+        with app.test_request_context("/", base_url=evil):
+            assert email_service.send_password_reset_email(email, "t0ken") is False and mail_configured.emails == []
+        assert "Set APP_BASE_URL" in caplog.text and "t0ken" not in caplog.text
 
 
 def test_a_new_address_has_to_be_proven_again(app, sql, mail_configured):
