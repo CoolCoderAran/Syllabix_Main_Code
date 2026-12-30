@@ -207,6 +207,65 @@ def test_the_time_zone_is_saved_before_the_sample_is_placed(signup, sql):
     assert due == (tokyo + timedelta(days=min(offsets))).isoformat()
 
 
+# --------------------------------------------------------------------------- when school is over
+def hours(sql, uid):
+    return sql.scalar("SELECT preferences -> 'day_hours' FROM users WHERE id = %s", uid)
+
+
+def study_on_weekdays(sql, uid):
+    """When study blocks begin from Monday to Friday, by the clock of the student."""
+    begin = [datetime.fromisoformat(row["start_time"]).replace(tzinfo=timezone.utc).astimezone(TZ)
+             for row in sql("SELECT start_time FROM events WHERE user_id = %s AND source = 'ai' AND is_deleted = 0", uid)]
+    return sorted(f"{at:%H:%M}" for at in begin if at.weekday() < 5)
+
+
+def test_nothing_is_planned_while_they_are_at_school(signup, sql):
+    """Every day counted as free from 8 AM on, and nobody was asked. So study for a test on Friday was planned for Friday at 9 AM."""
+    c, uid = signup("school")
+    page = c.get("/dashboard").get_data(as_text=True)
+    assert "Available on weekdays from" in page and '<option value="15:00" selected>3:00 PM</option>' in page
+    assert J(c, "/api/onboarding/complete", {"study_mode": "balanced", "skip_sample": True, "free_from": "15:30"}).get_json()["success"]
+    assert hours(sql, uid) == {str(day): ["15:30", "22:00"] for day in range(5)}
+    due = (datetime.now(TZ) + timedelta(days=7)).date().isoformat()
+    for n in range(18):                                                         # more than fits into a weekend
+        assert J(c, "/planner/add", {"title": f"Homework {n}", "due_date": due, "estimated_minutes": 60}).status_code in (200, 201)
+    plan = J(c, "/api/intelligence/rebalance", {"horizon_days": 7}).get_json()
+    assert J(c, "/api/intelligence/rebalance/apply", {"proposal_id": plan["proposal_id"], "option": plan["best"]}).status_code == 200
+    begin = study_on_weekdays(sql, uid)
+    assert len(begin) >= 3 and begin[0] >= "15:30"
+
+
+def test_the_sample_semester_is_planned_after_school_as_well(signup, sql):
+    c, uid = signup("sample")
+    J(c, "/api/onboarding/complete", {"study_mode": "balanced", "sample": "semester", "free_from": "15:00"})
+    begin = study_on_weekdays(sql, uid)
+    assert begin and begin[0] >= "15:00"
+
+
+@pytest.mark.parametrize("wrong", ["25:00", "03:00", "3pm", 15, ["15:00"]])
+def test_only_the_times_on_the_page_are_taken(signup, sql, wrong):
+    c, uid = signup("odd")
+    r = J(c, "/api/onboarding/complete", {"study_mode": "balanced", "free_from": wrong})
+    assert (r.status_code, r.get_json()["code"]) == (400, "INVALID_HOURS") and hours(sql, uid) is None and asks(c)
+
+
+def test_whoever_has_not_said_when_school_is_over_is_asked_by_plan_my_week(signup, sql, start_demo):
+    """Everybody who had an account before the welcome steps asked."""
+    def asked(c):
+        return 'id="askHours"' in c.get("/dashboard").get_data(as_text=True)
+    c, uid = signup("before")
+    assert not asked(c)                                                         # the welcome steps do that
+    J(c, "/api/onboarding/complete", {"skip": True, "study_mode": "daily_flow"})
+    assert asked(c)
+    assert J(c, "/api/onboarding/complete", {"skip": True, "free_from": ""}).get_json()["study_mode"] == "daily_flow"
+    assert hours(sql, uid) == {} and not asked(c)                               # "all day" is an answer, too
+    c, uid = signup("settings")
+    J(c, "/api/onboarding/complete", {"skip": True})
+    J(c, "/api/settings", {"changes": {"work_start": "14:30"}})
+    assert not asked(c)
+    assert not asked(start_demo().raw)
+
+
 # --------------------------------------------------------------------------- seeder realism + atomicity
 @pytest.mark.parametrize("mode", ["finals_crunch", "daily_flow", "balanced"])
 def test_each_study_modes_sample_week_looks_alive(signup, sql, app, mode):

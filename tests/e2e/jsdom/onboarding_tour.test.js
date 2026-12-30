@@ -79,6 +79,7 @@ const posted = (w, url) => until(() => w.__calls.some(c => c.url === url));
     $("#obFinish").click(); await posted(w, API);
     const post = w.__calls[0], body = JSON.parse(post.opts.body);
     ok("A: Finish posts every answer (JSON + CSRF header)", body.study_mode === "finals_crunch" && body.sample === "semester" && body.skip_sample === false && body.skip === false && !("timezone" in body) && post.opts.headers["X-CSRF-Token"] && post.opts.headers["Content-Type"] === "application/json", post.opts.body);
+    ok("A: ...when school is over as well, which the page takes to be 3 PM", body.free_from === "15:00", body.free_from);
     ok("A: every control disabled while saving; status announced", usable(w).length === 0 && /Setting up your sample semester/.test($("#obStatus").textContent));
   }
   {
@@ -117,6 +118,7 @@ const posted = (w, url) => until(() => w.__calls.some(c => c.url === url));
   {
     const w = load("dom_new.html"); w.document.querySelector("#obSkip").click(); await until(() => w.__reloads === 1);
     const body = bodies(w, API)[0];
+    ok("A: ...but nothing is planned during school all the same", body.free_from === "15:00", body.free_from);
     ok("A: 'Skip setup' records a skip, not an answer (no sample, no tour)", body.skip === true && body.study_mode === null && body.skip_sample === true && w.__calls.length === 1 && !w.sessionStorage.getItem("sp_start_tour"), JSON.stringify(body));
   }
   {
@@ -127,7 +129,8 @@ const posted = (w, url) => until(() => w.__calls.some(c => c.url === url));
     const w = load("dom_new.html"); w.document.querySelector("#obLater").click(); w.document.querySelector('[data-sample="none"]').click();
     type(w, "/rule no math after 7pm"); w.document.querySelector("#obFinish").click();
     ok("A: a rule typed as a task is explained, not saved as one", /Rules go in the Planner/.test(w.document.querySelector("#obStatus").textContent) && w.__calls.length === 0);
-    type(w, ""); w.document.querySelector("#obFinish").click(); await posted(w, API);
+    type(w, ""); w.document.querySelector("#obFree").value = ""; w.document.querySelector("#obFinish").click(); await posted(w, API);
+    ok("A: whoever is free all day can say so", bodies(w, API)[0].free_from === "", bodies(w, API)[0].free_from);
     ok("A: 'Decide later' leaves the study mode open", bodies(w, API)[0].study_mode === null && bodies(w, API)[0].skip === true);
   }
   {

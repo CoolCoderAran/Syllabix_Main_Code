@@ -18,6 +18,7 @@ setTimeout(() => { console.log("FAIL watchdog: the first visit hung"); process.e
     await page.fill("#email", email);
     await page.fill("#password", password);
     await Promise.all([page.waitForURL(/\/dashboard$/, { timeout: 20000 }), page.press("#password", "Enter")]);
+    await page.selectOption("#obFree", "15:30");
     await page.click('#onboarding [data-study-mode="balanced"]');
     await page.click('#onboarding [data-sample="semester"]');
     await Promise.all([page.waitForEvent("load"), page.click("#obFinish")]);
@@ -37,6 +38,11 @@ setTimeout(() => { console.log("FAIL watchdog: the first visit hung"); process.e
     const noon = await page.evaluate(() => { const d = new Date(Date.now() + 864e5); return new Intl.DateTimeFormat("sv-SE").format(d) + "T12:"; });
     const own = await api(page, "POST", "/api/calendar/events/add", { title: "Pick up the printouts", start_time: noon + "10", end_time: noon + "25" });
     check("the student adds an event", own.status === 201, JSON.stringify(own));
+
+    const day = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10), zone = (await api(page, "GET", "/api/settings")).data.settings.timezone;
+    const { feed } = (await api(page, "GET", `/api/calendar/feed?start=${day(-1)}&end=${day(15)}`)).data, clock = new Intl.DateTimeFormat("en-GB", { timeZone: zone, weekday: "short", hour: "2-digit", minute: "2-digit" });
+    const begins = feed.filter(e => /^Study: /.test(e.title)).map(e => clock.format(new Date(e.start_time)));
+    check("nothing is planned during school", begins.length >= 2 && begins.every(b => /^S/.test(b) || b.slice(-5) >= "15:30"), begins.join(", "));
 
     /* ---- dashboard ---- */
     await go("/dashboard");

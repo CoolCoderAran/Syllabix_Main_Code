@@ -29,6 +29,7 @@
 {% include 'partials/icons.html' %}
 
 {# ---------------------------------------------------------------- macros #}
+{% from 'partials/free_from.html' import free_from_options %}
 {% macro icon(name, cls='ic') -%}
 <svg class="{{ cls }}" aria-hidden="true" focusable="false"><use href="#i-{{ name }}"/></svg>
 {%- endmacro %}
@@ -185,6 +186,11 @@
                     </div>
                     <div class="section-actions">
                         <p class="rebalance-status" id="rebalanceStatus" role="status" aria-live="polite"></p>
+                        {% if ask_hours %}
+                        <label class="ask-hours" id="askHours" hidden>Available on weekdays from
+                            <select class="ob-field">{{ free_from_options(free_from, after_school) }}</select>
+                        </label>
+                        {% endif %}
                         <button type="button" class="btn btn-primary btn-lg" id="rebalanceBtn" data-action="rebalance-week">
                             {{ icon('calendar-check') }} Plan my week
                         </button>

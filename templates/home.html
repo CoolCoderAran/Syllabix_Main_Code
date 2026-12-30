@@ -36,6 +36,7 @@
 {# Everything on this page is the app itself: the planner calculates (backend/try_plan.py), the pictures are taken of it
    (frontend/pictures.js), and what depends on a key of the server is only promised where there is one. #}
 {% from 'partials/pictures.html' import pictures %}
+{% from 'partials/free_from.html' import free_from_options %}
 {% macro icon(name, size='h-4 w-4') %}<svg class="{{ size }} shrink-0" aria-hidden="true" focusable="false"><use href="#i-{{ name }}"/></svg>{% endmacro %}
 <body class="bg-ink font-sans text-mute antialiased">
 
@@ -92,9 +93,7 @@
                             <div>
                                 <label for="tpFree">Available on weekdays from</label>
                                 <select id="tpFree" name="free_from">
-                                    <option value="">all day</option>
-                                    {% for time in free_from %}<option value="{{ time }}"{% if time == example.free_from %} selected{% endif %}>{{ time | clock }}</option>
-                                    {% endfor %}
+                                    {{ free_from_options(free_from, example.free_from) }}
                                 </select>
                             </div>
                             <div>

@@ -44,6 +44,12 @@ def test_a_free_time_every_day_is_cut_out(rest, left):
     assert study_hours.windows(settings(work_start="16:00", work_end="21:00", rest_start=rest[0], rest_end=rest[1]), 2) == left
 
 
+def test_after_school_is_every_weekday_from_then_on():
+    chosen = {**settings_store.defaults(), "day_hours": study_hours.after_school("15:30", "22:00")}
+    assert [study_hours.windows(chosen, day) for day in range(7)] == [[(930, 1320)]] * 5 + [[(480, 1320)]] * 2
+    assert study_hours.after_school("", "22:00") == {} and study_hours.AFTER_SCHOOL in study_hours.FREE_FROM
+
+
 def test_a_free_time_that_leaves_nothing_leaves_no_days_either():
     assert study_hours.widest(settings(rest_start="08:00", rest_end="22:00")) == (480, 1320, ())
 

@@ -32,13 +32,11 @@ from timezones import clock, clock_at, count, duration, minutes_of_day, utc_text
 MAX_TASKS, MAX_BUSY, MAX_OFF = 8, 4, 3
 MAX_HOMEWORK, MAX_BUSY_TEXT, MAX_TITLE = 600, 200, 80      # characters
 SHOWN_DAYS = 7
-FREE_FROM = tuple(f"{hour}:{minute:02d}" for hour in range(12, 19) for minute in (0, 30))      # when school is over; "" for none
 _MINUTE, _HOUR, _DAY = 60, 60 * 60, 24 * 60 * 60
 LIMITS = ((60, _MINUTE), (600, _HOUR), (3000, _DAY))       # from one place, which may be a school with a class that tries it together
 ALL = (300, _MINUTE)                                       # from everywhere: a plan takes about 10 ms of a processor, 80 at most
 KEPT_MINUTES = 60                                          # then a kept plan is forgotten: the next person at this computer may be somebody else
-EXAMPLE = {"free_from": "15:00", "busy": "practice mon/wed/fri 3:30-5:30"}
-WEEKDAYS = range(5)
+EXAMPLE = {"free_from": study_hours.AFTER_SCHOOL, "busy": "practice mon/wed/fri 3:30-5:30"}
 
 _WD = r"(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*"
 _DAY_RANGE = re.compile(rf"\b({_WD})\s*(?:-|–|to)\s*({_WD})\b", re.I)
@@ -126,8 +124,8 @@ def read(data, now=None):
     now = (now or datetime.now(timezone.utc)).astimezone(zone(str(data.get("timezone") or ""), timezone.utc))
     settings, problems = settings_store.defaults(), []
     free_from = str(data.get("free_from") or "")
-    if free_from in FREE_FROM:
-        settings["day_hours"] = {str(day): [free_from, settings["work_end"]] for day in WEEKDAYS}
+    if free_from in study_hours.FREE_FROM:
+        settings["day_hours"] = study_hours.after_school(free_from, settings["work_end"])
     off = []
     for text in data["off"][:SHOWN_DAYS] if isinstance(data.get("off"), list) else ():
         try:
@@ -343,7 +341,6 @@ def bring_along(conn, user_id, kept, new):
                "end_utc": utc_text(base + timedelta(minutes=start + minutes)), "chunk_index": part, "chunk_count": parts}
               for number, start, minutes, part, parts in kept["blocks"] if base + timedelta(minutes=start) > now]
     rebalance.write_changes(conn, user_id, [(None, block) for block in blocks], "rebalance", f"Your plan from the front page: {count(len(blocks), 'study block')}")
-    if kept["free_from"]:
-        settings_store.store(conn, user_id, {"day_hours": {str(day): [kept["free_from"], s["work_end"]] for day in WEEKDAYS}})
+    settings_store.store(conn, user_id, {"day_hours": study_hours.after_school(kept["free_from"], s["work_end"])})
     conn.execute("UPDATE users SET onboarding_completed = TRUE WHERE id = %s", (user_id,))
     milestones.reach(conn, user_id, "onboarding_completed", "skipped")

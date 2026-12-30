@@ -232,7 +232,7 @@
 
         /* ---- finish or skip: the answers given so far, then the task and the rule ---- */
         async function saveSetup(skipped) {
-            var body = { study_mode: mode, skip: skipped || !mode, skip_sample: !sample, sample: "semester" };
+            var body = { study_mode: mode, skip: skipped || !mode, skip_sample: !sample, sample: "semester", free_from: $("#obFree").value };
             if (zone.value !== savedZone) body.timezone = zone.value;
             try {
                 var done = await send("/api/onboarding/complete", body);

@@ -77,6 +77,7 @@ import terra_context
 import settings_store
 import static_files
 import streaks
+import study_hours
 import throttle
 import todo_import
 import try_plan
@@ -515,7 +516,7 @@ def _page_that_asked():
 def home():
     if has_account():
         return redirect(_first_page(get_authenticated_user_id()))
-    return render_template("home.html", homework=try_plan.example(), assignments=try_plan.example_rows(), example=try_plan.EXAMPLE, free_from=try_plan.FREE_FROM,
+    return render_template("home.html", homework=try_plan.example(), assignments=try_plan.example_rows(), example=try_plan.EXAMPLE, free_from=study_hours.FREE_FROM,
                            ai_configured=openai_client.is_configured(),
                            calendars=[p["id"] for p in calendar_engine.provider_availability() if p["configured"]],
                            google_signin=_google_signin_url() is not None)
@@ -1412,12 +1413,14 @@ def dashboard(user_id):
 
     # Cycle 4: welcome steps, sample-data banner, live Terra pacing advice.
     # Each piece degrades on its own: a failure here must never take the dashboard down.
-    show_onboarding, has_sample, study_mode, terra = False, False, None, None
+    show_onboarding, ask_hours, has_sample, study_mode, terra = False, False, False, None, None
     try:
         onb = conn.execute(
-            "SELECT onboarding_completed, study_mode FROM users WHERE id = %s", (user_id,)
+            "SELECT onboarding_completed, study_mode, COALESCE(preferences, '{}') ?| %s AS said_hours FROM users WHERE id = %s",
+            (settings_store.HOURS, user_id)
         ).fetchone()
         show_onboarding = bool(onb) and not onb["onboarding_completed"]
+        ask_hours = bool(onb) and not onb["said_hours"] and not show_onboarding and not is_guest()
         study_mode = onb["study_mode"] if onb else None
         has_sample = sample_seeder.has_sample_data(conn, user_id)
         if workspace.get("pressure"):
@@ -1444,6 +1447,9 @@ def dashboard(user_id):
         today=today_str,
         first_name=first_name,
         show_onboarding=show_onboarding,
+        ask_hours=ask_hours,
+        free_from=study_hours.FREE_FROM,
+        after_school=study_hours.AFTER_SCHOOL,
         first_rule=guide.RULES[0],
         ai_configured=openai_client.is_configured(),
         has_sample_data=has_sample,

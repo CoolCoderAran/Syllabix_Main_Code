@@ -132,6 +132,8 @@ def write_rebalance_round_trip(out, app, sql, make_user):
                    due_date=(datetime.now(timezone.utc).date() + timedelta(days=days)).isoformat())
     c = signed_in(app, uid, "dom-csrf")
     headers = {"X-CSRF-Token": "dom-csrf", "X-Requested-With": "XMLHttpRequest"}
+    open(os.path.join(out, "rebal_ask.html"), "w").write(c.get("/dashboard").get_data(as_text=True))          # they haven't said when school is over
+    sql("UPDATE users SET preferences = '{\"day_hours\": {}}' WHERE id = %s", uid)
     open(os.path.join(out, "rebal_before.html"), "w").write(c.get("/dashboard").get_data(as_text=True))
     preview = c.post("/api/intelligence/rebalance", json={"horizon_days": 7}, headers=headers).get_json()
     applied = c.post("/api/intelligence/rebalance/apply", headers=headers,

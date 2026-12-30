@@ -278,6 +278,14 @@ def test_without_a_plan_nothing_changes(app, sql):
     assert sql.one("SELECT onboarding_completed FROM users WHERE id = %s", uid)["onboarding_completed"] is False and sql("SELECT 1 FROM planner_tasks WHERE user_id = %s", uid) == []
 
 
+def test_all_day_is_an_answer_that_comes_along(app, ask, sql):
+    """Otherwise "Plan my week" would ask once more."""
+    browser = app.test_client()
+    ask(browser, homework="Essay fri 2h", free_from="", keep=True)
+    assert sql.scalar("SELECT preferences -> 'day_hours' FROM users WHERE email = %s", sign_up(browser)) == {}
+    assert 'id="askHours"' not in browser.get("/dashboard").get_data(as_text=True)
+
+
 def test_a_plan_that_cannot_come_along_keeps_nobody_out(app, ask, sql, monkeypatch, caplog):
     browser = app.test_client()
     ask(browser, homework="Essay fri 2h", keep=True)

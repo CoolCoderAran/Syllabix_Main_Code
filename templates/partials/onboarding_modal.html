@@ -1,7 +1,8 @@
 {# Welcome steps of a new account: focus + time zone, sample semester, first task + rule. Every step can be skipped,
    and nothing is saved before the student finishes or skips (static/onboarding.js sends one request at the end).
    Later "Change focus" reopens the first step alone, so it is always rendered; `hidden` once the account is set up.
-   Needs: show_onboarding, study_mode, first_rule, ai_configured. Expects the sprite from partials/icons.html on the page. #}
+   Needs: show_onboarding, study_mode, first_rule, ai_configured, free_from, after_school. Expects the sprite from partials/icons.html on the page. #}
+{% from 'partials/free_from.html' import free_from_options %}
 {% set ob_modes = [
     ('finals_crunch', 'Finals crunch', 'Prioritize high-weight exams and urgent deadlines.', 'graduation-cap'),
     ('daily_flow', 'Daily homework flow', 'Steady pacing across classes and assignments.', 'book-open-check'),
@@ -27,6 +28,11 @@
                 <select id="obZone" class="ob-field"><option selected>{{ user_prefs.timezone }}</option></select>
                 <span id="obClock"></span>
                 <button type="button" class="link link-btn" id="obZoneFix" hidden></button>
+            </div>
+            <div class="ob-zone">
+                <label for="obFree">Available on weekdays from</label>
+                <select id="obFree" class="ob-field">{{ free_from_options(free_from, after_school) }}</select>
+                <span>So nothing is planned during school.</span>
             </div>
             {% endif %}
             <div class="ob-cards" role="group" aria-labelledby="obTitle">

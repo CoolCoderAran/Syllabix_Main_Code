@@ -1,0 +1,6 @@
+{# The options of “Available on weekdays from”: the front page, the welcome steps and “Plan my week” ask in the same words when school is over.
+   Needs `free_from` (study_hours.FREE_FROM) as `times`, and the one that is chosen at first. #}
+{% macro free_from_options(times, chosen) -%}
+<option value="">all day</option>
+{%- for time in times %}<option value="{{ time }}"{% if time == chosen %} selected{% endif %}>{{ time | clock }}</option>{% endfor %}
+{%- endmacro %}

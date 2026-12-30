@@ -14,7 +14,14 @@ from timezones import clock_at, minutes_of_day
 
 DAY = 1440
 CLOSED_ID = -900_002            # the event id of closed hours. They aren't on the student's calendar, so rules don't see them (symbolic_policy)
+FREE_FROM = tuple(f"{hour}:{minute:02d}" for hour in range(12, 19) for minute in (0, 30))      # when school is over; "" for none
+AFTER_SCHOOL = "15:00"          # what is chosen at first where a student is asked for it
 DAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+
+def after_school(free_from, end):
+    """The setting ``day_hours`` of somebody who is free from then on weekdays. "": no school, every day has the usual hours."""
+    return {str(day): [free_from, end] for day in range(5)} if free_from else {}
 
 
 def windows(settings, weekday):

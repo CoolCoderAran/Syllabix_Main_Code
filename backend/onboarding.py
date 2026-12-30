@@ -1,7 +1,9 @@
 """Onboarding API: the welcome steps of a new account + life of the sample data.
 
-    POST /api/onboarding/complete       {study_mode, timezone?, skip_sample?, sample?: "week" (default) | "semester"}
+    POST /api/onboarding/complete       {study_mode, timezone?, free_from?, skip_sample?, sample?: "week" (default) | "semester"}
                                         {skip: true, ...}  leaves the steps: study_mode is optional, no sample by default
+                                        free_from: when school is over ("15:00", or "" for all day). “Plan my week” sends it for
+                                        accounts that were there before the steps asked
     POST /api/onboarding/clear-sample
 
 The dashboard shows the steps while users.onboarding_completed is FALSE. Finishing and skipping both set
@@ -17,6 +19,7 @@ import db
 import milestones
 import sample_seeder
 import settings_store
+import study_hours
 from api import api_error, json_body
 from auth import require_auth
 
@@ -41,10 +44,18 @@ def complete_onboarding(user_id):
         return api_error("Account not found.", "USER_NOT_FOUND", 404)
     already_completed = bool(row["onboarding_completed"])
 
-    if data.get("timezone") is not None:            # before the sample data, which is placed around "today"
-        _settings, errors = settings_store.apply_changes(conn, user_id, {"timezone": data["timezone"]})
+    # Before the sample data, which is placed around "today" and in these hours
+    changes, free_from = {}, data.get("free_from")
+    if data.get("timezone") is not None:
+        changes["timezone"] = data["timezone"]
+    if free_from is not None:
+        if free_from != "" and free_from not in study_hours.FREE_FROM:
+            return api_error("Choose one of the times.", "INVALID_HOURS", 400)
+        changes["day_hours"] = study_hours.after_school(free_from, settings_store.get_settings(conn, user_id)["work_end"])
+    if changes:
+        _settings, errors = settings_store.apply_changes(conn, user_id, changes)
         if errors:
-            return api_error(next(iter(errors.values())), "INVALID_TIMEZONE", 400)
+            return api_error(next(iter(errors.values())), "INVALID_TIMEZONE" if "timezone" in errors else "INVALID_HOURS", 400)
 
     # Commit the answer first: even if seeding fails the student is never stuck in the modal.
     # A skip in a second tab must not erase the answer given in the first.

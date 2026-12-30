@@ -58,7 +58,7 @@ templates/email/newsletter_welcome.html templates/email/newsletter_welcome.txt
 templates/auth_macros.html templates/dashboard.html
 static/logo.svg static/favicon.svg static/favicon.ico static/apple-touch-icon.png static/site.webmanifest static/hub.css static/dashboard.css static/dashboard.js
 static/theme-boot.js static/theme.js static/prefs.js static/legal.css static/legal.js
-templates/partials/onboarding_modal.html templates/partials/sample_banner.html
+templates/partials/onboarding_modal.html templates/partials/sample_banner.html templates/partials/free_from.html
 static/onboarding.js static/tour.js static/tour.css
 static/vendor/driver/driver.js.iife.js static/vendor/driver/driver.css
 backend/try_plan.py static/try_plan.js static/try_plan.css templates/partials/pictures.html templates/partials/comparison.html static/pictures/week.webp
