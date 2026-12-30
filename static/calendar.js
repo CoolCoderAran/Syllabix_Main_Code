@@ -224,11 +224,17 @@
             ", " + (PROVIDER_NAMES[ev.provider] || "") + (ev.why ? ". Why here: " + ev.why.text : "");
     }
     function classes(ev) { return providerClass(ev) + (ev.kind === "task" ? " is-task" : "") + (ev.sample ? " is-sample" : "") + (ev.done ? " is-done" : ""); }
+    var SIGNS = { Study: "book-open-check", Review: "brain" };
+    /** The name of an event in the week and the month. On a phone there is only room for a sign instead of "Study: " (calendar.css). */
+    function nameOf(ev) {
+        var kind = /^(Study|Review): (?=\S)/.exec(ev.title);
+        return kind ? '<svg class="ic ev-sign" aria-hidden="true"><use href="#i-' + SIGNS[kind[1]] + '"/></svg><span class="ev-word">' + kind[0] + "</span>" + esc(ev.title.slice(kind[0].length)) : esc(ev.title);
+    }
     function identity(ev) { return ' data-id="' + ev.id + '" data-kind="' + ev.kind + '" aria-label="' + esc(evLabel(ev)) + '"'; }
     function chip(ev, key) {
         var time = ev.allDay || ev.startKey < key ? "" : timeLabel(ev.due || ev.start);
         if (!H24) time = time.replace(":00", "").replace(" ", "").toLowerCase();            // 5pm
-        return '<button type="button" class="mo-chip ' + classes(ev) + '"' + identity(ev) + ">" + (time ? '<span class="t">' + esc(time) + "</span>" : "") + '<span class="n">' + esc(ev.title) + "</span></button>";
+        return '<button type="button" class="mo-chip ' + classes(ev) + '"' + identity(ev) + ">" + (time ? '<span class="t">' + esc(time) + "</span>" : "") + '<span class="n">' + nameOf(ev) + "</span></button>";
     }
 
     function rangeKeys() {
@@ -256,7 +262,7 @@
 
     function renderTimeGrid(days) {
         var today = todayKey(), n = days.length;
-        var head = '<div class="wk-head"><div class="wk-cols" style="--days:' + n + '"><div></div>' + days.map(function (k) {
+        var head = '<div class="wk-head"><div class="wk-cols" style="--days:' + n + '"><div class="wk-corner"></div>' + days.map(function (k) {
             var tag = n > 1 ? "button" : "div";
             return "<" + tag + ' class="wk-dayhead' + (k === today ? " is-today" : "") + '"' + (n > 1 ? ' type="button" data-goto="' + k + '" aria-label="' + esc(utcDateLabel(k, { weekday: "long", month: "long", day: "numeric" })) + '"' : "") + '><span class="dow">' + utcDateLabel(k, { weekday: "short" }) + '</span><span class="num">' + keyParts(k)[2] + "</span></" + tag + ">";
         }).join("") + "</div>";
@@ -265,7 +271,7 @@
             var items = eventsOn(k).filter(function (x) { return x.seg.allDay; });
             if (items.length) allDayAny = true;
             return '<div class="wk-allday-cell">' + items.map(function (x) {
-                return '<button type="button" class="ev ' + classes(x.ev) + '"' + identity(x.ev) + '><span class="ev-title">' + esc(x.ev.title) + "</span>" + badgesFor(x.ev, true) + "</button>";
+                return '<button type="button" class="ev ' + classes(x.ev) + '"' + identity(x.ev) + '><span class="ev-title">' + nameOf(x.ev) + "</span>" + badgesFor(x.ev, true) + "</button>";
             }).join("") + "</div>";
         }).join("") + "</div>";
         head += (allDayAny ? allday : "") + "</div>";
@@ -282,7 +288,7 @@
                 var height = Math.max((it.end - it.start) * HOUR_PX - 2, MIN_PX);
                 var ev = it.ev, time = whenLabel(ev);
                 return '<button type="button" class="ev ' + classes(ev) + (height > 5 * HOUR_PX ? " is-long" : "") + '"' + identity(ev) + ' style="top:' + top.toFixed(1) + "px;height:" + height.toFixed(1) + "px;left:calc(" + (it.lane / it.lanes * 100).toFixed(2) + "% + 2px);width:calc(" + (100 / it.lanes).toFixed(2) + '% - 4px)">' +
-                    '<span class="ev-title">' + esc(ev.title) + "</span>" + (height >= 34 ? '<span class="ev-time">' + esc(time) + badgesFor(ev, n > 1 || height < 52, n === 1) + (n === 1 ? whyLine(ev) : "") + "</span>"
+                    '<span class="ev-title">' + nameOf(ev) + "</span>" + (height >= 34 ? '<span class="ev-time">' + esc(time) + badgesFor(ev, n > 1 || height < 52, n === 1) + (n === 1 ? whyLine(ev) : "") + "</span>"
                         : n === 1 ? whyLine(ev) : "") + "</button>";
             }).join("");
             var now = (k === today) ? '<div class="wk-now" style="top:' + (hourOf(nowMs, k) * HOUR_PX).toFixed(1) + 'px" aria-hidden="true"></div>' : "";
@@ -347,7 +353,7 @@
         if (keepScroll) { view.scrollTop = scroll; view.scrollLeft = left; }
         else if (state.view === "week" || state.view === "day") {
             view.scrollTop = Math.max(0, (parts(Date.now()).h - 1.5) * HOUR_PX);
-            view.scrollLeft = today && view.scrollWidth > view.clientWidth ? today.offsetLeft - $(".wk-gutter", view).offsetWidth - 8 : 0;      // on a phone only some days have room
+            view.scrollLeft = today && view.scrollWidth > view.clientWidth ? today.offsetLeft - $(".wk-gutter", view).offsetWidth : 0;      // on a phone only some days have room
         }
         else view.scrollTop = 0;
         if (focus) {                                             // a refresh in the background must not throw anybody back to the top of the page
