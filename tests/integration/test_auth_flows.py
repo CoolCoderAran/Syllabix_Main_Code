@@ -695,6 +695,21 @@ def google(app, monkeypatch, sql):
     return login
 
 
+_APP_BROWSERS = {"instagram": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) Mobile/15E148 Instagram 410.0.0.29.70",
+                 "tiktok": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) Mobile/15E148 musical_ly_40.1.0 BytedanceWebview/d8a21c6",
+                 "android webview": "Mozilla/5.0 (Linux; Android 15; Pixel 9; wv) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36"}
+
+
+@pytest.mark.parametrize("agent", _APP_BROWSERS.values(), ids=_APP_BROWSERS)
+@pytest.mark.parametrize("page", ["/login", "/signup"])
+def test_no_google_button_in_the_browser_inside_another_app(app, google, page, agent):
+    """Google refuses to log anybody in from there, so the page says how to go on instead."""
+    client = app.test_client()
+    inside = client.get(page, headers={"User-Agent": agent}).get_data(as_text=True)
+    assert "data-google-signin" not in inside and "Safari or Chrome" in inside and 'name="password"' in inside
+    assert "data-google-signin" in client.get(page, headers={"User-Agent": "Mozilla/5.0 (iPhone) Version/18.5 Safari/604.1"}).get_data(as_text=True)
+
+
 def test_google_sign_in_creates_a_verified_passwordless_account(app, google, sql):
     page = app.test_client().get("/login").get_data(as_text=True)
     assert "/auth/google" in page and "Continue with Google" in page

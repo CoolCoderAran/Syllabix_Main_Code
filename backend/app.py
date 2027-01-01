@@ -823,6 +823,15 @@ GOOGLE_SIGNIN_ATTEMPTS = (100, 15 * 60)      # callbacks per visitor
 GOOGLE_FLOW_MAX_AGE = 10 * 60                # seconds a started sign-in stays valid
 
 
+# The browsers that other apps open links in. Google logs nobody in from one (Error 403: disallowed_useragent).
+_IN_APP_BROWSER = re.compile(r"Instagram|FBAN|FBAV|FB_IAB|musical_ly|BytedanceWebview|TikTok|Snapchat|; wv\)")
+
+
+@app.template_global("in_app_browser")          # a global: the macros of auth_macros.html don't get the context
+def _in_app_browser():
+    return bool(_IN_APP_BROWSER.search(request.user_agent.string))
+
+
 def _google_signin_url():
     """URL for the "Continue with Google" button, or None when not configured."""
     return url_for("google_signin") if config.google_client().configured else None
